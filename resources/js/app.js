@@ -8,6 +8,7 @@ import { Livewire, Alpine } from '../../vendor/livewire/livewire/dist/livewire.e
 import { registerPWAStore } from './pwa/pwa-engine.js';
 import './components/date-picker';
 import './components/pdf-exporter';
+import { initChartWorkspaces } from './chart';
 
 dayjs.extend(utc);
 dayjs.extend(timezone);
@@ -64,6 +65,14 @@ Alpine.store('popup', {
 });
 
 Livewire.start();
+
+// Chart workspaces: initial page load + every Livewire (wire:navigate) transition
+if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', () => initChartWorkspaces());
+} else {
+    initChartWorkspaces();
+}
+document.addEventListener('livewire:navigated', () => initChartWorkspaces());
 
 // Safety net: never leave a popup stuck on its loading skeleton if a request fails.
 try {

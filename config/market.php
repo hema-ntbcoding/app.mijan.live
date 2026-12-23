@@ -90,6 +90,13 @@ return [
     'default_symbol' => 'XAUUSD',
 
     /*
+    | Chart UI defaults (Step 7).
+    */
+    'chart' => [
+        'default_timeframe' => (string) env('MARKET_CHART_DEFAULT_TIMEFRAME', '15m'),
+    ],
+
+    /*
     |--------------------------------------------------------------------------
     | Market Data Providers
     |--------------------------------------------------------------------------

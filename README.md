@@ -83,6 +83,15 @@ Synthetic "dummy" charts for experiments & testing — **any date range** (e.g. 
 - `GenerateDatasetJob` (queue) · CLI: `php artisan dataset:generate {id}`
 - Candles carry bid + derived ask (`spread_price`), tick/real volume, trades — same shape as real market candles
 
+### Chart workspace v1 (Step 7)
+
+- **Data API (session auth):** `/chart/data/instruments` + `/chart/data/candles?instrument=symbol:{id}|dataset:{id}&timeframe=15m|7m|…&limit=300&before=<ts>`
+  - `ChartDataService` resolves any instrument (live symbols or ready datasets), aggregates on the fly, embeds latest bid/ask quote for symbols, `before` cursor for lazy history, limit clamped to `market.candles.max_limit`
+- **Chart engine:** `resources/js/chart/*` on **lightweight-charts v5** (candlestick + volume histogram, autoSize)
+  - auto-init via `[data-chart-workspace]`, cleaned up + re-initialised on `livewire:navigated`
+  - instrument picker · standard timeframe bar · custom TF input (`7m`, `90m`, `3D`…) · bid/ask/spread quote strip · lazy history on scroll-left · light/dark theme sync · fullscreen (Fullscreen API + expanded fallback) · fully responsive
+- **Pages:** `/trader/chart` and `/admin/chart` (sidebar → Chart)
+
 ## Stack
 
 - **Backend:** Laravel 13 (PHP 8.6) + Livewire 4

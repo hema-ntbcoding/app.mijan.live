@@ -18,7 +18,7 @@
         @include('layouts.panels.shared._header', ['userRole' => $userRole, 'pageTitle' => $pageTitle])
     </x-slot:header>
 
-    <div class="w-full relative">
+    <div class="relative h-full w-full">
         <div id="dropdown-portal" class="absolute inset-0 z-950 pointer-events-none"></div>
         {{ $slot }}
 

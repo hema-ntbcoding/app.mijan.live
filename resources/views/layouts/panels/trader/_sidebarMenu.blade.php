@@ -48,6 +48,12 @@
                 'icon' => 'home',
                 'accent' => 'ocean',
             ],
+            [
+                'label' => 'Chart',
+                'route_suffix' => 'chart',
+                'icon' => 'chart',
+                'accent' => 'emerald',
+            ],
         ],
     ];
 @endphp
@@ -75,6 +81,9 @@
                             @switch($item['icon'])
                                 @case('home')
                                     <x-heroicon-o-home class="h-4.5 w-4.5 shrink-0 transition-colors {{ $isParentActive ? $accent['icon_active'] : $accent['icon_inactive'] }}" />
+                                    @break
+                                @case('chart')
+                                    <x-heroicon-o-chart-bar class="h-4.5 w-4.5 shrink-0 transition-colors {{ $isParentActive ? $accent['icon_active'] : $accent['icon_inactive'] }}" />
                                     @break
                                 @case('users')
                                     <x-heroicon-o-users class="h-4.5 w-4.5 shrink-0 transition-colors {{ $isParentActive ? $accent['icon_active'] : $accent['icon_inactive'] }}" />

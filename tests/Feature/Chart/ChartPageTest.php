@@ -1,0 +1,64 @@
+<?php
+
+namespace Tests\Feature\Chart;
+
+use App\Livewire\Common\Chart\ChartPage;
+use App\Models\User;
+use Database\Seeders\MarketDataSeeder;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Tests\TestCase;
+
+class ChartPageTest extends TestCase
+{
+    use RefreshDatabase;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        $this->seed(MarketDataSeeder::class);
+    }
+
+    public function test_guests_are_redirected_to_login_from_chart_pages(): void
+    {
+        $this->get('/trader/chart')->assertRedirect(route('auth.login'));
+        $this->get('/admin/chart')->assertRedirect(route('auth.login'));
+    }
+
+    public function test_trader_can_open_the_chart_page_with_embedded_config(): void
+    {
+        $trader = User::factory()->create(['role' => 'trader']);
+
+        $this->actingAs($trader)
+            ->get('/trader/chart')
+            ->assertOk()
+            ->assertSeeLivewire(ChartPage::class)
+            ->assertSee('data-chart-workspace', false)
+            ->assertSee('data-chart-config', false)
+            ->assertSee('data-chart-instrument', false)
+            ->assertSee('data-chart-timeframe', false)
+            ->assertSee('data-chart-custom-timeframe', false)
+            ->assertSee('data-chart-fullscreen', false)
+            ->assertSee('BTCUSDT', false);
+    }
+
+    public function test_admin_can_open_the_chart_page(): void
+    {
+        $admin = User::factory()->admin()->create();
+
+        $this->actingAs($admin)
+            ->get('/admin/chart')
+            ->assertOk()
+            ->assertSeeLivewire(ChartPage::class)
+            ->assertSee('data-chart-workspace', false);
+    }
+
+    public function test_trader_is_redirected_away_from_the_admin_chart(): void
+    {
+        $trader = User::factory()->create(['role' => 'trader']);
+
+        $this->actingAs($trader)
+            ->get('/admin/chart')
+            ->assertRedirect(route('trader.dashboard'));
+    }
+}

@@ -1,0 +1,32 @@
+/* ==========================================================================
+   Chart workspace — fullscreen / expanded states (Step 7)
+   ========================================================================== */
+
+.chart-workspace:fullscreen {
+    width: 100vw;
+    height: 100vh;
+    margin: 0;
+    border: 0 !important;
+    border-radius: 0 !important;
+}
+
+.chart-workspace.is-expanded {
+    position: fixed;
+    inset: 0;
+    z-index: 90;
+    width: 100vw;
+    height: 100dvh;
+    margin: 0;
+    border: 0 !important;
+    border-radius: 0 !important;
+}
+
+.chart-workspace:fullscreen .chart-canvas-host,
+.chart-workspace.is-expanded .chart-canvas-host {
+    min-height: 0;
+}
+
+html.chart-fullscreen-lock,
+html.chart-fullscreen-lock body {
+    overflow: hidden !important;
+}

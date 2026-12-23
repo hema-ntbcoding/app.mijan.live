@@ -3,6 +3,8 @@
 namespace App\Services\MarketData;
 
 use App\Enums\BidAskSource;
+use App\Models\ChartDataset;
+use App\Models\ChartDatasetCandle;
 use App\Models\MarketCandle;
 use App\Models\Symbol;
 use App\Services\MarketData\DTO\CandleData;
@@ -15,12 +17,14 @@ use DateTimeZone;
 use Illuminate\Support\Collection;
 
 /**
- * Derives higher / custom timeframes deterministically from the stored base timeframe (1m).
+ * Derives higher / custom timeframes deterministically from a stored base timeframe (1m).
  *
  *  - Minutes & hours  : UTC epoch aligned buckets (e.g. 4h starts 00:00, 04:00 ... UTC)
  *  - Days & weeks     : aligned to the symbol's trading-day timezone (e.g. Europe/Athens for XAUUSD)
  *  - Bid & ask OHLC, spread, tick/real volume and trades are aggregated per bucket
  *  - is_final is true only when the bucket is fully covered by final base candles
+ *
+ * Works for both real market candles (symbols) and synthetic dataset candles (UTC timezone).
  */
 class TimeframeAggregator
 {
@@ -31,22 +35,24 @@ class TimeframeAggregator
     {
         $tf = $timeframe instanceof Timeframe ? $timeframe : Timeframe::parse($timeframe);
         $base = Timeframe::base();
-
-        if ($tf->minutes < $base->minutes) {
-            throw new UnsupportedTimeframeException("Timeframe [{$tf->token}] is smaller than the base timeframe [{$base->token}].");
-        }
+        $this->assertNotSmaller($tf, $base);
 
         $fromUtc = CarbonImmutable::instance($from)->utc();
         $toUtc = CarbonImmutable::instance($to)->utc();
 
         if ($tf->token === $base->token) {
-            return $this->baseCandles($symbol, $base, $fromUtc, $toUtc);
+            $rows = MarketCandle::query()
+                ->where('symbol_id', $symbol->id)
+                ->where('timeframe', $base->token)
+                ->whereBetween('time', [$fromUtc, $toUtc])
+                ->orderBy('time')
+                ->get();
+
+            return $rows->map(fn (MarketCandle $row) => $this->baseCandle($row, $base))->values();
         }
 
         $timezone = $this->timezone($symbol);
-        $firstBucket = $this->bucketStart($fromUtc, $tf, $timezone);
-        $lastBucket = $this->bucketStart($toUtc, $tf, $timezone);
-        $endExclusive = $this->nextBucketStart($lastBucket, $tf, $timezone);
+        [$firstBucket, , $endExclusive] = $this->bounds($fromUtc, $toUtc, $tf, $timezone);
 
         $rows = MarketCandle::query()
             ->where('symbol_id', $symbol->id)
@@ -56,48 +62,42 @@ class TimeframeAggregator
             ->orderBy('time')
             ->cursor();
 
-        $buckets = [];
+        return $this->accumulate($rows, $tf, $timezone, $base);
+    }
 
-        foreach ($rows as $row) {
-            $time = CarbonImmutable::instance($row->time)->utc();
-            $start = $this->bucketStart($time, $tf, $timezone);
-            $key = $start->format('Y-m-d H:i:s');
+    /**
+     * @return Collection<int, CandleData>
+     */
+    public function aggregateDataset(ChartDataset $dataset, string|Timeframe $timeframe, CarbonInterface $from, CarbonInterface $to): Collection
+    {
+        $tf = $timeframe instanceof Timeframe ? $timeframe : Timeframe::parse($timeframe);
+        $base = Timeframe::parse($dataset->base_timeframe);
+        $this->assertNotSmaller($tf, $base);
 
-            if (! isset($buckets[$key])) {
-                $buckets[$key] = $this->newBucket($start, $row);
-            }
+        $fromUtc = CarbonImmutable::instance($from)->utc();
+        $toUtc = CarbonImmutable::instance($to)->utc();
 
-            $this->addToBucket($buckets[$key], $row, $time);
+        if ($tf->token === $base->token) {
+            $rows = ChartDatasetCandle::query()
+                ->where('chart_dataset_id', $dataset->id)
+                ->whereBetween('time', [$fromUtc, $toUtc])
+                ->orderBy('time')
+                ->get();
+
+            return $rows->map(fn (ChartDatasetCandle $row) => $this->baseCandle($row, $base))->values();
         }
 
-        ksort($buckets);
+        $timezone = 'UTC';
+        [$firstBucket, , $endExclusive] = $this->bounds($fromUtc, $toUtc, $tf, $timezone);
 
-        return collect($buckets)
-            ->map(function (array $bucket) use ($tf, $timezone, $base) {
-                $end = $this->nextBucketStart($bucket['start'], $tf, $timezone);
-                $covered = $bucket['last_time']->addMinutes($base->minutes)->greaterThanOrEqualTo($end);
+        $rows = ChartDatasetCandle::query()
+            ->where('chart_dataset_id', $dataset->id)
+            ->where('time', '>=', $firstBucket)
+            ->where('time', '<', $endExclusive)
+            ->orderBy('time')
+            ->cursor();
 
-                return new CandleData(
-                    time: $bucket['start'],
-                    open: $bucket['open'],
-                    high: $bucket['high'],
-                    low: $bucket['low'],
-                    close: $bucket['close'],
-                    askOpen: $bucket['ask_open'],
-                    askHigh: $bucket['ask_high'],
-                    askLow: $bucket['ask_low'],
-                    askClose: $bucket['ask_close'],
-                    spreadPoints: $bucket['spread_points'],
-                    spreadPrice: $bucket['spread_price'],
-                    tickVolume: $bucket['tick_volume'],
-                    realVolume: $bucket['real_volume'],
-                    tradesCount: $bucket['trades_count'],
-                    bidAskSource: $this->resolveAskSource($bucket),
-                    isFinal: $bucket['last_final'] && $covered,
-                    extra: ['base_timeframe' => $base->token, 'base_candles' => $bucket['count']],
-                );
-            })
-            ->values();
+        return $this->accumulate($rows, $tf, $timezone, $base);
     }
 
     public function bucketStart(CarbonInterface $time, Timeframe $tf, string $timezone): CarbonImmutable
@@ -148,6 +148,75 @@ class TimeframeAggregator
         return $local->addDays(max(1, intdiv($tf->minutes, 1440)))->setTime(0, 0)->utc();
     }
 
+    protected function assertNotSmaller(Timeframe $tf, Timeframe $base): void
+    {
+        if ($tf->minutes < $base->minutes) {
+            throw new UnsupportedTimeframeException("Timeframe [{$tf->token}] is smaller than the base timeframe [{$base->token}].");
+        }
+    }
+
+    /**
+     * @return array{0: CarbonImmutable, 1: CarbonImmutable, 2: CarbonImmutable}
+     */
+    protected function bounds(CarbonImmutable $fromUtc, CarbonImmutable $toUtc, Timeframe $tf, string $timezone): array
+    {
+        $firstBucket = $this->bucketStart($fromUtc, $tf, $timezone);
+        $lastBucket = $this->bucketStart($toUtc, $tf, $timezone);
+        $endExclusive = $this->nextBucketStart($lastBucket, $tf, $timezone);
+
+        return [$firstBucket, $lastBucket, $endExclusive];
+    }
+
+    /**
+     * @param  iterable<int, MarketCandle|ChartDatasetCandle>  $rows  ordered by time ascending
+     * @return Collection<int, CandleData>
+     */
+    protected function accumulate(iterable $rows, Timeframe $tf, string $timezone, Timeframe $base): Collection
+    {
+        $buckets = [];
+
+        foreach ($rows as $row) {
+            $time = CarbonImmutable::instance($row->time)->utc();
+            $start = $this->bucketStart($time, $tf, $timezone);
+            $key = $start->format('Y-m-d H:i:s');
+
+            if (! isset($buckets[$key])) {
+                $buckets[$key] = $this->newBucket($start, $row);
+            }
+
+            $this->addToBucket($buckets[$key], $row, $time);
+        }
+
+        ksort($buckets);
+
+        return collect($buckets)
+            ->map(function (array $bucket) use ($tf, $timezone, $base) {
+                $end = $this->nextBucketStart($bucket['start'], $tf, $timezone);
+                $covered = $bucket['last_time']->addMinutes($base->minutes)->greaterThanOrEqualTo($end);
+
+                return new CandleData(
+                    time: $bucket['start'],
+                    open: $bucket['open'],
+                    high: $bucket['high'],
+                    low: $bucket['low'],
+                    close: $bucket['close'],
+                    askOpen: $bucket['ask_open'],
+                    askHigh: $bucket['ask_high'],
+                    askLow: $bucket['ask_low'],
+                    askClose: $bucket['ask_close'],
+                    spreadPoints: $bucket['spread_points'],
+                    spreadPrice: $bucket['spread_price'],
+                    tickVolume: $bucket['tick_volume'],
+                    realVolume: $bucket['real_volume'],
+                    tradesCount: $bucket['trades_count'],
+                    bidAskSource: $this->resolveAskSource($bucket),
+                    isFinal: $bucket['last_final'] && $covered,
+                    extra: ['base_timeframe' => $base->token, 'base_candles' => $bucket['count']],
+                );
+            })
+            ->values();
+    }
+
     protected function timezone(Symbol $symbol): string
     {
         $symbol->loadMissing('source');
@@ -170,43 +239,33 @@ class TimeframeAggregator
         return 'UTC';
     }
 
-    /**
-     * @return Collection<int, CandleData>
-     */
-    protected function baseCandles(Symbol $symbol, Timeframe $base, CarbonImmutable $from, CarbonImmutable $to): Collection
+    protected function baseCandle(MarketCandle|ChartDatasetCandle $row, Timeframe $base): CandleData
     {
-        return MarketCandle::query()
-            ->where('symbol_id', $symbol->id)
-            ->where('timeframe', $base->token)
-            ->whereBetween('time', [$from, $to])
-            ->orderBy('time')
-            ->get()
-            ->map(fn (MarketCandle $row) => new CandleData(
-                time: CarbonImmutable::instance($row->time)->utc(),
-                open: (float) $row->open,
-                high: (float) $row->high,
-                low: (float) $row->low,
-                close: (float) $row->close,
-                askOpen: $row->ask_open !== null ? (float) $row->ask_open : null,
-                askHigh: $row->ask_high !== null ? (float) $row->ask_high : null,
-                askLow: $row->ask_low !== null ? (float) $row->ask_low : null,
-                askClose: $row->ask_close !== null ? (float) $row->ask_close : null,
-                spreadPoints: $row->spread_points !== null ? (int) $row->spread_points : null,
-                spreadPrice: $row->spread_price !== null ? (float) $row->spread_price : null,
-                tickVolume: $row->tick_volume !== null ? (int) $row->tick_volume : null,
-                realVolume: $row->real_volume !== null ? (float) $row->real_volume : null,
-                tradesCount: $row->trades_count !== null ? (int) $row->trades_count : null,
-                bidAskSource: $row->bid_ask_source,
-                isFinal: (bool) $row->is_final,
-                extra: ['base_timeframe' => $base->token, 'base_candles' => 1],
-            ))
-            ->values();
+        return new CandleData(
+            time: CarbonImmutable::instance($row->time)->utc(),
+            open: (float) $row->open,
+            high: (float) $row->high,
+            low: (float) $row->low,
+            close: (float) $row->close,
+            askOpen: $row->ask_open !== null ? (float) $row->ask_open : null,
+            askHigh: $row->ask_high !== null ? (float) $row->ask_high : null,
+            askLow: $row->ask_low !== null ? (float) $row->ask_low : null,
+            askClose: $row->ask_close !== null ? (float) $row->ask_close : null,
+            spreadPoints: $row->spread_points !== null ? (int) $row->spread_points : null,
+            spreadPrice: $row->spread_price !== null ? (float) $row->spread_price : null,
+            tickVolume: $row->tick_volume !== null ? (int) $row->tick_volume : null,
+            realVolume: $row->real_volume !== null ? (float) $row->real_volume : null,
+            tradesCount: $row->trades_count !== null ? (int) $row->trades_count : null,
+            bidAskSource: $row->bid_ask_source,
+            isFinal: (bool) $row->is_final,
+            extra: ['base_timeframe' => $base->token, 'base_candles' => 1],
+        );
     }
 
     /**
      * @return array<string, mixed>
      */
-    protected function newBucket(CarbonImmutable $start, MarketCandle $row): array
+    protected function newBucket(CarbonImmutable $start, MarketCandle|ChartDatasetCandle $row): array
     {
         return [
             'start' => $start,
@@ -235,7 +294,7 @@ class TimeframeAggregator
     /**
      * @param  array<string, mixed>  $bucket
      */
-    protected function addToBucket(array &$bucket, MarketCandle $row, CarbonImmutable $time): void
+    protected function addToBucket(array &$bucket, MarketCandle|ChartDatasetCandle $row, CarbonImmutable $time): void
     {
         $bucket['high'] = max($bucket['high'], (float) $row->high);
         $bucket['low'] = min($bucket['low'], (float) $row->low);

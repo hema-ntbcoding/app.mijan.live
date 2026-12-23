@@ -1,0 +1,19 @@
+<?php
+
+namespace App\Livewire\Common\Chart;
+
+use App\Livewire\Panels\CorePanelComponent;
+use App\Services\Chart\ChartDataService;
+
+class ChartPage extends CorePanelComponent
+{
+    public function render()
+    {
+        $config = app(ChartDataService::class)->instruments(auth()->user());
+        $config['dataUrl'] = route('chart.data.candles');
+
+        return view('livewire.common.chart.chart-page', [
+            'chartConfig' => $config,
+        ]);
+    }
+}

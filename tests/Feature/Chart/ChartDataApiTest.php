@@ -1,0 +1,288 @@
+<?php
+
+namespace Tests\Feature\Chart;
+
+use App\Enums\BidAskSource;
+use App\Models\ChartDataset;
+use App\Models\MarketCandle;
+use App\Models\MarketQuote;
+use App\Models\Symbol;
+use App\Models\User;
+use App\Services\Datasets\DatasetService;
+use Carbon\CarbonImmutable;
+use Database\Seeders\MarketDataSeeder;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Tests\TestCase;
+
+class ChartDataApiTest extends TestCase
+{
+    use RefreshDatabase;
+
+    private User $trader;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        $this->seed(MarketDataSeeder::class);
+        $this->trader = User::factory()->create(['role' => 'trader']);
+    }
+
+    private function btc(): Symbol
+    {
+        return Symbol::with('source')->where('code', 'BTCUSDT')->firstOrFail();
+    }
+
+    private function seedRecentMinutes(Symbol $symbol, int $count): CarbonImmutable
+    {
+        $start = CarbonImmutable::now('UTC')->startOfMinute()->subMinutes($count - 1);
+
+        for ($i = 0; $i < $count; $i++) {
+            $open = 100 + $i;
+
+            MarketCandle::create([
+                'symbol_id' => $symbol->id,
+                'timeframe' => '1m',
+                'time' => $start->addMinutes($i)->format('Y-m-d H:i:s'),
+                'open' => $open,
+                'high' => $open + 1,
+                'low' => $open - 1,
+                'close' => $open + 0.5,
+                'real_volume' => 10 + $i,
+                'trades_count' => 5,
+                'bid_ask_source' => BidAskSource::None,
+                'origin' => 'backfill',
+                'is_final' => true,
+            ]);
+        }
+
+        return $start;
+    }
+
+    private function dataset(array $attributes = [], ?User $user = null): ChartDataset
+    {
+        return app(DatasetService::class)->createAndGenerate(array_merge([
+            'name' => 'Api Dataset',
+            'symbol_label' => 'TST',
+            'start_at' => '1995-01-02 00:00:00',
+            'candle_count' => 30,
+            'generator_type' => 'random_walk',
+            'seed' => 5,
+            'generator_params' => ['start_price' => 400, 'spread_price' => 0.2],
+        ], $attributes), $user);
+    }
+
+    public function test_guest_cannot_access_chart_data_endpoints(): void
+    {
+        $this->get(route('chart.data.instruments'))->assertRedirect(route('auth.login'));
+        $this->getJson(route('chart.data.candles', ['instrument' => 'symbol:1', 'timeframe' => '5m']))->assertUnauthorized();
+    }
+
+    public function test_instruments_lists_symbols_timeframes_and_accessible_datasets_only(): void
+    {
+        $public = $this->dataset(['visibility' => 'public', 'name' => 'Public Set']);
+        $mine = $this->dataset(['visibility' => 'private', 'name' => 'My Private Set'], $this->trader);
+        $other = User::factory()->create();
+        $this->dataset(['visibility' => 'private', 'name' => 'Other Private Set'], $other);
+
+        $response = $this->actingAs($this->trader)->getJson(route('chart.data.instruments'));
+
+        $response->assertOk()
+            ->assertJsonStructure(['symbols', 'datasets', 'timeframes', 'default_instrument', 'default_timeframe', 'limits'])
+            ->assertJsonPath('timeframes', array_keys(config('market.timeframes')));
+
+        $codes = collect($response->json('symbols'))->pluck('code')->all();
+        $this->assertContains('BTCUSDT', $codes);
+        $this->assertContains('XAUUSD', $codes);
+
+        $datasetIds = collect($response->json('datasets'))->pluck('id')->all();
+        $this->assertContains($public->id, $datasetIds);
+        $this->assertContains($mine->id, $datasetIds);
+        // another user's private dataset must stay hidden
+        $this->assertCount(2, $datasetIds);
+    }
+
+    public function test_default_instrument_prefers_a_symbol_with_stored_candles(): void
+    {
+        $btc = $this->btc();
+        $this->seedRecentMinutes($btc, 5);
+
+        $response = $this->actingAs($this->trader)->getJson(route('chart.data.instruments'));
+
+        $response->assertOk()->assertJsonPath('default_instrument', 'symbol:'.$btc->id);
+    }
+
+    public function test_symbol_candles_are_aggregated_and_include_quote(): void
+    {
+        $btc = $this->btc();
+        $this->seedRecentMinutes($btc, 60);
+
+        MarketQuote::create([
+            'symbol_id' => $btc->id,
+            'bid' => 47159.30,
+            'ask' => 47160.10,
+            'spread' => 0.80,
+            'bid_qty' => 1.25,
+            'ask_qty' => 0.80,
+            'source' => 'binance',
+            'quoted_at' => now(),
+        ]);
+
+        $response = $this->actingAs($this->trader)->getJson(route('chart.data.candles', [
+            'instrument' => 'symbol:'.$btc->id,
+            'timeframe' => '5m',
+            'limit' => 5,
+        ]));
+
+        $response->assertOk()
+            ->assertJsonPath('instrument.key', 'symbol:'.$btc->id)
+            ->assertJsonPath('instrument.code', 'BTCUSDT')
+            ->assertJsonPath('instrument.source', 'binance')
+            ->assertJsonPath('instrument.digits', 2)
+            ->assertJsonPath('timeframe', '5m')
+            ->assertJsonPath('has_more', true)
+            ->assertJsonPath('quote.spread', 0.8);
+
+        $json = $response->json();
+        $this->assertCount(5, $json['candles']);
+        $this->assertEqualsWithDelta(47159.30, $json['quote']['bid'], 0.0001);
+        $this->assertEqualsWithDelta(47160.10, $json['quote']['ask'], 0.0001);
+
+        $times = array_column($json['candles'], 'time');
+        $sorted = $times;
+        sort($sorted);
+        $this->assertSame($sorted, $times);
+
+        foreach ($json['candles'] as $candle) {
+            $this->assertIsInt($candle['time']);
+            $this->assertSame(0, $candle['time'] % 300, '5m buckets must align to 5 minute UTC boundaries');
+            $this->assertArrayHasKey('volume', $candle);
+            $this->assertIsBool($candle['is_final']);
+            $this->assertGreaterThanOrEqual($candle['open'], $candle['high']);
+            $this->assertLessThanOrEqual($candle['open'], $candle['low']);
+        }
+    }
+
+    public function test_custom_timeframe_is_accepted_and_invalid_inputs_return_validation_errors(): void
+    {
+        $btc = $this->btc();
+        $this->seedRecentMinutes($btc, 30);
+
+        $custom = $this->actingAs($this->trader)->getJson(route('chart.data.candles', [
+            'instrument' => 'symbol:'.$btc->id,
+            'timeframe' => '7m',
+            'limit' => 3,
+        ]));
+
+        $custom->assertOk()->assertJsonPath('timeframe', '7m');
+        $this->assertLessThanOrEqual(3, count($custom->json('candles')));
+
+        $this->getJson(route('chart.data.candles', ['instrument' => 'symbol:'.$btc->id, 'timeframe' => '5x']))
+            ->assertStatus(422)
+            ->assertJsonValidationErrors('timeframe');
+
+        $this->getJson(route('chart.data.candles', ['instrument' => 'nonsense', 'timeframe' => '5m']))
+            ->assertStatus(422)
+            ->assertJsonValidationErrors('timeframe');
+
+        $this->getJson(route('chart.data.candles', ['instrument' => 'symbol:999999', 'timeframe' => '5m']))
+            ->assertStatus(422)
+            ->assertJsonValidationErrors('timeframe');
+    }
+
+    public function test_before_pagination_walks_backwards_without_overlap(): void
+    {
+        $btc = $this->btc();
+        $this->seedRecentMinutes($btc, 30);
+
+        $url = route('chart.data.candles', ['instrument' => 'symbol:'.$btc->id, 'timeframe' => '1m', 'limit' => 10]);
+
+        $page1 = $this->actingAs($this->trader)->getJson($url)->assertOk();
+        $candles1 = $page1->json('candles');
+        $this->assertCount(10, $candles1);
+        $this->assertTrue($page1->json('has_more'));
+
+        $page2 = $this->getJson($url.'&before='.$candles1[0]['time'])->assertOk();
+        $candles2 = $page2->json('candles');
+        $this->assertCount(10, $candles2);
+        $this->assertLessThan($candles1[0]['time'], end($candles2)['time']);
+
+        $page3 = $this->getJson($url.'&before='.$candles2[0]['time'])->assertOk();
+        $candles3 = $page3->json('candles');
+        $this->assertCount(10, $candles3);
+        $this->assertFalse($page3->json('has_more'));
+        $this->assertLessThan($candles2[0]['time'], end($candles3)['time']);
+
+        // no duplicate timestamps across pages
+        $all = array_merge(array_column($candles1, 'time'), array_column($candles2, 'time'), array_column($candles3, 'time'));
+        $this->assertCount(30, array_unique($all));
+    }
+
+    public function test_limit_is_clamped_to_the_configured_maximum(): void
+    {
+        $btc = $this->btc();
+        $this->seedRecentMinutes($btc, 30);
+
+        config()->set('market.candles.max_limit', 4);
+
+        $response = $this->actingAs($this->trader)->getJson(route('chart.data.candles', [
+            'instrument' => 'symbol:'.$btc->id,
+            'timeframe' => '1m',
+            'limit' => 50,
+        ]));
+
+        $response->assertOk();
+        $this->assertCount(4, $response->json('candles'));
+    }
+
+    public function test_dataset_candles_open_at_dataset_end_and_support_aggregation(): void
+    {
+        $dataset = $this->dataset(); // 30 x 1m from 1995-01-02 00:00 UTC
+
+        $fiveMin = $this->actingAs($this->trader)->getJson(route('chart.data.candles', [
+            'instrument' => 'dataset:'.$dataset->id,
+            'timeframe' => '5m',
+        ]));
+
+        $fiveMin->assertOk()
+            ->assertJsonPath('instrument.key', 'dataset:'.$dataset->id)
+            ->assertJsonPath('instrument.source', 'custom')
+            ->assertJsonPath('timeframe', '5m')
+            ->assertJsonPath('has_more', false)
+            ->assertJsonPath('quote', null);
+
+        $candles = $fiveMin->json('candles');
+        $this->assertCount(6, $candles);
+        $this->assertSame(CarbonImmutable::parse('1995-01-02 00:00:00', 'UTC')->getTimestamp(), $candles[0]['time']);
+        $this->assertEqualsWithDelta(400.0, $candles[0]['open'], 0.0001);
+        $this->assertSame(CarbonImmutable::parse('1995-01-02 00:25:00', 'UTC')->getTimestamp(), end($candles)['time']);
+
+        $base = $this->getJson(route('chart.data.candles', [
+            'instrument' => 'dataset:'.$dataset->id,
+            'timeframe' => '1m',
+            'limit' => 10,
+        ]))->assertOk();
+
+        $this->assertCount(10, $base->json('candles'));
+        $this->assertTrue($base->json('has_more'));
+        $this->assertEqualsWithDelta(1000.0 * 0 + 400.0, $base->json('candles')[0]['open'], 10.0);
+    }
+
+    public function test_private_dataset_of_another_user_is_not_accessible_but_admin_can_access(): void
+    {
+        $other = User::factory()->create();
+        $private = $this->dataset(['visibility' => 'private'], $other);
+
+        $this->actingAs($this->trader)->getJson(route('chart.data.candles', [
+            'instrument' => 'dataset:'.$private->id,
+            'timeframe' => '1m',
+        ]))->assertStatus(422)->assertJsonValidationErrors('timeframe');
+
+        $admin = User::factory()->admin()->create();
+
+        $this->actingAs($admin)->getJson(route('chart.data.candles', [
+            'instrument' => 'dataset:'.$private->id,
+            'timeframe' => '1m',
+        ]))->assertOk()->assertJsonPath('instrument.key', 'dataset:'.$private->id);
+    }
+}

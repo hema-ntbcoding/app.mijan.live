@@ -1,0 +1,64 @@
+<?php
+
+namespace App\Http\Controllers\Chart;
+
+use App\Http\Controllers\Controller;
+use App\Services\Chart\ChartDataService;
+use App\Services\MarketData\Exceptions\UnsupportedTimeframeException;
+use Carbon\CarbonImmutable;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
+use Illuminate\Validation\ValidationException;
+use InvalidArgumentException;
+use Throwable;
+
+class ChartDataController extends Controller
+{
+    public function instruments(Request $request, ChartDataService $service): JsonResponse
+    {
+        return response()->json($service->instruments($request->user()));
+    }
+
+    public function candles(Request $request, ChartDataService $service): JsonResponse
+    {
+        $data = $request->validate([
+            'instrument' => ['required', 'string', 'max:40'],
+            'timeframe' => ['required', 'string', 'max:8'],
+            'limit' => ['sometimes', 'nullable', 'integer', 'min:1'],
+            'before' => ['sometimes', 'nullable'],
+        ]);
+
+        try {
+            $before = $this->parseBefore($data['before'] ?? null);
+
+            $payload = $service->candles(
+                $data['instrument'],
+                $data['timeframe'],
+                (int) ($data['limit'] ?? config('market.candles.default_limit', 300)),
+                $before,
+                $request->user(),
+            );
+        } catch (UnsupportedTimeframeException|InvalidArgumentException $e) {
+            throw ValidationException::withMessages(['timeframe' => $e->getMessage()]);
+        }
+
+        return response()->json($payload);
+    }
+
+    protected function parseBefore(mixed $value): ?CarbonImmutable
+    {
+        if ($value === null || $value === '') {
+            return null;
+        }
+
+        try {
+            if (is_numeric($value)) {
+                return CarbonImmutable::createFromTimestampUTC((int) $value);
+            }
+
+            return CarbonImmutable::parse((string) $value, 'UTC')->utc();
+        } catch (Throwable) {
+            throw new InvalidArgumentException('Invalid "before" timestamp.');
+        }
+    }
+}
