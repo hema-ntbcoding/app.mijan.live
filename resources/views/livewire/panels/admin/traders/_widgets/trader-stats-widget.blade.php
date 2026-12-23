@@ -4,7 +4,7 @@
     $restricted = (int) $stats['blocked'] + (int) $stats['suspended'];
     $restrictedShare = round(($restricted / $total) * 100, 1);
     $newTodayShare = round(((int) $stats['new_today'] / $total) * 100, 1);
-    $isFiltered = trim($searchQuery) !== '' || $filterStatus !== '' || $filterCreatedBy !== '';
+    $isFiltered = trim($searchQuery) !== '' || $filterStatus !== '';
 @endphp
 
 <div class="relative w-full font-sans">

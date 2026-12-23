@@ -6,7 +6,7 @@
             :showToolbar="true"
             :showHeader="true"
             :rowCount="7"
-            :columns="['checkbox', 'text-double', 'text-double', 'badge', 'toggle', 'text-double', 'actions:1']"
+            :columns="['checkbox', 'text-double', 'badge', 'toggle', 'badge', 'text-double', 'actions:1']"
         />
     </div>
 </div>

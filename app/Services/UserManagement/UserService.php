@@ -31,7 +31,7 @@ class UserService
     }
 
     /**
-     * Base query with visibility + search + status/creator filters applied.
+     * Base query with visibility + search + status filters applied.
      */
     protected function filteredQuery(array $filters)
     {
@@ -52,44 +52,17 @@ class UserService
             $query->where('status', $filters['status']);
         }
 
-        if (! empty($filters['created_by']) && ctype_digit((string) $filters['created_by'])) {
-            $query->where('created_by', (int) $filters['created_by']);
-        }
-
         return $query;
     }
 
     /**
-     * Paginated trader list with search + status/creator filters.
+     * Paginated trader list with search + status filters.
      */
     public function paginate(array $filters, int $perPage, string $pageName): LengthAwarePaginator
     {
         return $this->filteredQuery($filters)
-            ->with('creator:id,first_name,last_name,username,role')
             ->latest('id')
             ->paginate($perPage, ['*'], $pageName);
-    }
-
-    /**
-     * Creator options (admins who created at least one visible trader account).
-     */
-    public function creatorFilterOptions(?User $actor = null): array
-    {
-        $creatorIds = $this->applyVisibility(User::query(), $actor)
-            ->whereNotNull('created_by')
-            ->distinct()
-            ->pluck('created_by')
-            ->all();
-
-        return User::withTrashed()
-            ->whereIn('id', $creatorIds)
-            ->orderBy('first_name')
-            ->get(['id', 'first_name', 'last_name', 'username', 'role'])
-            ->map(fn (User $creator) => [
-                'value' => (string) $creator->id,
-                'label' => $creator->full_name.' (@'.$creator->username.')',
-            ])
-            ->all();
     }
 
     /**

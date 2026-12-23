@@ -10,8 +10,6 @@ class TraderStatsWidget extends Component
 {
     public string $searchQuery = '';
 
-    public string $filterCreatedBy = '';
-
     public string $filterStatus = '';
 
     #[On('trader-search-changed')]
@@ -26,16 +24,10 @@ class TraderStatsWidget extends Component
         $this->filterStatus = (string) ($status ?? '');
     }
 
-    #[On('trader-creator-changed')]
-    public function updateCreator($creator = ''): void
-    {
-        $this->filterCreatedBy = (string) ($creator ?? '');
-    }
-
     #[On('trader-filters-reset')]
     public function resetAll(): void
     {
-        $this->reset(['searchQuery', 'filterCreatedBy', 'filterStatus']);
+        $this->reset(['searchQuery', 'filterStatus']);
     }
 
     #[On('trader-saved')]
@@ -48,7 +40,6 @@ class TraderStatsWidget extends Component
     {
         $stats = app(UserService::class)->statsFor([
             'search' => $this->searchQuery,
-            'created_by' => $this->filterCreatedBy,
             'status' => $this->filterStatus,
         ]);
 

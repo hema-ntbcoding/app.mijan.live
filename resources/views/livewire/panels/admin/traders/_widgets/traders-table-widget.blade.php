@@ -64,23 +64,7 @@
 
                     @foreach($columns as $column)
                         <x-table.th :align="$column['align'] ?? 'left'">
-                            @if($column['label'] === 'Role')
-                                @if(count($roles) > 1)
-                                    <div class="w-fit min-w-32 -my-1.5" wire:key="filter-role-{{ md5(json_encode($roles)) }}">
-                                        <x-dropdown wire:model.live="filterRole" :options="$roles" placeholder="Role" size="sm" />
-                                    </div>
-                                @else
-                                    {{ $roles[0]['label'] ?? 'Role' }}
-                                @endif
-                            @elseif($column['label'] === 'Created By')
-                                @if(count($creators) > 1)
-                                    <div class="w-fit min-w-40 -my-1.5" wire:key="filter-creator-{{ md5(json_encode($creators)) }}">
-                                        <x-dropdown wire:model.live="filterCreatedBy" :options="$creators" placeholder="Creator" size="sm" />
-                                    </div>
-                                @else
-                                    {{ $column['label'] }}
-                                @endif
-                            @elseif($column['label'] === 'Status')
+                            @if($column['label'] === 'Status')
                                 <div class="w-fit min-w-32 -my-1.5" wire:key="filter-status-{{ md5(json_encode($statuses)) }}">
                                     <x-dropdown wire:model.live="filterStatus" :options="$statuses" placeholder="Status" size="sm" />
                                 </div>
@@ -114,19 +98,7 @@
                                 </div>
                             </div>
                         </x-table.td>
-{{-- 3. Created By --}}
-                        <x-table.td>
-                            @if ($record->creator)
-                                <div class="flex flex-col">
-                                    <span class="text-xs font-bold text-slate-700 dark:text-slate-200">{{ $record->creator->full_name }}</span>
-                                    <span class="text-[10px] font-medium text-slate-400 dark:text-slate-500"><span>@</span>{{ $record->creator->username }} · {{ $record->creator->role }}</span>
-                                </div>
-                            @else
-                                <span class="text-xs font-semibold text-slate-400 dark:text-slate-500">—</span>
-                            @endif
-                        </x-table.td>
-
-                        {{-- 4. Status --}}
+{{-- 3. Status --}}
                         <x-table.td>
                             <x-badge :status="$record->status" :reason="$record->status_reason" />
                         </x-table.td>

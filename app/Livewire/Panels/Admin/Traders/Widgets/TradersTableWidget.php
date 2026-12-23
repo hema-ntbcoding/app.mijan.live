@@ -16,13 +16,10 @@ class TradersTableWidget extends Component
 
     public $highlightedRowId = null;
 
-    public string $filterCreatedBy = '';
-
     public string $filterStatus = '';
 
     public array $tableColumns = [
         ['label' => 'Trader', 'align' => 'left'],
-        ['label' => 'Created By', 'align' => 'left'],
         ['label' => 'Status', 'align' => 'left'],
         ['label' => 'Login Access', 'align' => 'center'],
         ['label' => 'Login', 'align' => 'center'],
@@ -58,15 +55,9 @@ class TradersTableWidget extends Component
         $this->dispatch('trader-status-changed', status: $this->filterStatus);
     }
 
-    public function updatedFilterCreatedBy(): void
-    {
-        $this->resetPage('page_'.$this->tableInstanceId);
-        $this->dispatch('trader-creator-changed', creator: $this->filterCreatedBy);
-    }
-
     public function resetFilters(): void
     {
-        $this->reset(['searchQuery', 'filterCreatedBy', 'filterStatus']);
+        $this->reset(['searchQuery', 'filterStatus']);
         $this->clearSelectedRecords();
         $this->resetPage('page_'.$this->tableInstanceId);
         $this->dispatch('trader-filters-reset');
@@ -77,7 +68,6 @@ class TradersTableWidget extends Component
     {
         return [
             'search' => $this->searchQuery,
-            'created_by' => ctype_digit((string) $this->filterCreatedBy) ? $this->filterCreatedBy : '',
             'status' => $this->filterStatus,
         ];
     }
@@ -146,10 +136,6 @@ class TradersTableWidget extends Component
         return view('livewire.panels.admin.traders._widgets.traders-table-widget', [
             'records' => $service->paginate($this->filters(), $this->recordsPerPage, 'page_'.$this->tableInstanceId),
             'columns' => $this->tableColumns,
-            'creators' => array_merge(
-                [['value' => '', 'label' => 'All Creators']],
-                $service->creatorFilterOptions()
-            ),
             'statuses' => [
                 ['value' => '', 'label' => 'All Statuses'],
                 ['value' => 'active', 'label' => 'Active'],
