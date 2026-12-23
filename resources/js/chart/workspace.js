@@ -8,6 +8,7 @@ import {
 } from 'lightweight-charts';
 import { fetchCandles } from './api';
 import { DrawingEngine } from './drawings/engine';
+import { InstrumentPicker } from './instrument-picker';
 import { isDark, palette } from './theme';
 
 const INITIAL_LIMIT = 300;
@@ -44,7 +45,7 @@ export class ChartWorkspace {
         this.digits = 2;
 
         this.canvasEl = root.querySelector('[data-chart-canvas]');
-        this.instrumentEl = root.querySelector('[data-chart-instrument]');
+        this.instrumentPicker = null;
         this.tfSelect = root.querySelector('[data-chart-timeframe-select]');
         this.tfCustomGroup = root.querySelector('[data-chart-custom-timeframe-group]');
         this.customInput = root.querySelector('[data-chart-custom-timeframe]');
@@ -89,7 +90,7 @@ export class ChartWorkspace {
             // Storage unavailable — keep the dock open by default.
         }
 
-        this.instrument = this.instrumentEl?.value || this.config.default_instrument || null;
+        this.instrument = this.config.default_instrument || null;
         this.timeframe = this.config.default_timeframe || '15m';
         this.timeframeToken = this.timeframe;
 
@@ -129,6 +130,7 @@ export class ChartWorkspace {
 
         this.buildChart();
         this.initDrawingEngine();
+        this.initInstrumentPicker();
         this.bindEvents();
         this.bindDrawingToolbar();
         this.syncToolbar();
@@ -200,12 +202,47 @@ export class ChartWorkspace {
         return { type: 'price', precision: this.digits, minMove: Math.pow(10, -this.digits) };
     }
 
-    bindEvents() {
-        this.instrumentEl?.addEventListener('change', () => {
-            this.instrument = this.instrumentEl.value;
-            this.loadInitial();
+    initInstrumentPicker() {
+        const instruments = [
+            ...(this.config.symbols || []).map((symbol) => ({
+                key: symbol.key,
+                code: symbol.code,
+                name: symbol.name || '',
+                source_name: symbol.source_name || '',
+                type: 'symbol',
+                badge: symbol.source_name || '',
+                keywords: 'live symbol',
+            })),
+            ...(this.config.datasets || []).map((dataset) => ({
+                key: dataset.key,
+                code: dataset.code,
+                name: dataset.name || '',
+                source_name: dataset.source_name || '',
+                type: 'dataset',
+                badge: 'Custom',
+                keywords: 'dataset custom',
+            })),
+        ];
+
+        this.instrumentPicker = new InstrumentPicker({
+            root: this.root,
+            instruments,
+            onSelect: (key) => {
+                if (this.instrument === key) {
+                    return;
+                }
+
+                this.instrument = key;
+                this.loadInitial();
+            },
         });
 
+        if (this.instrument) {
+            this.instrumentPicker.setValue(this.instrument);
+        }
+    }
+
+    bindEvents() {
         this.tfSelect?.addEventListener('change', () => {
             const value = this.tfSelect.value;
 
@@ -408,6 +445,11 @@ export class ChartWorkspace {
             this.candles = (payload.candles || []).map((candle) => ({ ...candle }));
             this.liveEnabled = payload.instrument?.type === 'symbol';
             this.setDigits(payload.instrument?.digits ?? 2);
+
+            if (payload.instrument?.key) {
+                this.instrumentPicker?.setValue(this.instrument, payload.instrument);
+            }
+
             this.renderQuote(payload);
             this.updateQuoteLines(payload.quote);
             this.applySeriesData();
@@ -1075,6 +1117,8 @@ export class ChartWorkspace {
         clearTimeout(this.drawToastTimer);
         this.dockResizeObserver?.disconnect();
         this.dockResizeObserver = null;
+        this.instrumentPicker?.destroy();
+        this.instrumentPicker = null;
         this.engine?.destroy();
         this.engine = null;
         this.themeObserver?.disconnect();

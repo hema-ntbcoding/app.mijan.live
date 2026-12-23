@@ -3,6 +3,14 @@
     $datasets = $chartConfig['datasets'] ?? [];
     $timeframes = $chartConfig['timeframes'] ?? [];
     $defaultInstrument = $chartConfig['default_instrument'] ?? null;
+
+    $instrumentIndex = [];
+    foreach (array_merge($symbols, $datasets) as $entry) {
+        $instrumentIndex[$entry['key']] = $entry;
+    }
+    $defaultMeta = $instrumentIndex[$defaultInstrument] ?? null;
+    $defaultInstrumentLabel = $defaultMeta['code'] ?? 'Select instrument';
+    $defaultInstrumentBadge = $defaultMeta ? (($defaultMeta['type'] ?? '') === 'dataset' ? 'Custom' : ($defaultMeta['source_name'] ?? '')) : '';
 @endphp
 
 <x-page-container padding="none" spacing="none" class="h-full min-h-0">
@@ -13,23 +21,26 @@
 
             {{-- Toolbar: instrument picker · timeframe dropdown (+ custom TF when chosen) · fullscreen --}}
             <div class="flex flex-wrap items-center gap-1.5 border-b border-slate-200/80 px-2 py-1.5 sm:px-2.5 dark:border-slate-800">
-                <select data-chart-instrument aria-label="Chart instrument"
-                        class="h-7 w-full min-w-0 cursor-pointer rounded-lg border border-slate-200 bg-slate-50 px-2 text-[11px] font-bold text-slate-700 outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20 sm:w-auto sm:max-w-[220px] dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100">
-                    @if (count($symbols))
-                        <optgroup label="Live market data">
-                            @foreach ($symbols as $symbol)
-                                <option value="{{ $symbol['key'] }}" @selected($symbol['key'] === $defaultInstrument)>{{ $symbol['code'] }} — {{ $symbol['source_name'] }}</option>
-                            @endforeach
-                        </optgroup>
-                    @endif
-                    @if (count($datasets))
-                        <optgroup label="Custom datasets">
-                            @foreach ($datasets as $dataset)
-                                <option value="{{ $dataset['key'] }}" @selected($dataset['key'] === $defaultInstrument)>{{ $dataset['code'] }} — {{ $dataset['name'] }}</option>
-                            @endforeach
-                        </optgroup>
-                    @endif
-                </select>
+                                {{-- Instrument picker: live search over symbols + datasets --}}
+                <div data-chart-instrument-picker class="relative w-full min-w-0 sm:w-auto">
+                    <button type="button" data-chart-instrument-trigger aria-haspopup="listbox" aria-expanded="false" aria-label="Switch chart instrument"
+                            class="flex h-7 w-full cursor-pointer items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-2 text-left text-[11px] font-bold text-slate-700 outline-none transition hover:bg-slate-100 focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20 sm:min-w-[170px] sm:w-auto sm:max-w-[240px] dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:hover:bg-slate-700">
+                        <span data-chart-instrument-label class="truncate">{{ $defaultInstrumentLabel }}</span>
+                        <span data-chart-instrument-kind class="max-w-[84px] shrink-0 truncate rounded bg-slate-200/70 px-1 text-[9px] font-bold tracking-wide text-slate-500 uppercase dark:bg-slate-700/60 dark:text-slate-300{{ $defaultInstrumentBadge === '' ? ' hidden' : '' }}">{{ $defaultInstrumentBadge }}</span>
+                        <svg class="ml-auto h-3.5 w-3.5 shrink-0 text-slate-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6" /></svg>
+                    </button>
+
+                    <div data-chart-instrument-panel hidden
+                         class="absolute top-full left-0 z-40 mt-1.5 hidden w-72 max-w-[calc(100vw-2rem)] overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xl dark:border-slate-700 dark:bg-slate-900">
+                        <div class="flex items-center gap-1.5 border-b border-slate-100 px-2.5 py-1.5 dark:border-slate-800">
+                            <svg class="h-3.5 w-3.5 shrink-0 text-slate-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="M20.5 20.5l-3.6-3.6" /></svg>
+                            <input data-chart-instrument-search type="text" inputmode="search" autocomplete="off" spellcheck="false" placeholder="Search symbol or dataset…" aria-label="Search chart instrument"
+                                   class="h-6 w-full min-w-0 border-0 bg-transparent p-0 text-[11px] font-semibold text-slate-700 outline-none placeholder:font-medium placeholder:text-slate-400 dark:text-slate-100" />
+                        </div>
+                        <div data-chart-instrument-list role="listbox" aria-label="Chart instruments" class="max-h-64 overflow-y-auto p-1"></div>
+                        <div data-chart-instrument-empty class="hidden px-3 py-4 text-center text-[11px] font-semibold text-slate-400">No instrument matches your search.</div>
+                    </div>
+                </div>
 
                 <select data-chart-timeframe-select aria-label="Chart timeframe" title="Timeframe"
                         class="h-7 w-[88px] shrink-0 cursor-pointer rounded-lg border border-slate-200 bg-slate-50 px-2 text-[11px] font-bold text-slate-700 outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100">

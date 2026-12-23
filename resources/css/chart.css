@@ -207,3 +207,83 @@ html.chart-fullscreen-lock body {
 .chart-workspace.is-draw-dock-open [data-chart-draw-hint] {
     left: calc(0.5rem + 2.75rem);
 }
+
+/* ==========================================================================
+   Chart workspace — instrument picker (searchable dropdown)
+   ========================================================================== */
+
+.instrument-option {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    width: 100%;
+    padding: 0.3rem 0.5rem;
+    border-radius: 0.5rem;
+    text-align: left;
+    cursor: pointer;
+    transition: background-color 0.12s ease;
+}
+
+.instrument-option:hover,
+.instrument-option.is-active {
+    background-color: rgb(241 245 249);
+}
+
+.instrument-option.is-selected {
+    background-color: rgb(16 185 129 / 0.08);
+}
+
+.instrument-option__code {
+    flex-shrink: 0;
+    font-size: 11px;
+    font-weight: 800;
+    letter-spacing: 0.01em;
+    color: #0f172a;
+}
+
+.instrument-option__meta {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 10px;
+    font-weight: 600;
+    color: #64748b;
+}
+
+.instrument-option__check {
+    display: none;
+    margin-left: auto;
+    flex-shrink: 0;
+    color: #059669;
+}
+
+.instrument-option__check svg {
+    width: 0.85rem;
+    height: 0.85rem;
+}
+
+.instrument-option.is-selected .instrument-option__check {
+    display: inline-flex;
+}
+
+.dark .instrument-option:hover,
+.dark .instrument-option.is-active {
+    background-color: rgb(30 41 59);
+}
+
+.dark .instrument-option.is-selected {
+    background-color: rgb(16 185 129 / 0.14);
+}
+
+.dark .instrument-option__code {
+    color: #f1f5f9;
+}
+
+.dark .instrument-option__meta {
+    color: #94a3b8;
+}
+
+.dark .instrument-option__check {
+    color: #34d399;
+}
