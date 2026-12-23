@@ -1,8 +1,8 @@
-﻿{
+{
     "$schema": "https://getcomposer.org/schema.json",
     "name": "mijan/trading-platform",
     "type": "project",
-    "description": "Mijan â€” Trading Platform. Paper trading platform with live market data.",
+    "description": "Mijan — Trading Platform. Paper trading platform with live market data.",
     "keywords": ["laravel", "trading", "livewire", "trading-platform"],
     "license": "MIT",
     "require": {
