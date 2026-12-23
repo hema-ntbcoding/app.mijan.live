@@ -71,6 +71,8 @@ export class ChartWorkspace {
         this.drawDockScrollEl = root.querySelector('[data-chart-draw-dock-scroll]');
         this.drawDockCollapseIcon = root.querySelector('[data-chart-dock-collapse-icon]');
         this.drawDockExpandIcon = root.querySelector('[data-chart-dock-expand-icon]');
+        this.drawDockHintEl = root.querySelector('[data-chart-dock-scrollhint]');
+        this.dockResizeObserver = null;
         this.drawDockOpen = true;
         this.drawToastTimer = null;
         this.engine = null;
@@ -848,9 +850,33 @@ export class ChartWorkspace {
         this.deleteBtn?.addEventListener('click', () => this.engine.deleteSelected());
         this.scopeBtn?.addEventListener('click', () => this.engine.toggleScope());
         this.drawToggleBtn?.addEventListener('click', () => this.toggleDrawDock());
+        this.drawDockScrollEl?.addEventListener('scroll', () => this.updateDrawDockScrollHint(), { passive: true });
+
+        if (typeof ResizeObserver !== 'undefined' && this.drawDockScrollEl) {
+            this.dockResizeObserver = new ResizeObserver(() => this.updateDrawDockScrollHint());
+            this.dockResizeObserver.observe(this.drawDockScrollEl);
+        }
 
         this.applyDrawDock();
         this.syncDrawingToolbar(this.engine.getToolbarState());
+    }
+
+    updateDrawDockScrollHint() {
+        const el = this.drawDockScrollEl;
+        const hint = this.drawDockHintEl;
+
+        if (!el || !hint) {
+            return;
+        }
+
+        const max = el.scrollHeight - el.clientHeight;
+        const scrollable = this.drawDockOpen && max > 1;
+
+        hint.hidden = !scrollable;
+
+        if (scrollable) {
+            hint.classList.toggle('is-flipped', el.scrollTop >= max - 1);
+        }
     }
 
     toggleDrawDock() {
@@ -886,6 +912,8 @@ export class ChartWorkspace {
             this.drawToggleBtn.setAttribute('aria-label', label);
             this.drawToggleBtn.title = label;
         }
+
+        this.updateDrawDockScrollHint();
     }
 
     syncDrawingToolbar(state) {
@@ -1002,6 +1030,8 @@ export class ChartWorkspace {
         this.stopLiveTimers();
         this.abortController?.abort();
         clearTimeout(this.drawToastTimer);
+        this.dockResizeObserver?.disconnect();
+        this.dockResizeObserver = null;
         this.engine?.destroy();
         this.engine = null;
         this.themeObserver?.disconnect();

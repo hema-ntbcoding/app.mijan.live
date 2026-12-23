@@ -136,39 +136,49 @@ html.chart-fullscreen-lock body {
 
 .chart-dock-scroll {
     padding-top: 0.125rem;
-    scrollbar-width: thin;
-    scrollbar-color: rgb(203 213 225) transparent;
     overscroll-behavior: contain;
     touch-action: pan-y;
+    scrollbar-width: none;
+    -ms-overflow-style: none;
 }
 
 .chart-dock-scroll::-webkit-scrollbar {
-    width: 4px;
+    display: none;
+    width: 0;
+    height: 0;
 }
 
-.chart-dock-scroll::-webkit-scrollbar-track {
-    background: transparent;
+.chart-dock-scrollhint {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    width: 100%;
+    height: 0.875rem;
+    color: #94a3b8;
+    pointer-events: none;
 }
 
-.chart-dock-scroll::-webkit-scrollbar-thumb {
-    background: rgb(203 213 225);
-    border-radius: 9999px;
+.chart-dock-scrollhint[hidden] {
+    display: none;
 }
 
-.chart-dock-scroll::-webkit-scrollbar-thumb:hover {
-    background: rgb(148 163 184);
+.chart-dock-scrollhint svg {
+    width: 0.75rem;
+    height: 0.75rem;
+    transition: transform 0.18s ease;
+}
+
+.chart-dock-scrollhint.is-flipped svg {
+    transform: rotate(180deg);
 }
 
 .dark .chart-dock-toggle {
     color: #cbd5e1;
 }
 
-.dark .chart-dock-scroll {
-    scrollbar-color: rgb(71 85 105) transparent;
-}
-
-.dark .chart-dock-scroll::-webkit-scrollbar-thumb {
-    background: rgb(71 85 105);
+.dark .chart-dock-scrollhint {
+    color: #64748b;
 }
 
 .chart-dock-sep {

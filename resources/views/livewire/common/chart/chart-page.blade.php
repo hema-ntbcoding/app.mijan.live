@@ -129,6 +129,11 @@
                             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6.5 7l1 12.5h9l1-12.5M9.5 7V4.5h5V7" /></svg>
                         </button>
                     </div>
+
+                    {{-- Subtle "more tools below / above" hint (replaces the visible scrollbar) --}}
+                    <span data-chart-dock-scrollhint class="chart-dock-scrollhint" hidden aria-hidden="true">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6" /></svg>
+                    </span>
                 </div>
 
                 {{-- Crosshair OHLC legend --}}
