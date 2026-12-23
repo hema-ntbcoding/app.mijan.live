@@ -15,6 +15,7 @@ const HISTORY_LIMIT = 300;
 const LAZY_LOAD_THRESHOLD = 20;
 const COUNTDOWN_TICK_MS = 250;
 const DRAW_DOCK_STORAGE_KEY = 'mijan:chart:draw-dock';
+const CUSTOM_TIMEFRAME_VALUE = '__custom';
 
 function escapeHtml(value) {
     return String(value ?? '')
@@ -44,7 +45,8 @@ export class ChartWorkspace {
 
         this.canvasEl = root.querySelector('[data-chart-canvas]');
         this.instrumentEl = root.querySelector('[data-chart-instrument]');
-        this.tfButtons = Array.from(root.querySelectorAll('[data-chart-timeframe]'));
+        this.tfSelect = root.querySelector('[data-chart-timeframe-select]');
+        this.tfCustomGroup = root.querySelector('[data-chart-custom-timeframe-group]');
         this.customInput = root.querySelector('[data-chart-custom-timeframe]');
         this.customApply = root.querySelector('[data-chart-apply-custom]');
         this.quoteEl = root.querySelector('[data-chart-quote-content]');
@@ -204,23 +206,33 @@ export class ChartWorkspace {
             this.loadInitial();
         });
 
-        this.tfButtons.forEach((button) => {
-            button.addEventListener('click', () => {
-                this.timeframe = button.dataset.chartTimeframe;
-                this.syncToolbar();
-                this.loadInitial();
-            });
+        this.tfSelect?.addEventListener('change', () => {
+            const value = this.tfSelect.value;
+
+            if (value === CUSTOM_TIMEFRAME_VALUE) {
+                this.showCustomTimeframe(true);
+                this.customInput?.focus();
+
+                return;
+            }
+
+            this.showCustomTimeframe(false);
+            this.timeframe = value;
+            this.syncToolbar();
+            this.loadInitial();
         });
 
         const applyCustom = () => {
             const value = (this.customInput?.value || '').trim();
 
             if (!value) {
+                this.syncToolbar();
+
                 return;
             }
 
+            this.showCustomTimeframe(false);
             this.timeframe = value;
-            this.syncToolbar();
             this.loadInitial();
         };
 
@@ -267,16 +279,40 @@ export class ChartWorkspace {
         this.themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['class'] });
     }
 
+    showCustomTimeframe(show) {
+        this.tfCustomGroup?.classList.toggle('hidden', !show);
+        this.tfCustomGroup?.classList.toggle('flex', show);
+    }
+
     syncToolbar() {
-        const activeClasses = ['bg-emerald-500/10', 'text-emerald-700', 'ring-1', 'ring-emerald-500/30', 'dark:bg-emerald-500/15', 'dark:text-emerald-300'];
+        if (!this.tfSelect) {
+            return;
+        }
 
-        this.tfButtons.forEach((button) => {
-            const active = button.dataset.chartTimeframe === this.timeframe;
+        const standard = Array.from(this.tfSelect.options).filter((option) => option.value !== CUSTOM_TIMEFRAME_VALUE);
+        const known = standard.some((option) => option.value === this.timeframe);
+        const stale = this.tfSelect.querySelector('option[data-custom-timeframe]');
 
-            activeClasses.forEach((cls) => button.classList.toggle(cls, active));
-        });
+        if (known) {
+            stale?.remove();
+            this.tfSelect.value = this.timeframe;
 
-        if (this.customInput && !this.tfButtons.some((b) => b.dataset.chartTimeframe === this.timeframe)) {
+            return;
+        }
+
+        // Custom timeframe (e.g. 7m, 90m, 3D): keep it selectable in the dropdown.
+        const custom = stale || document.createElement('option');
+
+        if (!stale) {
+            custom.dataset.customTimeframe = '1';
+            this.tfSelect.insertBefore(custom, this.tfSelect.querySelector(`option[value="${CUSTOM_TIMEFRAME_VALUE}"]`) || null);
+        }
+
+        custom.value = this.timeframe;
+        custom.textContent = `${this.timeframe} (custom)`;
+        this.tfSelect.value = this.timeframe;
+
+        if (this.customInput) {
             this.customInput.value = this.timeframe;
         }
     }
@@ -377,7 +413,12 @@ export class ChartWorkspace {
             this.applySeriesData();
             this.focusRecent();
             this.renderLastLegend();
-            this.timeframeToken = payload.timeframe || this.timeframe;
+            if (payload.timeframe) {
+                this.timeframe = payload.timeframe;
+            }
+
+            this.timeframeToken = this.timeframe;
+            this.syncToolbar();
             this.engine?.onTimeframeChange();
             this.engine?.load(this.instrument);
             this.startCountdown();
@@ -394,6 +435,8 @@ export class ChartWorkspace {
             this.updateQuoteLines(null);
             this.quoteEl.textContent = '—';
             this.renderLastLegend();
+            this.timeframe = this.timeframeToken;
+            this.syncToolbar();
             this.showError(error.message || 'Chart data load nahi ho paya.');
         } finally {
             if (seq === this.requestSeq) {
@@ -688,7 +731,7 @@ export class ChartWorkspace {
         parts.push(`<span class="font-black tracking-tight text-slate-800 dark:text-slate-100">${escapeHtml(instrument.code || '')}</span>`);
 
         if (instrument.source_name) {
-            parts.push(`<span class="rounded-md bg-slate-200/70 px-1.5 py-0.5 text-[10px] font-bold tracking-wide uppercase text-slate-500 dark:bg-slate-700/60 dark:text-slate-300">${escapeHtml(instrument.source_name)}</span>`);
+            parts.push(`<span class="rounded bg-slate-200/70 px-1 py-0 text-[9px] leading-[15px] font-bold tracking-wide uppercase text-slate-500 dark:bg-slate-700/60 dark:text-slate-300">${escapeHtml(instrument.source_name)}</span>`);
         }
 
         if (payload.quote) {
