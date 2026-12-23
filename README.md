@@ -7,7 +7,7 @@ We are starting the development of **app.mijan.live**, a trading-related web pla
 ## Status
 
 - Project setup started: 24 December 2026
-- Current stage: Auth + Admin/Trader panels — Laravel 13, Livewire 4, Tailwind CSS 4, Alpine.js, MySQL 8
+- Current stage: Auth + Admin/Trader panels + Market data foundation (Step 1) — Laravel 13, Livewire 4, Tailwind CSS 4, Alpine.js, MySQL 8
 
 ## Roles & panels
 
@@ -20,6 +20,21 @@ We are starting the development of **app.mijan.live**, a trading-related web pla
 - Admin can create / edit / block / suspend / soft-delete trader accounts, toggle login access, and impersonate (login as) a trader
 - Both roles can update their profile and change password from the profile menu (header)
 - Demo accounts (seeded): `admin@mijan.live` / `password`, `trader@mijan.live` / `password`
+
+## Market data foundation (Step 1)
+
+Multi-source data layer — a chart can be driven by **Exness**, **Binance**, a **custom generated dataset**, or the **local DB archive**:
+
+| Table | Purpose |
+|---|---|
+| `data_sources` | Source registry — `exness` (broker), `binance` (exchange), `custom` (synthetic) |
+| `symbols` | Instruments per source with precision / contract metadata (seeded: `XAUUSD` @ Exness, `BTCUSDT` & `ETHUSDT` @ Binance) |
+| `market_candles` | Bid OHLC + ask OHLC + spread (points & price) + tick/real volume, unique per symbol + timeframe + UTC time |
+| `data_sync_runs` | Resumable sync checkpoints for backfill / incremental / live ingestion |
+| `chart_datasets` + `chart_dataset_candles` | Synthetic datasets (any date range) for experiments & strategy testing |
+
+- Standard timeframes and limits live in `config/market.php` (canonical base timeframe `1m`; custom timeframes are aggregated from it)
+- Seed market metadata: `php artisan db:seed --class=MarketDataSeeder`
 
 ## Stack
 
