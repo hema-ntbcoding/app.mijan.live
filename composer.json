@@ -1,8 +1,8 @@
-{
+﻿{
     "$schema": "https://getcomposer.org/schema.json",
     "name": "mijan/trading-platform",
     "type": "project",
-    "description": "Mijan — Trading Platform. Paper trading platform with live market data.",
+    "description": "Mijan â€” Trading Platform. Paper trading platform with live market data.",
     "keywords": ["laravel", "trading", "livewire", "trading-platform"],
     "license": "MIT",
     "require": {
@@ -41,6 +41,7 @@
             "@php -r \"file_exists('.env') || copy('.env.example', '.env');\"",
             "@php artisan key:generate",
             "@php artisan migrate --force",
+            "@php artisan view:clear",
             "npm install --ignore-scripts",
             "npm run build"
         ],

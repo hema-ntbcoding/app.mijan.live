@@ -48,3 +48,7 @@ npm run build
 php artisan serve --host=127.0.0.1 --port=8010
 npm run dev
 ```
+
+## Troubleshooting
+
+- Layout / component changes not showing after pulling or copying views? Run `php artisan view:clear` — Blade serves cached compiled views until cleared (stale views can break the responsive shell).
