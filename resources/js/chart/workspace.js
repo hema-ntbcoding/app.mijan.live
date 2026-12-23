@@ -50,7 +50,8 @@ export class ChartWorkspace {
         this.tfCustomGroup = root.querySelector('[data-chart-custom-timeframe-group]');
         this.customInput = root.querySelector('[data-chart-custom-timeframe]');
         this.customApply = root.querySelector('[data-chart-apply-custom]');
-        this.quoteEl = root.querySelector('[data-chart-quote-content]');
+        this.priceEl = root.querySelector('[data-chart-live-price]');
+        this.priceBarEl = root.querySelector('[data-chart-price-bar]');
         this.countdownEl = root.querySelector('[data-chart-countdown]');
         this.legendEl = root.querySelector('[data-chart-legend]');
         this.loadingEl = root.querySelector('[data-chart-loading]');
@@ -450,7 +451,7 @@ export class ChartWorkspace {
                 this.instrumentPicker?.setValue(this.instrument, payload.instrument);
             }
 
-            this.renderQuote(payload);
+            this.renderPrice(payload);
             this.updateQuoteLines(payload.quote);
             this.applySeriesData();
             this.focusRecent();
@@ -475,7 +476,9 @@ export class ChartWorkspace {
             this.liveEnabled = false;
             this.applySeriesData();
             this.updateQuoteLines(null);
-            this.quoteEl.textContent = '—';
+            this.priceEl?.replaceChildren();
+            this.priceBarEl?.classList.add('hidden');
+            this.priceBarEl?.classList.remove('inline-flex');
             this.renderLastLegend();
             this.timeframe = this.timeframeToken;
             this.syncToolbar();
@@ -654,7 +657,7 @@ export class ChartWorkspace {
             }
         }
 
-        this.renderQuote(payload);
+        this.renderPrice(payload);
         this.updateQuoteLines(payload.quote);
 
         if (!this.hoverCandle) {
@@ -759,39 +762,23 @@ export class ChartWorkspace {
 
     // ---------------------------------------------------------------- quote, price lines, legend
 
-    renderQuote(payload) {
-        if (!this.quoteEl) {
+    renderPrice(payload) {
+        const last = payload.candles?.[payload.candles.length - 1];
+
+        if (!last || !this.priceEl) {
+            this.priceEl?.replaceChildren();
+            this.priceBarEl?.classList.add('hidden');
+            this.priceBarEl?.classList.remove('inline-flex');
+
             return;
         }
 
-        const instrument = payload.instrument || {};
-        const last = payload.candles?.[payload.candles.length - 1];
-        const d = this.digits;
-        const sep = '<span class="text-slate-300 dark:text-slate-600">·</span>';
-        const parts = [];
+        const rising = last.close >= last.open;
+        const tone = rising ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-600 dark:text-rose-400';
 
-        parts.push(`<span class="font-black tracking-tight text-slate-800 dark:text-slate-100">${escapeHtml(instrument.code || '')}</span>`);
-
-        if (instrument.source_name) {
-            parts.push(`<span class="rounded bg-slate-200/70 px-1 py-0 text-[9px] leading-[15px] font-bold tracking-wide uppercase text-slate-500 dark:bg-slate-700/60 dark:text-slate-300">${escapeHtml(instrument.source_name)}</span>`);
-        }
-
-        if (payload.quote) {
-            const quote = payload.quote;
-            parts.push(`<span>BID <b class="text-rose-600 dark:text-rose-400">${quote.bid.toFixed(d)}</b></span>`);
-            parts.push(`<span>ASK <b class="text-emerald-600 dark:text-emerald-400">${quote.ask.toFixed(d)}</b></span>`);
-            parts.push(`<span>SPREAD <b class="text-slate-700 dark:text-slate-200">${quote.spread.toFixed(d)}</b></span>`);
-        } else if (last) {
-            parts.push(`<span>LAST <b class="text-slate-800 dark:text-slate-100">${last.close.toFixed(d)}</b></span>`);
-        }
-
-        if (last) {
-            const rising = last.close >= last.open;
-            const tone = rising ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-600 dark:text-rose-400';
-            parts.push(`<span class="${tone}">${rising ? '▲' : '▼'} ${last.is_final ? 'CLOSED' : 'LIVE'}</span>`);
-        }
-
-        this.quoteEl.innerHTML = parts.join(sep);
+        this.priceEl.innerHTML = `<span class="${tone}">${rising ? '▲' : '▼'}</span><span>${last.close.toFixed(this.digits)}</span>`;
+        this.priceBarEl?.classList.remove('hidden');
+        this.priceBarEl?.classList.add('inline-flex');
     }
 
     updateQuoteLines(quote) {

@@ -57,17 +57,19 @@
                             class="h-7 shrink-0 cursor-pointer rounded-lg bg-emerald-600 px-2.5 text-[11px] font-bold text-white transition hover:bg-emerald-700">Apply</button>
                 </div>
 
-                <button type="button" data-chart-fullscreen aria-label="Toggle fullscreen" title="Toggle fullscreen"
-                        class="ml-auto flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-lg border border-slate-200 text-slate-500 transition hover:bg-slate-100 hover:text-slate-800 dark:border-slate-700 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-100">
-                    <span data-chart-fs-expand class="flex items-center"><x-heroicon-o-arrows-pointing-out class="h-4 w-4" /></span>
-                    <span data-chart-fs-collapse class="hidden items-center"><x-heroicon-o-arrows-pointing-in class="h-4 w-4" /></span>
-                </button>
-            </div>
+                <div class="ml-auto flex shrink-0 items-center gap-1.5">
+                    {{-- Latest price + candle close countdown (single compact chip) --}}
+                    <div data-chart-price-bar class="hidden h-7 items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-2 dark:border-slate-700 dark:bg-slate-800">
+                        <span data-chart-live-price class="flex items-center gap-1 text-[11px] font-black text-slate-700 tabular-nums dark:text-slate-100" aria-label="Latest price" title="Latest price"></span>
+                        <span data-chart-countdown class="hidden shrink-0 items-center rounded bg-slate-200/70 px-1.5 py-0.5 text-[9px] leading-none font-black tracking-wide text-slate-600 uppercase tabular-nums dark:bg-slate-700/60 dark:text-slate-200"></span>
+                    </div>
 
-            {{-- Quote strip --}}
-            <div class="flex min-h-6 flex-wrap items-center gap-x-1.5 gap-y-0 border-b border-slate-200/70 bg-slate-50/60 px-2 py-0.5 text-[10px] leading-4 font-semibold text-slate-500 sm:px-2.5 dark:border-slate-800 dark:bg-slate-900/60 dark:text-slate-400">
-                <span data-chart-quote-content>Loading market data…</span>
-                <span data-chart-countdown class="ml-auto hidden shrink-0 items-center gap-1 rounded bg-slate-200/70 px-1.5 py-0 text-[9px] leading-[15px] font-black tracking-wide text-slate-600 uppercase tabular-nums dark:bg-slate-700/60 dark:text-slate-200"></span>
+                    <button type="button" data-chart-fullscreen aria-label="Toggle fullscreen" title="Toggle fullscreen"
+                            class="flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-lg border border-slate-200 text-slate-500 transition hover:bg-slate-100 hover:text-slate-800 dark:border-slate-700 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-100">
+                        <span data-chart-fs-expand class="flex items-center"><x-heroicon-o-arrows-pointing-out class="h-4 w-4" /></span>
+                        <span data-chart-fs-collapse class="hidden items-center"><x-heroicon-o-arrows-pointing-in class="h-4 w-4" /></span>
+                    </button>
+                </div>
             </div>
 
             {{-- Chart canvas --}}
