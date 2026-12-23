@@ -160,6 +160,10 @@
                     <span>—</span>
                 </div>
 
+                {{-- Hovered / last candle time + timezone — bottom-right, clear of the time axis & price scale --}}
+                <div data-chart-timezone aria-label="Candle time (UTC)"
+                     class="chart-timezone pointer-events-none absolute right-[74px] bottom-8 z-10 rounded-md bg-white/85 px-2 py-1 text-[10px] leading-4 font-bold whitespace-nowrap text-slate-500 tabular-nums shadow-sm ring-1 ring-slate-200/80 backdrop-blur-sm dark:bg-slate-900/85 dark:text-slate-400 dark:ring-slate-700/80">—</div>
+
                 <div data-chart-loading class="pointer-events-none absolute inset-0 z-10 hidden items-center justify-center bg-white/50 backdrop-blur-[1px] dark:bg-slate-900/50">
                     <span class="mijan-pulse-dot h-2.5 w-2.5 rounded-full bg-emerald-500"></span>
                 </div>

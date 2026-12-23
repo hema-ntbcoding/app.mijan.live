@@ -40,6 +40,7 @@ class ChartPageTest extends TestCase
             ->assertSee('data-chart-custom-timeframe', false)
             ->assertSee('data-chart-fullscreen', false)
             ->assertSee('data-chart-volume-toggle', false)
+            ->assertSee('data-chart-timezone', false)
             ->assertSee('BTCUSDT', false);
     }
 

@@ -55,6 +55,7 @@ export class ChartWorkspace {
         this.priceBarEl = root.querySelector('[data-chart-price-bar]');
         this.countdownEl = root.querySelector('[data-chart-countdown]');
         this.legendEl = root.querySelector('[data-chart-legend]');
+        this.timezoneEl = root.querySelector('[data-chart-timezone]');
         this.loadingEl = root.querySelector('[data-chart-loading]');
         this.errorEl = root.querySelector('[data-chart-error]');
         this.fsButton = root.querySelector('[data-chart-fullscreen]');
@@ -212,6 +213,28 @@ export class ChartWorkspace {
         });
 
         this.chart.priceScale('volume').applyOptions({ scaleMargins: { top: 0.82, bottom: 0 } });
+
+        this.updateTimezonePosition();
+        this.chart.timeScale().subscribeSizeChange(() => this.updateTimezonePosition());
+
+        if (typeof ResizeObserver !== 'undefined') {
+            this.canvasResizeObserver = new ResizeObserver(() => {
+                window.requestAnimationFrame(() => this.updateTimezonePosition());
+            });
+            this.canvasResizeObserver.observe(this.canvasEl);
+        }
+    }
+
+    updateTimezonePosition() {
+        if (!this.timezoneEl || !this.chart) {
+            return;
+        }
+
+        const right = Math.round(this.chart.priceScale('right').width()) + 6;
+        const bottom = Math.round(this.chart.timeScale().height()) + 6;
+
+        this.timezoneEl.style.right = `${right}px`;
+        this.timezoneEl.style.bottom = `${bottom}px`;
     }
 
     priceFormat() {
@@ -403,6 +426,7 @@ export class ChartWorkspace {
         this.digits = next;
         this.candleSeries.applyOptions({ priceFormat: this.priceFormat() });
         this.chart.applyOptions({ localization: { priceFormatter: (price) => price.toFixed(this.digits) } });
+        window.requestAnimationFrame(() => this.updateTimezonePosition());
     }
 
     // ---------------------------------------------------------------- trading-day helpers
@@ -774,6 +798,7 @@ export class ChartWorkspace {
     applySeriesData() {
         this.candleSeries.setData(this.candles.map((candle) => this.toCandlePoint(candle)));
         this.volumeSeries.setData(this.volumeData());
+        window.requestAnimationFrame(() => this.updateTimezonePosition());
     }
 
     // ---------------------------------------------------------------- quote, price lines, legend
@@ -795,6 +820,7 @@ export class ChartWorkspace {
         this.priceEl.innerHTML = `<span class="${tone}">${rising ? '▲' : '▼'}</span><span>${last.close.toFixed(this.digits)}</span>`;
         this.priceBarEl?.classList.remove('hidden');
         this.priceBarEl?.classList.add('inline-flex');
+        window.requestAnimationFrame(() => this.updateTimezonePosition());
     }
 
     updateQuoteLines(quote) {
@@ -845,6 +871,10 @@ export class ChartWorkspace {
         if (!candle) {
             this.legendEl.innerHTML = '<span>—</span>';
 
+            if (this.timezoneEl) {
+                this.timezoneEl.textContent = '—';
+            }
+
             return;
         }
 
@@ -862,8 +892,11 @@ export class ChartWorkspace {
         const volume = volumeSource !== null && volumeSource !== undefined ? this.formatVolume(volumeSource) : '—';
         const sep = '<span class="text-slate-300 dark:text-slate-600">·</span>';
 
+        if (this.timezoneEl) {
+            this.timezoneEl.textContent = `${time} UTC`;
+        }
+
         const parts = [
-            `<span class="font-bold text-slate-600 dark:text-slate-300 tabular-nums">${escapeHtml(time)} UTC</span>`,
             `<span>O <b class="text-slate-700 dark:text-slate-200 tabular-nums">${f(candle.open)}</b></span>`,
             `<span>H <b class="text-slate-700 dark:text-slate-200 tabular-nums">${f(candle.high)}</b></span>`,
             `<span>L <b class="text-slate-700 dark:text-slate-200 tabular-nums">${f(candle.low)}</b></span>`,
@@ -1159,6 +1192,8 @@ export class ChartWorkspace {
         clearTimeout(this.drawToastTimer);
         this.dockResizeObserver?.disconnect();
         this.dockResizeObserver = null;
+        this.canvasResizeObserver?.disconnect();
+        this.canvasResizeObserver = null;
         this.instrumentPicker?.destroy();
         this.instrumentPicker = null;
         this.engine?.destroy();
