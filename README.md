@@ -36,6 +36,14 @@ Multi-source data layer — a chart can be driven by **Exness**, **Binance**, a 
 - Standard timeframes and limits live in `config/market.php` (canonical base timeframe `1m`; custom timeframes are aggregated from it)
 - Seed market metadata: `php artisan db:seed --class=MarketDataSeeder`
 
+### Providers (Step 2)
+
+- `App\Services\MarketData\MarketDataManager` resolves a driver per `data_sources.code` (mapped in `config/market.php` → `providers`)
+- Contract: `App\Services\MarketData\Contracts\MarketDataProvider` → `fetchCandles()` (normalised `CandleData`) + `fetchQuote()` (`QuoteData` bid/ask)
+- **Binance** — live public market data (klines + book ticker). No API key needed; optional `BINANCE_API_KEY` only lifts rate limits. Base URL override: `BINANCE_API_BASE_URL` (default `https://data-api.binance.vision`)
+- **Exness** — pending API credentials (`EXNESS_API_BASE_URL`, `EXNESS_API_KEY`); driver stays unconfigured with a clear exception until the API contract is confirmed
+- Other provider env: `MARKET_HTTP_TIMEOUT`, `MARKET_HTTP_RETRIES`
+
 ## Stack
 
 - **Backend:** Laravel 13 (PHP 8.6) + Livewire 4

@@ -1,5 +1,7 @@
 <?php
 
+use App\Services\MarketData\Providers\BinanceProvider;
+
 return [
 
     /*
@@ -50,5 +52,33 @@ return [
     | Symbol pre-selected in chart pickers until the user chooses their own.
     */
     'default_symbol' => 'XAUUSD',
+
+    /*
+    |--------------------------------------------------------------------------
+    | Market Data Providers
+    |--------------------------------------------------------------------------
+    | Each data_sources.code resolves to a driver implementing
+    | App\Services\MarketData\Contracts\MarketDataProvider.
+    | A null driver means the source is not wired yet (credentials / API contract pending).
+    */
+    'providers' => [
+        'binance' => [
+            'driver' => BinanceProvider::class,
+            'base_url' => env('BINANCE_API_BASE_URL', 'https://data-api.binance.vision'),
+            'api_key' => env('BINANCE_API_KEY'),
+            'timeout' => (int) env('MARKET_HTTP_TIMEOUT', 15),
+            'retries' => (int) env('MARKET_HTTP_RETRIES', 2),
+        ],
+
+        // Exness: add EXNESS_API_BASE_URL + EXNESS_API_KEY, then map its driver
+        // once the API contract (REST / WebSocket / MT5 bridge) is confirmed.
+        'exness' => [
+            'driver' => null,
+            'base_url' => env('EXNESS_API_BASE_URL'),
+            'api_key' => env('EXNESS_API_KEY'),
+            'timeout' => (int) env('MARKET_HTTP_TIMEOUT', 15),
+            'retries' => (int) env('MARKET_HTTP_RETRIES', 2),
+        ],
+    ],
 
 ];
