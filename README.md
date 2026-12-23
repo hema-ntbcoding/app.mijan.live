@@ -7,11 +7,32 @@ We are starting the development of **app.mijan.live**, a trading-related web pla
 ## Status
 
 - Project setup started: 24 December 2026
-- Current stage: Planning
+- Current stage: Foundation setup complete — Laravel 13, Livewire 4, Tailwind CSS 4, Alpine.js, MySQL 8
 
-## Planned Stack
+## Stack
 
-- Laravel (PHP)
-- Livewire + Alpine.js
-- Tailwind CSS
-- MySQL
+- **Backend:** Laravel 13 (PHP 8.6) + Livewire 4
+- **Frontend:** Tailwind CSS 4, Alpine.js 3 (Livewire bundled), Vite 8
+- **Database:** MySQL 8 (`utf8mb4_unicode_ci`)
+- **Charts / UI libs:** lightweight-charts, flatpickr, dayjs, html2canvas-pro, jspdf
+- **Icons:** blade-heroicons (`<x-heroicon-* />`)
+- **Testing:** PHPUnit 13
+- **Code style:** Laravel Pint
+
+## Local setup
+
+```powershell
+composer install
+copy .env.example .env
+php artisan key:generate
+php artisan migrate
+npm install
+npm run build
+```
+
+## Run (dev)
+
+```powershell
+php artisan serve --host=127.0.0.1 --port=8010
+npm run dev
+```
