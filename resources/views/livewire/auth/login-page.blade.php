@@ -7,13 +7,15 @@
     $curve = 'M 14 96 C 38 94 48 88 64 88 S 90 76 106 78 S 132 64 150 66 S 176 52 192 56 S 220 38 238 42 S 266 28 284 22 S 312 16 326 10';
 @endphp
 
-<div class="relative flex min-h-full w-full flex-col overflow-hidden bg-slate-50 dark:bg-slate-950">
+<div class="relative flex min-h-full w-full shrink-0 flex-col bg-slate-50 dark:bg-slate-950">
 
-    {{-- Backdrop: subtle grid + slow glowing orbs --}}
-    <div class="pointer-events-none absolute inset-0" style="background-image: linear-gradient(to right, rgb(100 116 139 / 0.09) 1px, transparent 1px), linear-gradient(to bottom, rgb(100 116 139 / 0.09) 1px, transparent 1px); background-size: 42px 42px; -webkit-mask-image: radial-gradient(ellipse 85% 75% at 50% 42%, black 25%, transparent 80%); mask-image: radial-gradient(ellipse 85% 75% at 50% 42%, black 25%, transparent 80%);"></div>
-    <div class="mijan-float-slow pointer-events-none absolute -top-28 -left-28 h-96 w-96 rounded-full bg-emerald-400/25 blur-3xl dark:bg-emerald-500/15"></div>
-    <div class="mijan-float-slow mijan-float-delay pointer-events-none absolute -right-24 -bottom-24 h-[26rem] w-[26rem] rounded-full bg-cyan-400/20 blur-3xl dark:bg-cyan-500/10"></div>
-    <div class="mijan-float-slow pointer-events-none absolute top-1/3 right-1/3 h-64 w-64 rounded-full bg-violet-400/10 blur-3xl dark:bg-violet-500/10"></div>
+    {{-- Backdrop: grid + glowing orbs, clipped to this section so they never add scroll area --}}
+    <div class="pointer-events-none absolute inset-0 overflow-hidden" aria-hidden="true">
+        <div class="absolute inset-0" style="background-image: linear-gradient(to right, rgb(100 116 139 / 0.09) 1px, transparent 1px), linear-gradient(to bottom, rgb(100 116 139 / 0.09) 1px, transparent 1px); background-size: 42px 42px; -webkit-mask-image: radial-gradient(ellipse 85% 75% at 50% 42%, black 25%, transparent 80%); mask-image: radial-gradient(ellipse 85% 75% at 50% 42%, black 25%, transparent 80%);"></div>
+        <div class="mijan-float-slow absolute -top-28 -left-28 h-96 w-96 rounded-full bg-emerald-400/25 blur-3xl dark:bg-emerald-500/15"></div>
+        <div class="mijan-float-slow mijan-float-delay absolute -right-24 -bottom-24 h-[26rem] w-[26rem] rounded-full bg-cyan-400/20 blur-3xl dark:bg-cyan-500/10"></div>
+        <div class="mijan-float-slow absolute top-1/3 right-1/3 h-64 w-64 rounded-full bg-violet-400/10 blur-3xl dark:bg-violet-500/10"></div>
+    </div>
 
     <main class="relative z-10 mx-auto flex w-full max-w-6xl flex-1 items-center px-3 py-5 sm:px-6 sm:py-6 lg:py-8">
         <div class="grid w-full min-w-0 items-center gap-8 lg:grid-cols-[1.05fr_0.95fr] lg:gap-10 xl:gap-14">
