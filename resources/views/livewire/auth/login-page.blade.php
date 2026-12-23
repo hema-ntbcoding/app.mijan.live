@@ -212,9 +212,23 @@
                                 @enderror
                             </div>
 
-                            <label class="flex cursor-pointer items-center gap-2 text-xs font-semibold text-slate-600 dark:text-slate-300">
-                                <input type="checkbox" wire:model="remember" class="h-4 w-4 shrink-0 cursor-pointer rounded border-slate-300 accent-emerald-600 dark:border-slate-600" />
-                                Keep me signed in
+                            {{-- Session toggle: trust badge flips + springy switch --}}
+                            <label class="group flex cursor-pointer items-center gap-2.5 rounded-2xl border border-slate-200/90 bg-slate-50/80 px-3 py-2.5 sm:gap-3 transition-all duration-300 select-none hover:border-emerald-300/80 hover:bg-emerald-50/40 has-checked:border-emerald-400/70 has-checked:bg-emerald-50/80 has-checked:shadow-[0_10px_24px_-14px_rgba(16,185,129,0.7)] has-checked:hover:border-emerald-400 has-checked:hover:bg-emerald-50 has-focus-visible:ring-4 has-focus-visible:ring-emerald-500/20 dark:border-slate-700/80 dark:bg-slate-800/40 dark:hover:border-emerald-500/40 dark:hover:bg-emerald-500/[0.06] dark:has-checked:border-emerald-500/45 dark:has-checked:bg-emerald-500/10 dark:has-checked:hover:border-emerald-400/60 dark:has-checked:hover:bg-emerald-500/15">
+                                <input type="checkbox" wire:model="remember" class="sr-only" />
+
+                                <span class="relative flex h-8 w-8 shrink-0 items-center justify-center overflow-hidden rounded-xl bg-white text-slate-400 ring-1 ring-slate-200 transition-all duration-300 group-has-checked:bg-gradient-to-br group-has-checked:from-emerald-500 group-has-checked:to-teal-500 group-has-checked:text-white group-has-checked:shadow-md group-has-checked:shadow-emerald-500/35 group-has-checked:ring-emerald-500 dark:bg-slate-900 dark:text-slate-500 dark:ring-slate-700">
+                                    <x-heroicon-o-clock class="absolute h-4 w-4 transition-all duration-300 group-has-checked:scale-50 group-has-checked:opacity-0" />
+                                    <x-heroicon-s-bolt class="absolute h-4 w-4 -rotate-45 scale-50 opacity-0 transition-all duration-300 group-has-checked:rotate-0 group-has-checked:scale-100 group-has-checked:opacity-100" />
+                                </span>
+
+                                <span class="min-w-0 flex-1">
+                                    <span class="block text-xs leading-tight font-bold text-slate-700 transition-colors duration-300 group-has-checked:text-emerald-800 dark:text-slate-200 dark:group-has-checked:text-emerald-200">Keep me signed in</span>
+                                    <span class="mt-0.5 block text-[10px] leading-tight font-medium text-balance text-slate-400 dark:text-slate-500">Stay signed in on this device</span>
+                                </span>
+
+                                <span class="relative h-5 w-9 shrink-0 rounded-full bg-slate-200 ring-1 ring-slate-300/70 ring-inset transition-all duration-300 group-has-checked:bg-emerald-500 group-has-checked:ring-emerald-600/30 dark:bg-slate-700 dark:ring-slate-600/60">
+                                    <span class="absolute top-0.5 left-0.5 h-4 w-4 rounded-full bg-white shadow-sm transition-transform duration-300 ease-[cubic-bezier(0.34,1.56,0.64,1)] group-has-checked:translate-x-4"></span>
+                                </span>
                             </label>
 
                             <x-button type="submit" variant="success" size="lg" :fullWidth="true" wire:target="login">
