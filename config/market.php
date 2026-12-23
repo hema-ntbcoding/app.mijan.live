@@ -75,6 +75,16 @@ return [
     ],
 
     /*
+    | Synthetic dataset engine tuning (Step 6).
+    */
+    'datasets' => [
+        // Upper bound for a single generated dataset (candles)
+        'max_candles' => (int) env('MARKET_DATASET_MAX_CANDLES', 1500000),
+        // Rows per bulk insert while generating
+        'insert_chunk_size' => (int) env('MARKET_DATASET_CHUNK_SIZE', 1000),
+    ],
+
+    /*
     | Symbol pre-selected in chart pickers until the user chooses their own.
     */
     'default_symbol' => 'XAUUSD',

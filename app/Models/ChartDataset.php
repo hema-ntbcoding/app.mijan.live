@@ -25,6 +25,7 @@ class ChartDataset extends Model
         'seed',
         'visibility',
         'status',
+        'last_error',
     ];
 
     protected function casts(): array

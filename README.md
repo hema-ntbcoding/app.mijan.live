@@ -74,6 +74,15 @@ php artisan market:collect --interval=5             # continuous polling for all
 - Aggregates bid + ask OHLC, spread, tick/real volume, trades; `is_final` is true only when the bucket is fully covered by final base candles
 - `App\Support\MarketData\Timeframe` parses standard + custom tokens (`7m`, `90m`, `2D`, `2W`; aliases like `60m → 1h`, `24h → 1D`)
 
+### Dataset engine (Step 6)
+
+Synthetic "dummy" charts for experiments & testing — **any date range** (e.g. 1995), reproducible by seed:
+
+- `DatasetGenerator::stream($spec)` — presets `random_walk · trend_up · trend_down · ranging · high_volatility · crash`; params `start_price`, `volatility`, `drift`, `reversion`, `spread_price` / `spread_points`, `volume_base`, `volume_jitter`, `tick_volume_base`, `tick_volume_jitter`; **events** `flash_crash · pump · gap_down · gap_up` (`at_candle` or `at_fraction`, `pct`, optional `revert`)
+- `DatasetService::create()` / `generate()` / `createAndGenerate()` — stores `chart_datasets` + `chart_dataset_candles` (chunked upsert, status `pending → generating → ready/failed`, `last_error`)
+- `GenerateDatasetJob` (queue) · CLI: `php artisan dataset:generate {id}`
+- Candles carry bid + derived ask (`spread_price`), tick/real volume, trades — same shape as real market candles
+
 ## Stack
 
 - **Backend:** Laravel 13 (PHP 8.6) + Livewire 4
