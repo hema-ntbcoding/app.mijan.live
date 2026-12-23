@@ -140,7 +140,6 @@
 @keyframes mijan-ticker { 0% { transform: translate3d(0, 0, 0); } 100% { transform: translate3d(-50%, 0, 0); } }
 @keyframes mijan-dash { 0% { stroke-dashoffset: 100; } 100% { stroke-dashoffset: 0; } }
 @keyframes mijan-pulse-dot { 0%, 100% { opacity: 1; transform: scale(1); } 50% { opacity: .35; transform: scale(.65); } }
-@keyframes mijan-candle { 0%, 100% { transform: scaleY(1); } 50% { transform: scaleY(.82); } }
 @keyframes mijan-glow { 0%, 100% { opacity: .5; } 50% { opacity: .95; } }
 
 .mijan-float { animation: mijan-float 7s ease-in-out infinite; }
@@ -150,11 +149,10 @@
 .mijan-ticker-track:hover { animation-play-state: paused; }
 .mijan-dash { stroke-dasharray: 100; animation: mijan-dash 5.5s cubic-bezier(.45, 0, .55, 1) infinite; }
 .mijan-pulse-dot { animation: mijan-pulse-dot 2s ease-in-out infinite; }
-.mijan-candle { transform-box: fill-box; transform-origin: bottom; animation: mijan-candle 4.2s ease-in-out infinite; }
 .mijan-glow { animation: mijan-glow 6s ease-in-out infinite; }
 
 @media (prefers-reduced-motion: reduce) {
-    .mijan-float, .mijan-float-slow, .mijan-ticker-track, .mijan-dash, .mijan-pulse-dot, .mijan-candle, .mijan-glow {
+    .mijan-float, .mijan-float-slow, .mijan-ticker-track, .mijan-dash, .mijan-pulse-dot, .mijan-glow {
         animation: none !important;
     }
 }
