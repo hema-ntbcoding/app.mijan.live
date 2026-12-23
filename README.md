@@ -7,7 +7,19 @@ We are starting the development of **app.mijan.live**, a trading-related web pla
 ## Status
 
 - Project setup started: 24 December 2026
-- Current stage: Foundation setup complete — Laravel 13, Livewire 4, Tailwind CSS 4, Alpine.js, MySQL 8
+- Current stage: Auth + Admin/Trader panels — Laravel 13, Livewire 4, Tailwind CSS 4, Alpine.js, MySQL 8
+
+## Roles & panels
+
+| Role | Panel | Routes |
+|---|---|---|
+| `admin` | Admin Console | `/admin/dashboard`, `/admin/traders` |
+| `trader` | Trader Console | `/trader/dashboard` |
+
+- `/` → redirects to login (guests) or the user's panel (authenticated)
+- Admin can create / edit / block / suspend / soft-delete trader accounts, toggle login access, and impersonate (login as) a trader
+- Both roles can update their profile and change password from the profile menu (header)
+- Demo accounts (seeded): `admin@mijan.live` / `password`, `trader@mijan.live` / `password`
 
 ## Stack
 
@@ -25,7 +37,7 @@ We are starting the development of **app.mijan.live**, a trading-related web pla
 composer install
 copy .env.example .env
 php artisan key:generate
-php artisan migrate
+php artisan migrate --seed
 npm install
 npm run build
 ```
