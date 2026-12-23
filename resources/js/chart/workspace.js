@@ -14,6 +14,7 @@ const INITIAL_LIMIT = 300;
 const HISTORY_LIMIT = 300;
 const LAZY_LOAD_THRESHOLD = 20;
 const COUNTDOWN_TICK_MS = 250;
+const DRAW_DOCK_STORAGE_KEY = 'mijan:chart:draw-dock';
 
 function escapeHtml(value) {
     return String(value ?? '')
@@ -65,8 +66,24 @@ export class ChartWorkspace {
         this.drawHintEl = root.querySelector('[data-chart-draw-hint]');
         this.drawToastEl = root.querySelector('[data-chart-draw-toast]');
         this.textEditorEl = root.querySelector('[data-chart-text-editor]');
+        this.drawDockEl = root.querySelector('[data-chart-draw-dock]');
+        this.drawToggleBtn = root.querySelector('[data-chart-draw-toggle]');
+        this.drawDockScrollEl = root.querySelector('[data-chart-draw-dock-scroll]');
+        this.drawDockCollapseIcon = root.querySelector('[data-chart-dock-collapse-icon]');
+        this.drawDockExpandIcon = root.querySelector('[data-chart-dock-expand-icon]');
+        this.drawDockOpen = true;
         this.drawToastTimer = null;
         this.engine = null;
+
+        try {
+            const saved = window.localStorage.getItem(DRAW_DOCK_STORAGE_KEY);
+
+            if (saved === '0' || saved === '1') {
+                this.drawDockOpen = saved === '1';
+            }
+        } catch (error) {
+            // Storage unavailable — keep the dock open by default.
+        }
 
         this.instrument = this.instrumentEl?.value || this.config.default_instrument || null;
         this.timeframe = this.config.default_timeframe || '15m';
@@ -830,8 +847,45 @@ export class ChartWorkspace {
         this.redoBtn?.addEventListener('click', () => this.engine.redo());
         this.deleteBtn?.addEventListener('click', () => this.engine.deleteSelected());
         this.scopeBtn?.addEventListener('click', () => this.engine.toggleScope());
+        this.drawToggleBtn?.addEventListener('click', () => this.toggleDrawDock());
 
+        this.applyDrawDock();
         this.syncDrawingToolbar(this.engine.getToolbarState());
+    }
+
+    toggleDrawDock() {
+        this.drawDockOpen = !this.drawDockOpen;
+        this.applyDrawDock();
+
+        if (!this.drawDockOpen) {
+            this.engine?.setTool?.('cursor');
+        }
+
+        try {
+            window.localStorage.setItem(DRAW_DOCK_STORAGE_KEY, this.drawDockOpen ? '1' : '0');
+        } catch (error) {
+            // Storage unavailable — toggle still works for this session.
+        }
+    }
+
+    applyDrawDock() {
+        const open = this.drawDockOpen;
+
+        this.root.classList.toggle('is-draw-dock-open', open);
+        this.drawDockEl?.classList.toggle('is-collapsed', !open);
+        this.drawDockScrollEl?.classList.toggle('hidden', !open);
+        this.drawDockCollapseIcon?.classList.toggle('hidden', !open);
+        this.drawDockCollapseIcon?.classList.toggle('flex', open);
+        this.drawDockExpandIcon?.classList.toggle('hidden', open);
+        this.drawDockExpandIcon?.classList.toggle('flex', !open);
+
+        if (this.drawToggleBtn) {
+            const label = open ? 'Hide drawing tools' : 'Show drawing tools';
+
+            this.drawToggleBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
+            this.drawToggleBtn.setAttribute('aria-label', label);
+            this.drawToggleBtn.title = label;
+        }
     }
 
     syncDrawingToolbar(state) {
@@ -864,7 +918,7 @@ export class ChartWorkspace {
                   : 'Visible on all timeframes — click to limit it to the current timeframe';
 
             if (this.scopeLabel) {
-                this.scopeLabel.textContent = state.selectedScope === 'timeframe' ? `Only ${state.selectedTimeframe}` : 'All TFs';
+                this.scopeLabel.textContent = state.selectedScope === 'timeframe' ? (state.selectedTimeframe || 'TF') : 'ALL';
             }
         }
 

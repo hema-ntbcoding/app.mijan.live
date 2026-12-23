@@ -72,11 +72,23 @@ html.chart-fullscreen-lock body {
 }
 
 .chart-scope-btn {
-    width: auto;
-    padding: 0 0.5rem;
-    font-size: 10px;
+    flex-direction: column;
+    gap: 0.05rem;
+    padding: 0.2rem 0;
+    width: 1.75rem;
+}
+
+.chart-scope-btn svg {
+    width: 0.95rem;
+    height: 0.95rem;
+}
+
+.chart-scope-label {
+    font-size: 8px;
+    line-height: 1;
     font-weight: 800;
-    letter-spacing: 0.02em;
+    letter-spacing: 0.03em;
+    text-transform: uppercase;
     white-space: nowrap;
     font-variant-numeric: tabular-nums;
 }
@@ -107,4 +119,81 @@ html.chart-fullscreen-lock body {
 
 .dark .chart-tool-sep {
     background-color: rgb(51 65 85);
+}
+
+/* ==========================================================================
+   Chart workspace — drawing dock (left side, collapsible + scrollable)
+   ========================================================================== */
+
+.chart-draw-dock {
+    overscroll-behavior: contain;
+}
+
+.chart-dock-toggle {
+    color: #475569;
+    border-radius: 0.55rem;
+}
+
+.chart-dock-scroll {
+    padding-top: 0.125rem;
+    scrollbar-width: thin;
+    scrollbar-color: rgb(203 213 225) transparent;
+    overscroll-behavior: contain;
+    touch-action: pan-y;
+}
+
+.chart-dock-scroll::-webkit-scrollbar {
+    width: 4px;
+}
+
+.chart-dock-scroll::-webkit-scrollbar-track {
+    background: transparent;
+}
+
+.chart-dock-scroll::-webkit-scrollbar-thumb {
+    background: rgb(203 213 225);
+    border-radius: 9999px;
+}
+
+.chart-dock-scroll::-webkit-scrollbar-thumb:hover {
+    background: rgb(148 163 184);
+}
+
+.dark .chart-dock-toggle {
+    color: #cbd5e1;
+}
+
+.dark .chart-dock-scroll {
+    scrollbar-color: rgb(71 85 105) transparent;
+}
+
+.dark .chart-dock-scroll::-webkit-scrollbar-thumb {
+    background: rgb(71 85 105);
+}
+
+.chart-dock-sep {
+    display: block;
+    flex-shrink: 0;
+    width: 1.125rem;
+    height: 1px;
+    margin: 0.125rem 0;
+    background-color: rgb(226 232 240);
+}
+
+.dark .chart-dock-sep {
+    background-color: rgb(51 65 85);
+}
+
+/* Keep the legend / hint clear of the dock while it is open */
+.chart-workspace [data-chart-legend] {
+    transition: left 0.18s ease, max-width 0.18s ease;
+}
+
+.chart-workspace.is-draw-dock-open [data-chart-legend] {
+    left: calc(0.5rem + 2.75rem);
+    max-width: calc(100% - 3.5rem);
+}
+
+.chart-workspace.is-draw-dock-open [data-chart-draw-hint] {
+    left: calc(0.5rem + 2.75rem);
 }

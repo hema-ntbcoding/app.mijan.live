@@ -58,69 +58,78 @@
                 <span data-chart-countdown class="ml-auto hidden shrink-0 items-center gap-1 rounded-md bg-slate-200/70 px-1.5 py-0.5 text-[10px] font-black tracking-wide text-slate-600 uppercase tabular-nums dark:bg-slate-700/60 dark:text-slate-200"></span>
             </div>
 
-            {{-- Drawing toolbar --}}
-            <div class="flex items-center gap-1 border-b border-slate-200/70 bg-slate-50/40 px-2 py-1 sm:px-2.5 dark:border-slate-800 dark:bg-slate-900/40">
-                <div class="hide-scrollbar flex min-w-0 flex-1 items-center gap-0.5 overflow-x-auto">
-                    <button type="button" data-chart-tool="cursor" title="Cursor — select, move and resize drawings" aria-label="Cursor tool" aria-pressed="false" class="chart-tool-btn">
-                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5.5 4.5l12.5 6.2-5.4 1.6-1.6 5.4z" /></svg>
-                    </button>
-                    <span class="chart-tool-sep"></span>
-                    <button type="button" data-chart-tool="trend_line" title="Trend line" aria-label="Trend line" aria-pressed="false" class="chart-tool-btn">
-                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 17l6-6 3 3 7-8" /><circle cx="4" cy="17" r="1.4" fill="currentColor" stroke="none" /><circle cx="20" cy="6" r="1.4" fill="currentColor" stroke="none" /></svg>
-                    </button>
-                    <button type="button" data-chart-tool="horizontal_line" title="Horizontal line (support / resistance)" aria-label="Horizontal line" aria-pressed="false" class="chart-tool-btn">
-                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12h18" /><circle cx="12" cy="12" r="1.6" fill="currentColor" stroke="none" /></svg>
-                    </button>
-                    <button type="button" data-chart-tool="vertical_line" title="Vertical line (time marker)" aria-label="Vertical line" aria-pressed="false" class="chart-tool-btn">
-                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v18" /><circle cx="12" cy="12" r="1.6" fill="currentColor" stroke="none" /></svg>
-                    </button>
-                    <button type="button" data-chart-tool="price_range" title="Price range / measure" aria-label="Price range measure" aria-pressed="false" class="chart-tool-btn">
-                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 4v16M5.5 6.5L8 4l2.5 2.5M16 20V4M13.5 17.5L16 20l2.5-2.5" /></svg>
-                    </button>
-                    <button type="button" data-chart-tool="long_position" title="Long position (entry → target → stop)" aria-label="Long position" aria-pressed="false" class="chart-tool-btn">
-                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 19h14M12 16V5M8 9l4-4 4 4" /></svg>
-                    </button>
-                    <button type="button" data-chart-tool="short_position" title="Short position (entry → target → stop)" aria-label="Short position" aria-pressed="false" class="chart-tool-btn">
-                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 5h14M12 8v11M8 15l4 4 4-4" /></svg>
-                    </button>
-                    <button type="button" data-chart-tool="fib_retracement" title="Fibonacci retracement" aria-label="Fibonacci retracement" aria-pressed="false" class="chart-tool-btn">
-                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5h16M4 9.5h10M4 14h16M4 18.5h10" /></svg>
-                    </button>
-                    <button type="button" data-chart-tool="rectangle" title="Rectangle" aria-label="Rectangle" aria-pressed="false" class="chart-tool-btn">
-                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="6" width="16" height="12" rx="1.5" /></svg>
-                    </button>
-                    <button type="button" data-chart-tool="circle" title="Ellipse" aria-label="Ellipse" aria-pressed="false" class="chart-tool-btn">
-                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><ellipse cx="12" cy="12" rx="8.5" ry="7" /></svg>
-                    </button>
-                    <button type="button" data-chart-tool="brush" title="Brush — freehand drawing" aria-label="Brush" aria-pressed="false" class="chart-tool-btn">
-                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 16.5c2.5-5.5 5-8 7-5.2s2.6 5.8 5 3.2 3-6.5 5-8" /></svg>
-                    </button>
-                    <button type="button" data-chart-tool="text" title="Text note" aria-label="Text note" aria-pressed="false" class="chart-tool-btn">
-                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 6V4.5h14V6M12 4.5v15M9 19.5h6" /></svg>
-                    </button>
-                </div>
-
-                <div class="flex shrink-0 items-center gap-0.5">
-                    <button type="button" data-chart-draw-scope disabled title="Select a drawing to change its timeframe scope" aria-label="Toggle drawing timeframe scope" class="chart-tool-btn chart-scope-btn">
-                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3a9 9 0 100 18 9 9 0 000-18zM3 12h18M12 3c2.5 2.6 3.8 5.7 3.8 9s-1.3 6.4-3.8 9c-2.5-2.6-3.8-5.7-3.8-9S9.5 5.6 12 3z" /></svg>
-                        <span data-chart-draw-scope-label>All TFs</span>
-                    </button>
-                    <span class="chart-tool-sep"></span>
-                    <button type="button" data-chart-draw-undo disabled title="Undo (Ctrl+Z)" aria-label="Undo drawing change" class="chart-tool-btn">
-                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 14L4 9l5-5M4 9h10a6 6 0 010 12h-4" /></svg>
-                    </button>
-                    <button type="button" data-chart-draw-redo disabled title="Redo (Ctrl+Shift+Z)" aria-label="Redo drawing change" class="chart-tool-btn">
-                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 14l5-5-5-5M20 9H10a6 6 0 000 12h4" /></svg>
-                    </button>
-                    <button type="button" data-chart-draw-delete disabled title="Delete selected drawing (Del)" aria-label="Delete selected drawing" class="chart-tool-btn">
-                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6.5 7l1 12.5h9l1-12.5M9.5 7V4.5h5V7" /></svg>
-                    </button>
-                </div>
-            </div>
-
             {{-- Chart canvas --}}
             <div class="relative min-h-0 flex-1">
                 <div data-chart-canvas class="absolute inset-0"></div>
+
+                {{-- Drawing tools dock (left side) — toggleable, scrolls when it overflows --}}
+                <div data-chart-draw-dock
+                     class="chart-draw-dock absolute top-1/2 left-2 z-20 flex max-h-[calc(100%-1rem)] -translate-y-1/2 flex-col items-center rounded-xl border border-slate-200/80 bg-white/95 p-1 shadow-lg backdrop-blur-sm dark:border-slate-700/80 dark:bg-slate-900/95">
+                    <button type="button" data-chart-draw-toggle aria-label="Hide drawing tools" aria-expanded="true" title="Hide drawing tools"
+                            class="chart-tool-btn chart-dock-toggle">
+                        <span data-chart-dock-collapse-icon class="flex items-center">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.5 6l-6 6 6 6" /></svg>
+                        </span>
+                        <span data-chart-dock-expand-icon class="hidden items-center">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h4l10.5-10.5a2.12 2.12 0 00-3-3L5 17v3z" /><path d="M13.5 6.5l3 3" /></svg>
+                        </span>
+                    </button>
+
+                    <div data-chart-draw-dock-scroll class="chart-dock-scroll flex min-h-0 flex-1 flex-col items-center gap-0.5 overflow-y-auto">
+                        <button type="button" data-chart-tool="cursor" title="Cursor — select, move and resize drawings" aria-label="Cursor tool" aria-pressed="false" class="chart-tool-btn">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5.5 4.5l12.5 6.2-5.4 1.6-1.6 5.4z" /></svg>
+                        </button>
+                        <span class="chart-dock-sep"></span>
+                        <button type="button" data-chart-tool="trend_line" title="Trend line" aria-label="Trend line" aria-pressed="false" class="chart-tool-btn">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 17l6-6 3 3 7-8" /><circle cx="4" cy="17" r="1.4" fill="currentColor" stroke="none" /><circle cx="20" cy="6" r="1.4" fill="currentColor" stroke="none" /></svg>
+                        </button>
+                        <button type="button" data-chart-tool="horizontal_line" title="Horizontal line (support / resistance)" aria-label="Horizontal line" aria-pressed="false" class="chart-tool-btn">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12h18" /><circle cx="12" cy="12" r="1.6" fill="currentColor" stroke="none" /></svg>
+                        </button>
+                        <button type="button" data-chart-tool="vertical_line" title="Vertical line (time marker)" aria-label="Vertical line" aria-pressed="false" class="chart-tool-btn">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v18" /><circle cx="12" cy="12" r="1.6" fill="currentColor" stroke="none" /></svg>
+                        </button>
+                        <button type="button" data-chart-tool="price_range" title="Price range / measure" aria-label="Price range measure" aria-pressed="false" class="chart-tool-btn">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 4v16M5.5 6.5L8 4l2.5 2.5M16 20V4M13.5 17.5L16 20l2.5-2.5" /></svg>
+                        </button>
+                        <button type="button" data-chart-tool="long_position" title="Long position (entry → target → stop)" aria-label="Long position" aria-pressed="false" class="chart-tool-btn">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 19h14M12 16V5M8 9l4-4 4 4" /></svg>
+                        </button>
+                        <button type="button" data-chart-tool="short_position" title="Short position (entry → target → stop)" aria-label="Short position" aria-pressed="false" class="chart-tool-btn">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 5h14M12 8v11M8 15l4 4 4-4" /></svg>
+                        </button>
+                        <button type="button" data-chart-tool="fib_retracement" title="Fibonacci retracement" aria-label="Fibonacci retracement" aria-pressed="false" class="chart-tool-btn">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5h16M4 9.5h10M4 14h16M4 18.5h10" /></svg>
+                        </button>
+                        <button type="button" data-chart-tool="rectangle" title="Rectangle" aria-label="Rectangle" aria-pressed="false" class="chart-tool-btn">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="6" width="16" height="12" rx="1.5" /></svg>
+                        </button>
+                        <button type="button" data-chart-tool="circle" title="Ellipse" aria-label="Ellipse" aria-pressed="false" class="chart-tool-btn">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><ellipse cx="12" cy="12" rx="8.5" ry="7" /></svg>
+                        </button>
+                        <button type="button" data-chart-tool="brush" title="Brush — freehand drawing" aria-label="Brush" aria-pressed="false" class="chart-tool-btn">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 16.5c2.5-5.5 5-8 7-5.2s2.6 5.8 5 3.2 3-6.5 5-8" /></svg>
+                        </button>
+                        <button type="button" data-chart-tool="text" title="Text note" aria-label="Text note" aria-pressed="false" class="chart-tool-btn">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 6V4.5h14V6M12 4.5v15M9 19.5h6" /></svg>
+                        </button>
+                        <span class="chart-dock-sep"></span>
+                        <button type="button" data-chart-draw-scope disabled title="Select a drawing to change its timeframe scope" aria-label="Toggle drawing timeframe scope" class="chart-tool-btn chart-scope-btn">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3a9 9 0 100 18 9 9 0 000-18zM3 12h18M12 3c2.5 2.6 3.8 5.7 3.8 9s-1.3 6.4-3.8 9c-2.5-2.6-3.8-5.7-3.8-9S9.5 5.6 12 3z" /></svg>
+                            <span data-chart-draw-scope-label class="chart-scope-label">ALL</span>
+                        </button>
+                        <span class="chart-dock-sep"></span>
+                        <button type="button" data-chart-draw-undo disabled title="Undo (Ctrl+Z)" aria-label="Undo drawing change" class="chart-tool-btn">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 14L4 9l5-5M4 9h10a6 6 0 010 12h-4" /></svg>
+                        </button>
+                        <button type="button" data-chart-draw-redo disabled title="Redo (Ctrl+Shift+Z)" aria-label="Redo drawing change" class="chart-tool-btn">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 14l5-5-5-5M20 9H10a6 6 0 000 12h4" /></svg>
+                        </button>
+                        <button type="button" data-chart-draw-delete disabled title="Delete selected drawing (Del)" aria-label="Delete selected drawing" class="chart-tool-btn">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6.5 7l1 12.5h9l1-12.5M9.5 7V4.5h5V7" /></svg>
+                        </button>
+                    </div>
+                </div>
 
                 {{-- Crosshair OHLC legend --}}
                 <div data-chart-legend class="pointer-events-none absolute top-2 left-2 z-10 flex max-w-[calc(100%-1rem)] flex-wrap items-center gap-x-2.5 gap-y-0.5 rounded-lg bg-white/85 px-2.5 py-1.5 text-[11px] font-semibold text-slate-500 shadow-sm ring-1 ring-slate-200/80 backdrop-blur-sm dark:bg-slate-900/85 dark:text-slate-400 dark:ring-slate-700/80">
