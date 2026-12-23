@@ -28,6 +28,7 @@ We are starting the development of **app.mijan.live**, a trading-related web pla
 - **Database:** MySQL 8 (`utf8mb4_unicode_ci`)
 - **Charts / UI libs:** lightweight-charts, flatpickr, dayjs, html2canvas-pro, jspdf
 - **Icons:** blade-heroicons (`<x-heroicon-* />`)
+- **Brand mark:** bot logo in `<x-brand-logo />` (inline SVG); PWA icons, `favicon.ico` and `favicon.png` are generated from the same geometry via `npm run icons`
 - **Testing:** PHPUnit 13
 - **Code style:** Laravel Pint
 
