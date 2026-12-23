@@ -220,6 +220,30 @@ html.chart-fullscreen-lock body {
     left: calc(0.5rem + 2.75rem);
 }
 
+/* Narrow charts: the drawing hint and the bottom-right timezone chip share
+   the bottom row — lift the hint above the chip so they never collide */
+@media (max-width: 560px) {
+    .chart-workspace [data-chart-draw-hint] {
+        bottom: calc(2rem + 1.875rem);
+    }
+}
+
+/* Extra-narrow (≤400px): tighten the legend and timezone typography */
+@media (max-width: 400px) {
+    .chart-workspace [data-chart-legend] {
+        gap: 0 0.375rem;
+        padding: 0.125rem 0.375rem;
+        font-size: 9px;
+        line-height: 0.9375rem;
+    }
+
+    .chart-workspace [data-chart-timezone] {
+        padding: 0.125rem 0.375rem;
+        font-size: 9px;
+        line-height: 0.9375rem;
+    }
+}
+
 /* ==========================================================================
    Chart workspace — instrument picker (searchable dropdown)
    ========================================================================== */
