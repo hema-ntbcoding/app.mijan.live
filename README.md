@@ -44,6 +44,16 @@ Multi-source data layer — a chart can be driven by **Exness**, **Binance**, a 
 - **Exness** — pending API credentials (`EXNESS_API_BASE_URL`, `EXNESS_API_KEY`); driver stays unconfigured with a clear exception until the API contract is confirmed
 - Other provider env: `MARKET_HTTP_TIMEOUT`, `MARKET_HTTP_RETRIES`
 
+### Backfill (Step 3)
+
+```powershell
+php artisan market:backfill BTCUSDT --from="2026-12-22 21:00:00" --to="2026-12-23 21:00:00"
+```
+
+- Chunked (provider batches), **resumable** via `data_sync_runs.next_cursor`, **idempotent** upsert into `market_candles`
+- Paused at a checkpoint? `php artisan market:backfill --run=<id>` (or `--queue` to run `BackfillCandlesJob`, which re-dispatches itself until the range completes)
+- Other options: `--timeframe=1m`, `--max-chunks=N`
+
 ## Stack
 
 - **Backend:** Laravel 13 (PHP 8.6) + Livewire 4

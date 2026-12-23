@@ -49,6 +49,18 @@ return [
     ],
 
     /*
+    | Backfill job tuning.
+    */
+    'backfill' => [
+        // Default --from when not provided: now minus this many days
+        'default_lookback_days' => (int) env('MARKET_BACKFILL_LOOKBACK_DAYS', 3),
+        // Safety cap for a single inline run
+        'max_chunks_per_run' => (int) env('MARKET_BACKFILL_MAX_CHUNKS', 500),
+        // Provider batches per queued job slice (job re-dispatches itself until the range completes)
+        'chunks_per_job' => (int) env('MARKET_BACKFILL_CHUNKS_PER_JOB', 25),
+    ],
+
+    /*
     | Symbol pre-selected in chart pickers until the user chooses their own.
     */
     'default_symbol' => 'XAUUSD',
