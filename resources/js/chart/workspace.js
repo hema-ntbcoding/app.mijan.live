@@ -16,6 +16,7 @@ const HISTORY_LIMIT = 300;
 const LAZY_LOAD_THRESHOLD = 20;
 const COUNTDOWN_TICK_MS = 250;
 const DRAW_DOCK_STORAGE_KEY = 'mijan:chart:draw-dock';
+const VOLUME_STORAGE_KEY = 'mijan:chart:volume';
 const CUSTOM_TIMEFRAME_VALUE = '__custom';
 
 function escapeHtml(value) {
@@ -59,6 +60,8 @@ export class ChartWorkspace {
         this.fsButton = root.querySelector('[data-chart-fullscreen]');
         this.fsExpandIcon = root.querySelector('[data-chart-fs-expand]');
         this.fsCollapseIcon = root.querySelector('[data-chart-fs-collapse]');
+        this.volumeToggleBtn = root.querySelector('[data-chart-volume-toggle]');
+        this.volumeVisible = true;
 
         this.drawingsUrl = this.config.drawingsUrl || '/chart/data/drawings';
         this.toolButtons = Array.from(root.querySelectorAll('[data-chart-tool]'));
@@ -89,6 +92,16 @@ export class ChartWorkspace {
             }
         } catch (error) {
             // Storage unavailable — keep the dock open by default.
+        }
+
+        try {
+            const savedVolume = window.localStorage.getItem(VOLUME_STORAGE_KEY);
+
+            if (savedVolume === '0' || savedVolume === '1') {
+                this.volumeVisible = savedVolume === '1';
+            }
+        } catch (error) {
+            // Storage unavailable — keep the volume histogram on by default.
         }
 
         this.instrument = this.config.default_instrument || null;
@@ -130,6 +143,7 @@ export class ChartWorkspace {
         };
 
         this.buildChart();
+        this.setVolumeVisible(this.volumeVisible);
         this.initDrawingEngine();
         this.initInstrumentPicker();
         this.bindEvents();
@@ -161,7 +175,7 @@ export class ChartWorkspace {
             },
             rightPriceScale: {
                 borderColor: p.border,
-                scaleMargins: { top: 0.08, bottom: 0.26 },
+                scaleMargins: { top: 0.08, bottom: this.volumeVisible ? 0.26 : 0.08 },
             },
             timeScale: {
                 borderColor: p.border,
@@ -194,6 +208,7 @@ export class ChartWorkspace {
             priceFormat: { type: 'volume' },
             lastValueVisible: false,
             priceLineVisible: false,
+            visible: this.volumeVisible,
         });
 
         this.chart.priceScale('volume').applyOptions({ scaleMargins: { top: 0.82, bottom: 0 } });
@@ -283,6 +298,7 @@ export class ChartWorkspace {
         });
 
         this.fsButton?.addEventListener('click', () => this.toggleFullscreen());
+        this.volumeToggleBtn?.addEventListener('click', () => this.toggleVolume());
         document.addEventListener('fullscreenchange', this.onFullscreenChange);
         window.addEventListener('keydown', this.onKeydown);
 
@@ -308,7 +324,7 @@ export class ChartWorkspace {
                 return;
             }
 
-            const volume = param.seriesData?.get(this.volumeSeries)?.value ?? null;
+            const volume = this.volumeVisible ? (param.seriesData?.get(this.volumeSeries)?.value ?? null) : null;
             this.hoverCandle = { time: param.time, ...bar, volume };
             this.renderLegend(this.hoverCandle);
         });
@@ -842,18 +858,24 @@ export class ChartWorkspace {
         const tone = change >= 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-600 dark:text-rose-400';
         const sign = change >= 0 ? '+' : '';
         const time = new Date(candle.time * 1000).toISOString().slice(0, 16).replace('T', ' ');
-        const volume = candle.volume !== null && candle.volume !== undefined ? this.formatVolume(candle.volume) : '—';
+        const volumeSource = candle.volume ?? this.candles.find((item) => item.time === candle.time)?.volume;
+        const volume = volumeSource !== null && volumeSource !== undefined ? this.formatVolume(volumeSource) : '—';
         const sep = '<span class="text-slate-300 dark:text-slate-600">·</span>';
 
-        this.legendEl.innerHTML = [
+        const parts = [
             `<span class="font-bold text-slate-600 dark:text-slate-300 tabular-nums">${escapeHtml(time)} UTC</span>`,
             `<span>O <b class="text-slate-700 dark:text-slate-200 tabular-nums">${f(candle.open)}</b></span>`,
             `<span>H <b class="text-slate-700 dark:text-slate-200 tabular-nums">${f(candle.high)}</b></span>`,
             `<span>L <b class="text-slate-700 dark:text-slate-200 tabular-nums">${f(candle.low)}</b></span>`,
             `<span>C <b class="${tone} tabular-nums">${f(candle.close)}</b></span>`,
             `<span class="${tone} tabular-nums">${sign}${f(change)} (${sign}${pct.toFixed(2)}%)</span>`,
-            `<span>VOL <b class="text-slate-700 dark:text-slate-200 tabular-nums">${escapeHtml(volume)}</b></span>`,
-        ].join(sep);
+        ];
+
+        if (this.volumeVisible) {
+            parts.push(`<span>VOL <b class="text-slate-700 dark:text-slate-200 tabular-nums">${escapeHtml(volume)}</b></span>`);
+        }
+
+        this.legendEl.innerHTML = parts.join(sep);
     }
 
     formatVolume(value) {
@@ -1061,6 +1083,39 @@ export class ChartWorkspace {
         this.drawToastEl.classList.remove('hidden');
         clearTimeout(this.drawToastTimer);
         this.drawToastTimer = setTimeout(() => this.drawToastEl?.classList.add('hidden'), 3500);
+    }
+
+    // ---------------------------------------------------------------- volume toggle
+
+    toggleVolume() {
+        this.setVolumeVisible(!this.volumeVisible);
+
+        try {
+            window.localStorage.setItem(VOLUME_STORAGE_KEY, this.volumeVisible ? '1' : '0');
+        } catch (error) {
+            // Storage unavailable — toggle still works for this session.
+        }
+    }
+
+    setVolumeVisible(visible) {
+        this.volumeVisible = visible;
+        this.volumeSeries.applyOptions({ visible });
+        this.chart.priceScale('right').applyOptions({ scaleMargins: { top: 0.08, bottom: visible ? 0.26 : 0.08 } });
+
+        if (this.volumeToggleBtn) {
+            const label = visible ? 'Hide volume' : 'Show volume';
+
+            this.volumeToggleBtn.classList.toggle('is-active', visible);
+            this.volumeToggleBtn.setAttribute('aria-pressed', visible ? 'true' : 'false');
+            this.volumeToggleBtn.setAttribute('aria-label', label);
+            this.volumeToggleBtn.title = label;
+        }
+
+        if (this.hoverCandle) {
+            this.renderLegend(this.hoverCandle);
+        } else {
+            this.renderLastLegend();
+        }
     }
 
     // ---------------------------------------------------------------- fullscreen

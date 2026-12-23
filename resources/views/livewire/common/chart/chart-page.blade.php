@@ -22,10 +22,10 @@
             {{-- Toolbar: instrument picker · timeframe dropdown (+ custom TF when chosen) · fullscreen --}}
             <div class="flex flex-wrap items-center gap-1.5 border-b border-slate-200/80 px-2 py-1.5 sm:px-2.5 dark:border-slate-800">
                                 {{-- Instrument picker: live search over symbols + datasets --}}
-                <div data-chart-instrument-picker class="relative w-full min-w-0 sm:w-auto">
+                <div data-chart-instrument-picker class="relative min-w-0 shrink-0">
                     <button type="button" data-chart-instrument-trigger aria-haspopup="listbox" aria-expanded="false" aria-label="Switch chart instrument"
-                            class="flex h-7 w-full cursor-pointer items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-2 text-left text-[11px] font-bold text-slate-700 outline-none transition hover:bg-slate-100 focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20 sm:min-w-[170px] sm:w-auto sm:max-w-[240px] dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:hover:bg-slate-700">
-                        <span data-chart-instrument-label class="truncate">{{ $defaultInstrumentLabel }}</span>
+                            class="flex h-7 w-auto max-w-[240px] cursor-pointer items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-2 text-left text-[11px] font-bold whitespace-nowrap text-slate-700 outline-none transition hover:bg-slate-100 focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:hover:bg-slate-700">
+                        <span data-chart-instrument-label class="min-w-0 truncate">{{ $defaultInstrumentLabel }}</span>
                         <span data-chart-instrument-kind class="max-w-[84px] shrink-0 truncate rounded bg-slate-200/70 px-1 text-[9px] font-bold tracking-wide text-slate-500 uppercase dark:bg-slate-700/60 dark:text-slate-300{{ $defaultInstrumentBadge === '' ? ' hidden' : '' }}">{{ $defaultInstrumentBadge }}</span>
                         <svg class="ml-auto h-3.5 w-3.5 shrink-0 text-slate-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6" /></svg>
                     </button>
@@ -43,7 +43,7 @@
                 </div>
 
                 <select data-chart-timeframe-select aria-label="Chart timeframe" title="Timeframe"
-                        class="h-7 w-[88px] shrink-0 cursor-pointer rounded-lg border border-slate-200 bg-slate-50 px-2 text-[11px] font-bold text-slate-700 outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100">
+                        class="h-7 w-auto shrink-0 cursor-pointer rounded-lg border border-slate-200 bg-slate-50 py-0 pr-1.5 pl-2 text-[11px] font-bold text-slate-700 outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100">
                     @foreach ($timeframes as $tf)
                         <option value="{{ $tf }}" @selected($tf === ($chartConfig['default_timeframe'] ?? null))>{{ $tf }}</option>
                     @endforeach
@@ -63,6 +63,11 @@
                         <span data-chart-live-price class="flex items-center gap-1 text-[11px] font-black text-slate-700 tabular-nums dark:text-slate-100" aria-label="Latest price" title="Latest price"></span>
                         <span data-chart-countdown class="hidden shrink-0 items-center rounded bg-slate-200/70 px-1.5 py-0.5 text-[9px] leading-none font-black tracking-wide text-slate-600 uppercase tabular-nums dark:bg-slate-700/60 dark:text-slate-200"></span>
                     </div>
+
+                    <button type="button" data-chart-volume-toggle aria-label="Hide volume" title="Hide volume" aria-pressed="true"
+                            class="chart-volume-toggle is-active flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-lg border border-slate-200 text-slate-500 transition hover:bg-slate-100 hover:text-slate-800 dark:border-slate-700 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-100">
+                        <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20v-6M9 20V9M14 20v-8M19 20V5" /><path d="M3 20h18" /></svg>
+                    </button>
 
                     <button type="button" data-chart-fullscreen aria-label="Toggle fullscreen" title="Toggle fullscreen"
                             class="flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-lg border border-slate-200 text-slate-500 transition hover:bg-slate-100 hover:text-slate-800 dark:border-slate-700 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-100">

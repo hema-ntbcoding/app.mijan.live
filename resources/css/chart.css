@@ -121,6 +121,18 @@ html.chart-fullscreen-lock body {
     background-color: rgb(51 65 85);
 }
 
+.chart-volume-toggle.is-active {
+    border-color: rgb(16 185 129 / 0.5);
+    background-color: rgb(16 185 129 / 0.12);
+    color: #047857;
+}
+
+.dark .chart-volume-toggle.is-active {
+    border-color: rgb(16 185 129 / 0.4);
+    background-color: rgb(16 185 129 / 0.16);
+    color: #6ee7b7;
+}
+
 /* ==========================================================================
    Chart workspace — drawing dock (left side, collapsible + scrollable)
    ========================================================================== */
