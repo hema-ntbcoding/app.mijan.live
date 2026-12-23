@@ -67,6 +67,13 @@ php artisan market:collect --interval=5             # continuous polling for all
 - Provider errors are reported per cycle without crashing the loop (`--once` exits non-zero when a cycle failed)
 - Options: `--timeframe=1m`, `--interval=N`, `--max-polls=N`
 
+### Timeframe aggregation (Step 5)
+
+- `TimeframeAggregator::aggregate($symbol, $timeframe, $from, $to)` derives candles on demand from the stored `1m` base — e.g. `5m`, `4h`, `1D`, `7m`, `90m`, `2D`, `2W`
+- **Minutes / hours** → UTC epoch-aligned buckets · **Days / weeks** → aligned to the symbol's trading timezone (`trading_sessions.timezone`, e.g. `Europe/Athens` for XAUUSD; weeks start Monday)
+- Aggregates bid + ask OHLC, spread, tick/real volume, trades; `is_final` is true only when the bucket is fully covered by final base candles
+- `App\Support\MarketData\Timeframe` parses standard + custom tokens (`7m`, `90m`, `2D`, `2W`; aliases like `60m → 1h`, `24h → 1D`)
+
 ## Stack
 
 - **Backend:** Laravel 13 (PHP 8.6) + Livewire 4
