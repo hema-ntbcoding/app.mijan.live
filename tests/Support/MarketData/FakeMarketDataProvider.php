@@ -22,6 +22,8 @@ class FakeMarketDataProvider implements MarketDataProvider
 
     public static ?\Throwable $exception = null;
 
+    public static ?QuoteData $quote = null;
+
     /** @var array<int, array{symbol: string, timeframe: string, from: CarbonImmutable, to: CarbonImmutable}> */
     public static array $calls = [];
 
@@ -32,6 +34,7 @@ class FakeMarketDataProvider implements MarketDataProvider
         self::$candles = [];
         self::$batchSize = 1000;
         self::$exception = null;
+        self::$quote = null;
         self::$calls = [];
     }
 
@@ -75,6 +78,10 @@ class FakeMarketDataProvider implements MarketDataProvider
 
     public function fetchQuote(Symbol $symbol): ?QuoteData
     {
-        return null;
+        if (self::$exception !== null) {
+            throw self::$exception;
+        }
+
+        return self::$quote;
     }
 }

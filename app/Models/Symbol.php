@@ -7,6 +7,7 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 
 class Symbol extends Model
 {
@@ -53,6 +54,11 @@ class Symbol extends Model
     public function syncRuns(): HasMany
     {
         return $this->hasMany(DataSyncRun::class);
+    }
+
+    public function quote(): HasOne
+    {
+        return $this->hasOne(MarketQuote::class);
     }
 
     public function scopeActive(Builder $query): Builder

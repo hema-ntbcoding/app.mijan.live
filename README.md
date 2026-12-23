@@ -31,6 +31,7 @@ Multi-source data layer — a chart can be driven by **Exness**, **Binance**, a 
 | `symbols` | Instruments per source with precision / contract metadata (seeded: `XAUUSD` @ Exness, `BTCUSDT` & `ETHUSDT` @ Binance) |
 | `market_candles` | Bid OHLC + ask OHLC + spread (points & price) + tick/real volume, unique per symbol + timeframe + UTC time |
 | `data_sync_runs` | Resumable sync checkpoints for backfill / incremental / live ingestion |
+| `market_quotes` | Latest bid/ask snapshot per symbol (overwritten by the live recorder) |
 | `chart_datasets` + `chart_dataset_candles` | Synthetic datasets (any date range) for experiments & strategy testing |
 
 - Standard timeframes and limits live in `config/market.php` (canonical base timeframe `1m`; custom timeframes are aggregated from it)
@@ -53,6 +54,18 @@ php artisan market:backfill BTCUSDT --from="2026-12-22 21:00:00" --to="2026-12-2
 - Chunked (provider batches), **resumable** via `data_sync_runs.next_cursor`, **idempotent** upsert into `market_candles`
 - Paused at a checkpoint? `php artisan market:backfill --run=<id>` (or `--queue` to run `BackfillCandlesJob`, which re-dispatches itself until the range completes)
 - Other options: `--timeframe=1m`, `--max-chunks=N`
+
+### Live recorder (Step 4)
+
+```powershell
+php artisan market:collect BTCUSDT ETHUSDT --once   # single cycle (cron / tests)
+php artisan market:collect --interval=5             # continuous polling for all configured symbols
+```
+
+- Startup **catch-up**: fills candles missed while offline as an `incremental` run from the last final candle (cold start: bounded lookback)
+- Each **poll**: refreshes recent candles (running candle stored with `is_final=false`, finalised when it closes) and overwrites the symbol's latest **bid/ask** quote in `market_quotes`
+- Provider errors are reported per cycle without crashing the loop (`--once` exits non-zero when a cycle failed)
+- Options: `--timeframe=1m`, `--interval=N`, `--max-polls=N`
 
 ## Stack
 

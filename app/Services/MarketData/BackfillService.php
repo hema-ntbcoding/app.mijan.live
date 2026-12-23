@@ -22,7 +22,7 @@ class BackfillService
         protected CandleStore $store,
     ) {}
 
-    public function createRun(Symbol $symbol, string $timeframe, CarbonInterface $from, CarbonInterface $to): DataSyncRun
+    public function createRun(Symbol $symbol, string $timeframe, CarbonInterface $from, CarbonInterface $to, SyncType $type = SyncType::Backfill): DataSyncRun
     {
         $fromUtc = CarbonImmutable::instance($from)->utc();
         $toUtc = CarbonImmutable::instance($to)->utc();
@@ -30,7 +30,7 @@ class BackfillService
         return DataSyncRun::create([
             'symbol_id' => $symbol->id,
             'timeframe' => $timeframe,
-            'type' => SyncType::Backfill,
+            'type' => $type,
             'range_from' => $fromUtc,
             'range_to' => $toUtc,
             'next_cursor' => $fromUtc,
@@ -38,9 +38,9 @@ class BackfillService
         ]);
     }
 
-    public function start(Symbol $symbol, string $timeframe, CarbonInterface $from, CarbonInterface $to, ?int $maxChunks = null): DataSyncRun
+    public function start(Symbol $symbol, string $timeframe, CarbonInterface $from, CarbonInterface $to, ?int $maxChunks = null, SyncType $type = SyncType::Backfill): DataSyncRun
     {
-        return $this->run($this->createRun($symbol, $timeframe, $from, $to), $maxChunks);
+        return $this->run($this->createRun($symbol, $timeframe, $from, $to, $type), $maxChunks);
     }
 
     /**
@@ -102,7 +102,7 @@ class BackfillService
                 return $this->complete($run);
             }
 
-            $written = $this->store->upsert($symbol, $run->timeframe, $candles, 'backfill');
+            $written = $this->store->upsert($symbol, $run->timeframe, $candles, $run->type->value);
 
             // Candle open times are minute-aligned, so +1 second moves past the last candle safely.
             $cursor = $this->afterCandle($candles->last()->time);

@@ -61,6 +61,20 @@ return [
     ],
 
     /*
+    | Live recorder tuning (market:collect).
+    */
+    'live' => [
+        // Seconds between polling cycles
+        'poll_interval_seconds' => (int) env('MARKET_LIVE_POLL_INTERVAL', 5),
+        // Each poll refreshes candles from now - lookback (heals small gaps + finalises the running candle)
+        'poll_lookback_minutes' => (int) env('MARKET_LIVE_LOOKBACK_MINUTES', 5),
+        // Cold start catch-up window when no candles are stored yet
+        'catchup_lookback_minutes' => (int) env('MARKET_LIVE_CATCHUP_MINUTES', 60),
+        // Safety cap for the catch-up incremental run
+        'catchup_max_chunks' => (int) env('MARKET_LIVE_CATCHUP_MAX_CHUNKS', 50),
+    ],
+
+    /*
     | Symbol pre-selected in chart pickers until the user chooses their own.
     */
     'default_symbol' => 'XAUUSD',
