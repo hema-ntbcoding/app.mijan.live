@@ -92,6 +92,14 @@ Synthetic "dummy" charts for experiments & testing — **any date range** (e.g. 
   - instrument picker · standard timeframe bar · custom TF input (`7m`, `90m`, `3D`…) · bid/ask/spread quote strip · lazy history on scroll-left · light/dark theme sync · fullscreen (Fullscreen API + expanded fallback) · fully responsive
 - **Pages:** `/trader/chart` and `/admin/chart` (sidebar → Chart)
 
+### Live updates, countdown & legend (Step 8)
+
+- **Crosshair OHLC legend** — overlay on the chart shows the hovered candle's UTC time, `O · H · L · C`, absolute + % change (vs previous close) and volume; falls back to the latest candle when the pointer leaves the chart (change vs open for the first candle)
+- **Candle close countdown** — `Closes in mm:ss` (or `h:mm:ss`) derived from the last candle time + active timeframe; shows `Closing…` and forces a refresh once the bucket expires; hidden for datasets (historical / static data)
+- **Live polling** — for live symbols the workspace re-fetches the latest candles (`limit=2`) in the background; interval scales with the timeframe (1m → 5s, 5m → 8s, 15m → 10s, 1h → 15s, 4h → 20s, ≥1D → 30s). The running candle is updated in place, a newly opened bucket is appended without losing the visible range, and polls pause while the tab is hidden or a request is in flight
+- **Bid/ask price lines** — latest quote is drawn directly on the price scale (rose `BID`, emerald `ASK`, dotted), updated on every poll; datasets have no quote and no lines
+- No backend changes in this step — polling reuses `/chart/data/candles`
+
 ## Stack
 
 - **Backend:** Laravel 13 (PHP 8.6) + Livewire 4

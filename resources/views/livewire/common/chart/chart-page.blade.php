@@ -55,11 +55,17 @@
             {{-- Quote strip --}}
             <div class="flex min-h-7 flex-wrap items-center gap-x-2 gap-y-0.5 border-b border-slate-200/70 bg-slate-50/60 px-2.5 py-1 text-[11px] font-semibold text-slate-500 sm:px-3 dark:border-slate-800 dark:bg-slate-900/60 dark:text-slate-400">
                 <span data-chart-quote-content>Loading market data…</span>
+                <span data-chart-countdown class="ml-auto hidden shrink-0 items-center gap-1 rounded-md bg-slate-200/70 px-1.5 py-0.5 text-[10px] font-black tracking-wide text-slate-600 uppercase tabular-nums dark:bg-slate-700/60 dark:text-slate-200"></span>
             </div>
 
             {{-- Chart canvas --}}
             <div class="relative min-h-0 flex-1">
                 <div data-chart-canvas class="absolute inset-0"></div>
+
+                {{-- Crosshair OHLC legend --}}
+                <div data-chart-legend class="pointer-events-none absolute top-2 left-2 z-10 flex max-w-[calc(100%-1rem)] flex-wrap items-center gap-x-2.5 gap-y-0.5 rounded-lg bg-white/85 px-2.5 py-1.5 text-[11px] font-semibold text-slate-500 shadow-sm ring-1 ring-slate-200/80 backdrop-blur-sm dark:bg-slate-900/85 dark:text-slate-400 dark:ring-slate-700/80">
+                    <span>—</span>
+                </div>
 
                 <div data-chart-loading class="pointer-events-none absolute inset-0 z-10 hidden items-center justify-center bg-white/50 backdrop-blur-[1px] dark:bg-slate-900/50">
                     <span class="mijan-pulse-dot h-2.5 w-2.5 rounded-full bg-emerald-500"></span>

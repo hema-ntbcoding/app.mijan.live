@@ -12,6 +12,7 @@ import { isDark, palette } from './theme';
 const INITIAL_LIMIT = 300;
 const HISTORY_LIMIT = 300;
 const LAZY_LOAD_THRESHOLD = 20;
+const COUNTDOWN_TICK_MS = 250;
 
 function escapeHtml(value) {
     return String(value ?? '')
@@ -22,9 +23,15 @@ function escapeHtml(value) {
         .replaceAll("'", '&#39;');
 }
 
+function pad2(value) {
+    return String(Math.floor(value)).padStart(2, '0');
+}
+
 /**
- * One chart workspace = toolbar + quote strip + lightweight-charts canvas.
- * Handles instrument / timeframe switching, lazy history loading, theme sync and fullscreen.
+ * One chart workspace = toolbar + quote strip + OHLC legend + lightweight-charts canvas.
+ *
+ * Handles instrument / timeframe switching, lazy history loading, live candle polling,
+ * candle close countdown, bid/ask price lines, crosshair OHLC legend, theme sync and fullscreen.
  */
 export class ChartWorkspace {
     constructor(root) {
@@ -39,6 +46,8 @@ export class ChartWorkspace {
         this.customInput = root.querySelector('[data-chart-custom-timeframe]');
         this.customApply = root.querySelector('[data-chart-apply-custom]');
         this.quoteEl = root.querySelector('[data-chart-quote-content]');
+        this.countdownEl = root.querySelector('[data-chart-countdown]');
+        this.legendEl = root.querySelector('[data-chart-legend]');
         this.loadingEl = root.querySelector('[data-chart-loading]');
         this.errorEl = root.querySelector('[data-chart-error]');
         this.fsButton = root.querySelector('[data-chart-fullscreen]');
@@ -55,17 +64,23 @@ export class ChartWorkspace {
         this.abortController = null;
         this.expanded = false;
 
+        this.liveEnabled = false;
+        this.polling = false;
+        this.pollTimer = null;
+        this.countdownTimer = null;
+        this.lastZeroPollAt = 0;
+        this.hoverCandle = null;
+        this.bidLine = null;
+        this.askLine = null;
+        this.destroyed = false;
+
         this.onKeydown = (event) => {
             if (event.key === 'Escape' && this.expanded) {
                 this.setExpanded(false);
             }
         };
         this.onFullscreenChange = () => {
-            if (document.fullscreenElement !== this.root && !this.expanded) {
-                this.updateFullscreenIcon(false);
-            } else {
-                this.updateFullscreenIcon(true);
-            }
+            this.updateFullscreenIcon(document.fullscreenElement === this.root || this.expanded);
         };
 
         this.buildChart();
@@ -183,6 +198,27 @@ export class ChartWorkspace {
             }
         });
 
+        // Crosshair OHLC legend
+        this.chart.subscribeCrosshairMove((param) => {
+            if (!param || !param.time || !param.point || param.point.x < 0 || param.point.y < 0) {
+                this.hoverCandle = null;
+                this.renderLastLegend();
+                return;
+            }
+
+            const bar = param.seriesData?.get(this.candleSeries);
+
+            if (!bar) {
+                this.hoverCandle = null;
+                this.renderLastLegend();
+                return;
+            }
+
+            const volume = param.seriesData?.get(this.volumeSeries)?.value ?? null;
+            this.hoverCandle = { time: param.time, ...bar, volume };
+            this.renderLegend(this.hoverCandle);
+        });
+
         this.themeObserver = new MutationObserver(() => this.applyTheme());
         this.themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['class'] });
     }
@@ -235,6 +271,34 @@ export class ChartWorkspace {
         this.chart.applyOptions({ localization: { priceFormatter: (price) => price.toFixed(this.digits) } });
     }
 
+    // ---------------------------------------------------------------- trading-day helpers
+
+    timeframeMinutes() {
+        const match = /^(\d+)([mhdw])$/i.exec(this.timeframe || '');
+
+        if (!match) {
+            return 1;
+        }
+
+        const multiplier = { m: 1, h: 60, d: 1440, w: 10080 }[match[2].toLowerCase()] || 1;
+
+        return parseInt(match[1], 10) * multiplier;
+    }
+
+    liveDelay() {
+        const minutes = this.timeframeMinutes();
+
+        if (minutes >= 1440) return 30000;
+        if (minutes >= 240) return 20000;
+        if (minutes >= 60) return 15000;
+        if (minutes >= 15) return 10000;
+        if (minutes >= 5) return 8000;
+
+        return 5000;
+    }
+
+    // ---------------------------------------------------------------- loading
+
     async loadInitial() {
         if (!this.instrument) {
             return;
@@ -244,6 +308,8 @@ export class ChartWorkspace {
         this.abortController?.abort();
         this.abortController = new AbortController();
         this.loadingOlder = false;
+        this.hoverCandle = null;
+        this.stopLiveTimers();
         this.setLoading(true);
         this.hideError();
 
@@ -260,10 +326,15 @@ export class ChartWorkspace {
 
             this.hasMore = !!payload.has_more;
             this.candles = (payload.candles || []).map((candle) => ({ ...candle }));
+            this.liveEnabled = payload.instrument?.type === 'symbol';
             this.setDigits(payload.instrument?.digits ?? 2);
             this.renderQuote(payload);
+            this.updateQuoteLines(payload.quote);
             this.applySeriesData();
             this.focusRecent();
+            this.renderLastLegend();
+            this.startCountdown();
+            this.scheduleLivePoll();
         } catch (error) {
             if (error.name === 'AbortError' || seq !== this.requestSeq) {
                 return;
@@ -271,8 +342,11 @@ export class ChartWorkspace {
 
             this.candles = [];
             this.hasMore = false;
+            this.liveEnabled = false;
             this.applySeriesData();
+            this.updateQuoteLines(null);
             this.quoteEl.textContent = '—';
+            this.renderLastLegend();
             this.showError(error.message || 'Chart data load nahi ho paya.');
         } finally {
             if (seq === this.requestSeq) {
@@ -344,28 +418,210 @@ export class ChartWorkspace {
         }
     }
 
-    volumeData() {
+    // ---------------------------------------------------------------- live polling + countdown
+
+    scheduleLivePoll() {
+        if (this.pollTimer) {
+            clearTimeout(this.pollTimer);
+            this.pollTimer = null;
+        }
+
+        if (this.destroyed || !this.liveEnabled) {
+            return;
+        }
+
+        this.pollTimer = setTimeout(() => this.pollLive(), this.liveDelay());
+    }
+
+    async pollLive() {
+        this.pollTimer = null;
+
+        if (this.destroyed || this.polling || !this.liveEnabled || !this.instrument) {
+            return;
+        }
+
+        if (document.visibilityState === 'hidden') {
+            this.scheduleLivePoll();
+            return;
+        }
+
+        const seq = this.requestSeq;
+        this.polling = true;
+
+        try {
+            const payload = await fetchCandles(this.dataUrl, {
+                instrument: this.instrument,
+                timeframe: this.timeframe,
+                limit: 2,
+            });
+
+            if (seq === this.requestSeq && !this.destroyed) {
+                this.mergeLiveCandles(payload);
+            }
+        } catch (error) {
+            // Silent: keep the chart interactive and retry on the next tick.
+        } finally {
+            this.polling = false;
+            this.scheduleLivePoll();
+        }
+    }
+
+    mergeLiveCandles(payload) {
+        const incoming = payload.candles || [];
+
+        if (incoming.length === 0) {
+            return;
+        }
+
+        const last = this.candles[this.candles.length - 1];
+        const incomingLast = incoming[incoming.length - 1];
+
+        if (last && incomingLast.time === last.time) {
+            // Same running candle → fast in-place update
+            const merged = { ...last, ...incomingLast };
+            this.candles[this.candles.length - 1] = merged;
+            this.candleSeries.update(this.toCandlePoint(merged));
+            this.volumeSeries.update(this.toVolumePoint(merged));
+        } else if (!last || incomingLast.time > last.time) {
+            // New candle started → finalise previous + append the new one (preserve the visible range)
+            const range = this.chart.timeScale().getVisibleLogicalRange();
+
+            incoming.forEach((candle) => {
+                const index = this.candles.findIndex((existing) => existing.time === candle.time);
+
+                if (index !== -1) {
+                    this.candles[index] = candle;
+                } else {
+                    this.candles.push(candle);
+                }
+            });
+
+            this.candles.sort((a, b) => a.time - b.time);
+            this.applySeriesData();
+
+            if (range) {
+                this.chart.timeScale().setVisibleLogicalRange(range);
+            }
+        } else {
+            // Only older buckets changed → replace data silently
+            let touched = false;
+
+            incoming.forEach((candle) => {
+                const index = this.candles.findIndex((existing) => existing.time === candle.time);
+
+                if (index !== -1 && index < this.candles.length - 1) {
+                    this.candles[index] = candle;
+                    touched = true;
+                }
+            });
+
+            if (touched) {
+                this.applySeriesData();
+            }
+        }
+
+        this.renderQuote(payload);
+        this.updateQuoteLines(payload.quote);
+
+        if (!this.hoverCandle) {
+            this.renderLastLegend();
+        }
+    }
+
+    startCountdown() {
+        if (this.countdownTimer) {
+            clearInterval(this.countdownTimer);
+            this.countdownTimer = null;
+        }
+
+        if (!this.liveEnabled || !this.countdownEl) {
+            this.countdownEl?.classList.add('hidden');
+            this.countdownEl?.classList.remove('inline-flex');
+
+            return;
+        }
+
+        this.countdownEl.classList.remove('hidden');
+        this.countdownEl.classList.add('inline-flex');
+        this.updateCountdown();
+        this.countdownTimer = setInterval(() => this.updateCountdown(), COUNTDOWN_TICK_MS);
+    }
+
+    updateCountdown() {
+        if (!this.countdownEl || !this.liveEnabled) {
+            return;
+        }
+
+        const last = this.candles[this.candles.length - 1];
+
+        if (!last) {
+            this.countdownEl.textContent = '';
+
+            return;
+        }
+
+        const closeAt = last.time + this.timeframeMinutes() * 60;
+        const remaining = closeAt - Date.now() / 1000;
+
+        if (remaining <= 0) {
+            this.countdownEl.textContent = 'Closing…';
+
+            if (!this.polling && Date.now() - this.lastZeroPollAt > 3000) {
+                this.lastZeroPollAt = Date.now();
+                this.pollTimer && clearTimeout(this.pollTimer);
+                this.pollLive();
+            }
+
+            return;
+        }
+
+        const total = Math.ceil(remaining);
+        const hours = Math.floor(total / 3600);
+        const minutes = Math.floor((total % 3600) / 60);
+        const seconds = total % 60;
+        const text = hours > 0 ? `${hours}:${pad2(minutes)}:${pad2(seconds)}` : `${pad2(minutes)}:${pad2(seconds)}`;
+
+        this.countdownEl.textContent = `Closes in ${text}`;
+    }
+
+    stopLiveTimers() {
+        if (this.pollTimer) {
+            clearTimeout(this.pollTimer);
+            this.pollTimer = null;
+        }
+
+        if (this.countdownTimer) {
+            clearInterval(this.countdownTimer);
+            this.countdownTimer = null;
+        }
+    }
+
+    // ---------------------------------------------------------------- series data
+
+    toCandlePoint(candle) {
+        return { time: candle.time, open: candle.open, high: candle.high, low: candle.low, close: candle.close };
+    }
+
+    toVolumePoint(candle) {
         const p = palette(isDark());
 
-        return this.candles.map((candle) => ({
+        return {
             time: candle.time,
             value: candle.volume ?? 0,
             color: candle.close >= candle.open ? p.volumeUp : p.volumeDown,
-        }));
+        };
+    }
+
+    volumeData() {
+        return this.candles.map((candle) => this.toVolumePoint(candle));
     }
 
     applySeriesData() {
-        this.candleSeries.setData(
-            this.candles.map((candle) => ({
-                time: candle.time,
-                open: candle.open,
-                high: candle.high,
-                low: candle.low,
-                close: candle.close,
-            }))
-        );
+        this.candleSeries.setData(this.candles.map((candle) => this.toCandlePoint(candle)));
         this.volumeSeries.setData(this.volumeData());
     }
+
+    // ---------------------------------------------------------------- quote, price lines, legend
 
     renderQuote(payload) {
         if (!this.quoteEl) {
@@ -402,6 +658,95 @@ export class ChartWorkspace {
         this.quoteEl.innerHTML = parts.join(sep);
     }
 
+    updateQuoteLines(quote) {
+        const apply = (line, price, title, color) => {
+            if (line && Math.abs(line.price - price) < 1e-9) {
+                return line;
+            }
+
+            if (line) {
+                this.candleSeries.removePriceLine(line);
+            }
+
+            return this.candleSeries.createPriceLine({
+                price,
+                color,
+                lineWidth: 1,
+                lineStyle: LineStyle.Dotted,
+                axisLabelVisible: true,
+                title,
+            });
+        };
+
+        if (quote && Number.isFinite(Number(quote.bid)) && Number.isFinite(Number(quote.ask))) {
+            this.bidLine = apply(this.bidLine, Number(quote.bid), 'BID', '#f43f5e');
+            this.askLine = apply(this.askLine, Number(quote.ask), 'ASK', '#10b981');
+        } else {
+            if (this.bidLine) {
+                this.candleSeries.removePriceLine(this.bidLine);
+                this.bidLine = null;
+            }
+
+            if (this.askLine) {
+                this.candleSeries.removePriceLine(this.askLine);
+                this.askLine = null;
+            }
+        }
+    }
+
+    renderLastLegend() {
+        this.renderLegend(this.candles[this.candles.length - 1] || null);
+    }
+
+    renderLegend(candle) {
+        if (!this.legendEl) {
+            return;
+        }
+
+        if (!candle) {
+            this.legendEl.innerHTML = '<span>—</span>';
+
+            return;
+        }
+
+        const d = this.digits;
+        const f = (value) => Number(value).toFixed(d);
+        const index = this.candles.findIndex((item) => item.time === candle.time);
+        const prev = index > 0 ? this.candles[index - 1] : null;
+        const base = prev ? prev.close : candle.open;
+        const change = candle.close - base;
+        const pct = base !== 0 ? (change / base) * 100 : 0;
+        const tone = change >= 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-600 dark:text-rose-400';
+        const sign = change >= 0 ? '+' : '';
+        const time = new Date(candle.time * 1000).toISOString().slice(0, 16).replace('T', ' ');
+        const volume = candle.volume !== null && candle.volume !== undefined ? this.formatVolume(candle.volume) : '—';
+        const sep = '<span class="text-slate-300 dark:text-slate-600">·</span>';
+
+        this.legendEl.innerHTML = [
+            `<span class="font-bold text-slate-600 dark:text-slate-300 tabular-nums">${escapeHtml(time)} UTC</span>`,
+            `<span>O <b class="text-slate-700 dark:text-slate-200 tabular-nums">${f(candle.open)}</b></span>`,
+            `<span>H <b class="text-slate-700 dark:text-slate-200 tabular-nums">${f(candle.high)}</b></span>`,
+            `<span>L <b class="text-slate-700 dark:text-slate-200 tabular-nums">${f(candle.low)}</b></span>`,
+            `<span>C <b class="${tone} tabular-nums">${f(candle.close)}</b></span>`,
+            `<span class="${tone} tabular-nums">${sign}${f(change)} (${sign}${pct.toFixed(2)}%)</span>`,
+            `<span>VOL <b class="text-slate-700 dark:text-slate-200 tabular-nums">${escapeHtml(volume)}</b></span>`,
+        ].join(sep);
+    }
+
+    formatVolume(value) {
+        const v = Number(value);
+
+        if (!Number.isFinite(v)) {
+            return '—';
+        }
+
+        if (v >= 1e9) return (v / 1e9).toFixed(2) + 'B';
+        if (v >= 1e6) return (v / 1e6).toFixed(2) + 'M';
+        if (v >= 1e3) return (v / 1e3).toFixed(2) + 'K';
+
+        return v.toFixed(2);
+    }
+
     applyTheme() {
         const p = palette(isDark());
 
@@ -418,6 +763,8 @@ export class ChartWorkspace {
         this.candleSeries.applyOptions({ upColor: p.up, downColor: p.down, wickUpColor: p.wickUp, wickDownColor: p.wickDown });
         this.volumeSeries.setData(this.volumeData());
     }
+
+    // ---------------------------------------------------------------- fullscreen
 
     toggleFullscreen() {
         if (document.fullscreenElement === this.root) {
@@ -452,6 +799,8 @@ export class ChartWorkspace {
     }
 
     destroy() {
+        this.destroyed = true;
+        this.stopLiveTimers();
         this.abortController?.abort();
         this.themeObserver?.disconnect();
         window.removeEventListener('keydown', this.onKeydown);
