@@ -94,6 +94,13 @@ return [
     */
     'chart' => [
         'default_timeframe' => (string) env('MARKET_CHART_DEFAULT_TIMEFRAME', '15m'),
+
+        // Drawing engine guards (Step 9)
+        'drawings' => [
+            'max_per_instrument' => (int) env('MARKET_CHART_DRAWINGS_MAX', 500),
+            'max_brush_points' => (int) env('MARKET_CHART_DRAWINGS_MAX_BRUSH_POINTS', 400),
+            'max_text_length' => (int) env('MARKET_CHART_DRAWINGS_MAX_TEXT_LENGTH', 200),
+        ],
     ],
 
     /*

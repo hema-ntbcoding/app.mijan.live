@@ -1,0 +1,1504 @@
+import { createDrawing, deleteDrawing, fetchDrawings, updateDrawing } from '../api';
+import { distance, distanceToSegment, pointInEllipse, pointInRect, pointInRectBox, pointToPolyline } from './geometry';
+import { DrawingLayer } from './layer';
+import { TimePriceMapper, projectPoints } from './mapper';
+import { handleIndexes, paintDrawing, paintHandles, textChipRect } from './painter';
+import {
+    CURSOR_TOOL,
+    clamp,
+    cloneDrawing,
+    defaultSettings,
+    derivedStop,
+    isDrawingTool,
+    isFreehandTool,
+    isPositionTool,
+    maxPoints,
+    normalizeDrawing,
+    toolDef,
+} from './tools';
+
+const BRUSH_LIMIT = 400;
+const MAX_ACTIONS = 60;
+
+/**
+ * Chart drawing engine — owns the drawing state, pointer interactions (create / select /
+ * move / resize / delete / undo / redo), timeframe scoping and persistence via /chart/data/drawings.
+ *
+ * Rendering happens inside lightweight-charts through DrawingLayer (a series primitive whose
+ * repaint is driven by the chart itself), so drawings always stay glued to their data anchors.
+ */
+export class DrawingEngine {
+    constructor(host) {
+        this.host = host;
+        this.drawings = [];
+        this.instrument = null;
+        this.loadedInstrument = null;
+        this.loadSeq = 0;
+        this.tool = CURSOR_TOOL;
+        this.selectedId = null;
+        this.draft = null;
+        this.drag = null;
+        this.pointerDown = null;
+        this.undoStack = [];
+        this.redoStack = [];
+        this.tempId = 0;
+        this.destroyed = false;
+        this.editor = null;
+        this.editorEl = host.editorEl || null;
+        this.pendingCreates = new Map();
+        this.measureCtx = document.createElement('canvas').getContext('2d');
+
+        this.mapper = new TimePriceMapper({
+            chart: host.chart,
+            series: host.series,
+            getCandles: host.getCandles,
+            getFallbackStep: host.getFallbackStep,
+        });
+
+        this.layer = new DrawingLayer(this);
+        host.series.attachPrimitive(this.layer);
+
+        this.bind();
+    }
+
+    // ------------------------------------------------------------------ lifecycle
+
+    async load(instrument) {
+        if (!instrument || this.loadedInstrument === instrument) {
+            return;
+        }
+
+        this.loadedInstrument = instrument;
+        this.instrument = instrument;
+        const seq = ++this.loadSeq;
+
+        this.resetForInstrument();
+        this.emit();
+        this.redraw();
+
+        try {
+            const payload = await fetchDrawings(this.host.apiUrl, instrument);
+
+            if (seq !== this.loadSeq || this.destroyed) {
+                return;
+            }
+
+            this.drawings = (payload.drawings || []).map(normalizeDrawing);
+            this.redraw();
+            this.emit();
+        } catch (error) {
+            if (seq === this.loadSeq && !this.destroyed) {
+                this.host.notify?.(`Drawings load nahi hue: ${error.message || 'request failed'}`);
+            }
+        }
+    }
+
+    resetForInstrument() {
+        this.cancelDraft();
+        this.closeTextEditor(true);
+        this.cancelDrag();
+        this.tool = CURSOR_TOOL;
+        this.selectedId = null;
+        this.drawings = [];
+        this.undoStack = [];
+        this.redoStack = [];
+        this.pendingCreates.clear();
+        this.host.setChartInteraction?.(true);
+    }
+
+    onTimeframeChange() {
+        this.cancelDraft();
+        this.closeTextEditor(true);
+
+        if (this.tool !== CURSOR_TOOL) {
+            this.setTool(CURSOR_TOOL);
+        }
+
+        const selected = this.selected;
+
+        if (this.selectedId && (!selected || !this.isVisible(selected))) {
+            this.selectedId = null;
+        }
+
+        this.redraw();
+        this.emit();
+    }
+
+    onCandlesChanged() {
+        this.redraw();
+    }
+
+    destroy() {
+        this.destroyed = true;
+        this.cancelDrag();
+        this.loadSeq++;
+        this.unbind();
+    }
+
+    bind() {
+        const el = this.host.canvasEl;
+
+        this.onPointerDown = (event) => this.handlePointerDown(event);
+        this.onPointerMove = (event) => this.handlePointerMove(event);
+        this.onPointerUp = (event) => this.handlePointerUp(event);
+        this.onPointerCancel = () => this.cancelCurrentGesture();
+        this.onPointerLeave = () => this.handlePointerLeave();
+        this.onDblClick = (event) => this.handleDblClick(event);
+        this.onContextMenu = (event) => this.handleContextMenu(event);
+        this.onKeyDown = (event) => this.handleKeyDown(event);
+        this.onWindowMove = (event) => this.handleDragMove(event);
+        this.onWindowUp = (event) => this.handleDragEnd(event);
+        this.onWindowCancel = () => this.cancelDrag();
+
+        el.addEventListener('pointerdown', this.onPointerDown, true);
+        el.addEventListener('pointermove', this.onPointerMove, true);
+        el.addEventListener('pointerup', this.onPointerUp, true);
+        el.addEventListener('pointercancel', this.onPointerCancel, true);
+        el.addEventListener('pointerleave', this.onPointerLeave);
+        el.addEventListener('dblclick', this.onDblClick, true);
+        el.addEventListener('contextmenu', this.onContextMenu, true);
+        window.addEventListener('keydown', this.onKeyDown);
+
+        if (this.editorEl) {
+            this.onEditorKeyDown = (event) => {
+                event.stopPropagation();
+
+                if (event.key === 'Enter') {
+                    event.preventDefault();
+                    this.commitEditor();
+                } else if (event.key === 'Escape') {
+                    event.preventDefault();
+                    this.cancelEditor();
+                }
+            };
+            this.onEditorBlur = () => {
+                if (this.editor) {
+                    this.commitEditor();
+                }
+            };
+            this.editorEl.addEventListener('keydown', this.onEditorKeyDown);
+            this.editorEl.addEventListener('blur', this.onEditorBlur);
+        }
+    }
+
+    unbind() {
+        const el = this.host.canvasEl;
+
+        el.removeEventListener('pointerdown', this.onPointerDown, true);
+        el.removeEventListener('pointermove', this.onPointerMove, true);
+        el.removeEventListener('pointerup', this.onPointerUp, true);
+        el.removeEventListener('pointercancel', this.onPointerCancel, true);
+        el.removeEventListener('pointerleave', this.onPointerLeave);
+        el.removeEventListener('dblclick', this.onDblClick, true);
+        el.removeEventListener('contextmenu', this.onContextMenu, true);
+        window.removeEventListener('keydown', this.onKeyDown);
+        window.removeEventListener('pointermove', this.onWindowMove, true);
+        window.removeEventListener('pointerup', this.onWindowUp, true);
+        window.removeEventListener('pointercancel', this.onWindowCancel, true);
+
+        if (this.editorEl) {
+            this.editorEl.removeEventListener('keydown', this.onEditorKeyDown);
+            this.editorEl.removeEventListener('blur', this.onEditorBlur);
+        }
+    }
+
+    // ------------------------------------------------------------------ toolbar state
+
+    getToolbarState() {
+        const selected = this.selected;
+
+        return {
+            tool: this.tool,
+            hint: this.hintText(),
+            hasSelection: !!selected,
+            canUndo: this.undoStack.length > 0,
+            canRedo: this.redoStack.length > 0,
+            selectedScope: selected ? (selected.timeframe ? 'timeframe' : 'all') : null,
+            selectedTimeframe: selected?.timeframe || null,
+            count: this.drawings.length,
+        };
+    }
+
+    hintText() {
+        if (this.tool === CURSOR_TOOL) {
+            return '';
+        }
+
+        const def = toolDef(this.tool);
+        const placed = this.draft ? this.draft.points.length : 0;
+
+        if (this.tool === 'text') {
+            return 'Text note — click the chart to type · Esc to cancel';
+        }
+
+        if (isFreehandTool(this.tool)) {
+            return 'Brush — drag to draw · Esc to cancel';
+        }
+
+        if (isPositionTool(this.tool)) {
+            const next = ['entry', 'target', 'stop'][Math.min(placed, 2)];
+
+            return `${def.label} — click ${next} point${placed ? ` (${placed}/3)` : ''} · Esc to cancel`;
+        }
+
+        if (def.points === 1) {
+            return `${def.label} — click to place · Esc to cancel`;
+        }
+
+        return `${def.label} — click ${placed === 0 ? 'start' : 'end'} point · Esc to cancel`;
+    }
+
+    emit() {
+        this.host.onChange?.(this.getToolbarState());
+    }
+
+    redraw() {
+        this.layer.redraw();
+    }
+
+    // ------------------------------------------------------------------ state helpers
+
+    get selected() {
+        return this.findDrawing(this.selectedId);
+    }
+
+    findDrawing(id) {
+        if (id === null || id === undefined) {
+            return null;
+        }
+
+        return this.drawings.find((drawing) => drawing.id === id) || null;
+    }
+
+    isVisible(drawing) {
+        return !drawing.timeframe || drawing.timeframe === this.host.getTimeframe?.();
+    }
+
+    visibleDrawings() {
+        return this.drawings.filter((drawing) => this.isVisible(drawing));
+    }
+
+    nextTempId() {
+        this.tempId -= 1;
+
+        return this.tempId;
+    }
+
+    priceDecimals() {
+        const digits = Number(this.host.getDigits?.() ?? 2);
+
+        return clamp(digits + 2, 6, 10);
+    }
+
+    toData(x, y) {
+        const price = this.mapper.yToPrice(y);
+        const time = this.mapper.xToTime(x);
+
+        if (price === null || time === null || !Number.isFinite(price) || !Number.isFinite(time)) {
+            return null;
+        }
+
+        return {
+            time: Math.round(time),
+            price: Math.max(1e-9, Number(price.toFixed(this.priceDecimals()))),
+        };
+    }
+
+    localPoint(event) {
+        const rect = this.host.canvasEl.getBoundingClientRect();
+
+        return { x: event.clientX - rect.left, y: event.clientY - rect.top };
+    }
+
+    formatTimeLabel(time) {
+        const minutes = Number(this.host.getTimeframeMinutes?.() ?? 1);
+        const date = new Date(time * 1000);
+        const p2 = (value) => String(value).padStart(2, '0');
+        const day = `${date.getUTCFullYear()}-${p2(date.getUTCMonth() + 1)}-${p2(date.getUTCDate())}`;
+
+        return minutes >= 1440 ? day : `${day} ${p2(date.getUTCHours())}:${p2(date.getUTCMinutes())}`;
+    }
+
+    // ------------------------------------------------------------------ rendering
+
+    paintTarget(target) {
+        if (this.destroyed) {
+            return;
+        }
+
+        target.useMediaCoordinateSpace(({ context, mediaSize }) => {
+            this.paint(context, mediaSize.width, mediaSize.height);
+        });
+    }
+
+    paint(ctx, width, height) {
+        const digits = Number(this.host.getDigits?.() ?? 2);
+        const env = {
+            mapper: this.mapper,
+            digits,
+            dark: !!this.host.isDark?.(),
+            paneWidth: width,
+            paneHeight: height,
+            priceLabel: (price) => Number(price).toFixed(digits),
+            timeLabel: (time) => this.formatTimeLabel(time),
+        };
+
+        for (const drawing of this.visibleDrawings()) {
+            paintDrawing(ctx, drawing, env, { selected: drawing.id === this.selectedId });
+        }
+
+        const selected = this.selected;
+
+        if (selected && this.isVisible(selected)) {
+            paintHandles(ctx, selected, env);
+        }
+
+        if (this.draft) {
+            const preview = this.previewDraft();
+
+            if (preview) {
+                paintDrawing(ctx, preview, env, { draft: true });
+
+                if (this.draft.points.length > 0) {
+                    paintHandles(ctx, { tool: preview.tool, points: this.draft.points, settings: preview.settings }, env);
+                }
+            }
+        }
+    }
+
+    previewDraft() {
+        const draft = this.draft;
+
+        if (!draft) {
+            return null;
+        }
+
+        const tool = draft.tool;
+        const hover = draft.hover;
+        let points = draft.points.slice();
+
+        if (isFreehandTool(tool)) {
+            if (hover) {
+                points = [...points, hover];
+            }
+
+            return { tool, points, settings: draft.settings };
+        }
+
+        if (isPositionTool(tool)) {
+            if (points.length === 1 && hover) {
+                return { tool, points: [points[0], hover, derivedStop(tool, points[0], hover)], settings: draft.settings };
+            }
+
+            if (points.length === 2) {
+                return { tool, points: [points[0], points[1], hover || derivedStop(tool, points[0], points[1])], settings: draft.settings };
+            }
+
+            return { tool, points, settings: draft.settings };
+        }
+
+        const need = maxPoints(tool);
+
+        if (points.length < need && hover) {
+            points = [...points, hover];
+        }
+
+        return { tool, points: points.slice(0, Math.max(need, 1)), settings: draft.settings };
+    }
+
+    // ------------------------------------------------------------------ hit testing
+
+    tolerance(event) {
+        return event?.pointerType === 'touch' ? 14 : 7;
+    }
+
+    handleTolerance(event) {
+        return event?.pointerType === 'touch' ? 20 : 11;
+    }
+
+    hitTestAt(x, y, tol, handleTol) {
+        const selected = this.selected;
+
+        if (selected && this.isVisible(selected)) {
+            const points = projectPoints(selected.points, this.mapper);
+
+            if (points) {
+                for (const index of handleIndexes(selected)) {
+                    const point = points[index];
+
+                    if (point && distance(x, y, point.x, point.y) <= handleTol) {
+                        return { id: selected.id, part: 'handle', handleIndex: index };
+                    }
+                }
+            }
+        }
+
+        const visible = this.visibleDrawings();
+
+        for (let i = visible.length - 1; i >= 0; i--) {
+            if (this.isBodyHit(visible[i], x, y, tol)) {
+                return { id: visible[i].id, part: 'body' };
+            }
+        }
+
+        return null;
+    }
+
+    isBodyHit(drawing, x, y, tol) {
+        const points = projectPoints(drawing.points, this.mapper);
+
+        if (!points || points.length === 0) {
+            return false;
+        }
+
+        switch (drawing.tool) {
+            case 'trend_line':
+                return points.length > 1 && distanceToSegment(x, y, points[0].x, points[0].y, points[1].x, points[1].y) <= tol;
+            case 'horizontal_line':
+                return Math.abs(y - points[0].y) <= tol;
+            case 'vertical_line':
+                return Math.abs(x - points[0].x) <= tol;
+            case 'price_range':
+            case 'rectangle':
+                return pointInRect(x, y, points[0].x, points[0].y, points[1].x, points[1].y, tol);
+            case 'circle':
+                return pointInEllipse(x, y, points[0].x, points[0].y, points[1].x, points[1].y, tol);
+            case 'fib_retracement':
+                return pointInRect(x, y, points[0].x, points[0].y, points[1].x, points[1].y, tol + 4);
+            case 'long_position':
+            case 'short_position': {
+                const [entry, target, stop] = points;
+
+                return (
+                    (target && pointInRect(x, y, entry.x, entry.y, target.x, target.y, tol)) ||
+                    (stop && pointInRect(x, y, entry.x, entry.y, stop.x, stop.y, tol))
+                );
+            }
+            case 'brush':
+                return pointToPolyline(x, y, points, tol);
+            case 'text':
+                return pointInRectBox(x, y, textChipRect(this.measureCtx, drawing, points[0]), 2);
+            default:
+                return false;
+        }
+    }
+
+    /**
+     * lightweight-charts calls this on hover to pick the cursor style for the pane.
+     */
+    hitTestPrimitive(x, y) {
+        if (this.destroyed) {
+            return null;
+        }
+
+        if (this.tool !== CURSOR_TOOL) {
+            return { cursor: 'crosshair' };
+        }
+
+        if (this.drag) {
+            return { cursor: this.drag.mode === 'handle' ? 'crosshair' : 'grabbing' };
+        }
+
+        const hit = this.hitTestAt(x, y, 7, 11);
+
+        if (!hit) {
+            return null;
+        }
+
+        return { cursor: hit.part === 'handle' ? 'pointer' : 'grab' };
+    }
+
+    // ------------------------------------------------------------------ tool mode pointer flow
+
+    setTool(tool) {
+        const next = tool === CURSOR_TOOL || isDrawingTool(tool) ? tool : CURSOR_TOOL;
+
+        this.cancelDraft(false);
+        this.closeTextEditor(true);
+
+        if (this.drag) {
+            this.cancelDrag();
+        }
+
+        this.tool = next;
+        this.host.setChartInteraction?.(next === CURSOR_TOOL);
+
+        if (next !== CURSOR_TOOL && this.selectedId) {
+            this.selectedId = null;
+        }
+
+        this.redraw();
+        this.emit();
+    }
+
+    cancelDraft(structural = true) {
+        this.draft = null;
+        this.pointerDown = null;
+
+        if (structural) {
+            this.redraw();
+            this.emit();
+        }
+    }
+
+    cancelCurrentGesture() {
+        if (this.drag) {
+            this.cancelDrag();
+        } else if (this.draft) {
+            this.cancelDraft();
+        }
+    }
+
+    handlePointerDown(event) {
+        if (this.destroyed) {
+            return;
+        }
+
+        const point = this.localPoint(event);
+
+        if (this.tool !== CURSOR_TOOL) {
+            if (event.pointerType === 'mouse' && event.button === 2) {
+                event.preventDefault();
+                event.stopPropagation();
+                this.cancelDraft();
+                this.setTool(CURSOR_TOOL);
+
+                return;
+            }
+
+            if (event.pointerType === 'mouse' && event.button !== 0) {
+                return;
+            }
+
+            event.preventDefault();
+            event.stopPropagation();
+            this.handleToolPointerDown(event, point);
+
+            return;
+        }
+
+        if (event.pointerType === 'mouse' && event.button !== 0) {
+            return;
+        }
+
+        const hit = this.hitTestAt(point.x, point.y, this.tolerance(event), this.handleTolerance(event));
+
+        if (!hit) {
+            if (this.selectedId) {
+                this.select(null);
+            }
+
+            return;
+        }
+
+        event.preventDefault();
+        event.stopPropagation();
+
+        if (this.selectedId !== hit.id) {
+            this.selectedId = hit.id;
+            this.emit();
+        }
+
+        const drawing = this.findDrawing(hit.id);
+
+        if (!drawing) {
+            return;
+        }
+
+        this.host.setChartInteraction?.(false);
+
+        if (hit.part === 'handle') {
+            this.drag = {
+                id: hit.id,
+                mode: 'handle',
+                handleIndex: hit.handleIndex,
+                pointerId: event.pointerId,
+                before: cloneDrawing(drawing),
+                moved: false,
+            };
+        } else {
+            const startLogical = this.mapper.xToLogical(point.x);
+            const startPrice = this.mapper.yToPrice(point.y);
+
+            if (startLogical === null || startPrice === null) {
+                this.host.setChartInteraction?.(true);
+
+                return;
+            }
+
+            this.drag = {
+                id: hit.id,
+                mode: 'move',
+                pointerId: event.pointerId,
+                before: cloneDrawing(drawing),
+                moved: false,
+                startLogical,
+                startPrice,
+                origins: drawing.points.map((p) => ({ logical: this.mapper.timeToLogical(p.time), price: p.price })),
+            };
+        }
+
+        window.addEventListener('pointermove', this.onWindowMove, true);
+        window.addEventListener('pointerup', this.onWindowUp, true);
+        window.addEventListener('pointercancel', this.onWindowCancel, true);
+
+        this.redraw();
+    }
+
+    handleToolPointerDown(event, point) {
+        if (this.editor) {
+            return;
+        }
+
+        const dataPoint = this.toData(point.x, point.y);
+
+        if (!dataPoint) {
+            return;
+        }
+
+        if (this.tool === 'text') {
+            this.openTextEditor({ x: point.x, y: point.y, anchor: dataPoint });
+            this.emit();
+
+            return;
+        }
+
+        if (isFreehandTool(this.tool)) {
+            if (this.draft) {
+                return;
+            }
+
+            this.pointerDown = { pointerId: event.pointerId, x: point.x, y: point.y, moved: false, drawing: true };
+            this.draft = { tool: 'brush', points: [dataPoint], hover: null, settings: defaultSettings('brush') };
+            this.redraw();
+            this.emit();
+
+            return;
+        }
+
+        this.pointerDown = { pointerId: event.pointerId, x: point.x, y: point.y, moved: false };
+
+        if (!this.draft) {
+            this.draft = { tool: this.tool, points: [dataPoint], hover: null, settings: defaultSettings(this.tool) };
+
+            if (maxPoints(this.tool) === 1) {
+                this.completeDraft();
+
+                return;
+            }
+        } else {
+            this.draft.points.push(dataPoint);
+            this.draft.hover = null;
+
+            if (this.draft.points.length >= maxPoints(this.draft.tool)) {
+                this.completeDraft();
+
+                return;
+            }
+        }
+
+        this.redraw();
+        this.emit();
+    }
+
+    handlePointerMove(event) {
+        if (this.destroyed || this.tool === CURSOR_TOOL) {
+            return;
+        }
+
+        const point = this.localPoint(event);
+
+        if (this.pointerDown && this.pointerDown.pointerId === event.pointerId) {
+            if (Math.hypot(point.x - this.pointerDown.x, point.y - this.pointerDown.y) > 6) {
+                this.pointerDown.moved = true;
+            }
+        }
+
+        const dataPoint = this.toData(point.x, point.y);
+
+        if (isFreehandTool(this.tool)) {
+            if (!this.draft || !this.pointerDown?.drawing) {
+                return;
+            }
+
+            if (!dataPoint) {
+                return;
+            }
+
+            const last = this.draft.points[this.draft.points.length - 1];
+            const lastX = this.mapper.timeToX(last.time);
+            const lastY = this.mapper.priceToY(last.price);
+
+            if (lastX === null || lastY === null || Math.hypot(point.x - lastX, point.y - lastY) >= 2) {
+                this.draft.points.push(dataPoint);
+                this.redraw();
+
+                if (this.draft.points.length >= BRUSH_LIMIT) {
+                    this.completeDraft();
+                }
+            }
+
+            return;
+        }
+
+        if (!this.draft) {
+            return;
+        }
+
+        if (!dataPoint) {
+            if (this.draft.hover) {
+                this.draft.hover = null;
+                this.redraw();
+            }
+
+            return;
+        }
+
+        if (this.draft.hover && this.draft.hover.time === dataPoint.time && this.draft.hover.price === dataPoint.price) {
+            return;
+        }
+
+        this.draft.hover = dataPoint;
+        this.redraw();
+    }
+
+    handlePointerUp(event) {
+        if (this.destroyed || this.tool === CURSOR_TOOL) {
+            return;
+        }
+
+        const down = this.pointerDown && this.pointerDown.pointerId === event.pointerId ? this.pointerDown : null;
+
+        this.pointerDown = null;
+
+        if (!down) {
+            return;
+        }
+
+        if (isFreehandTool(this.tool)) {
+            if (this.draft) {
+                if (this.draft.points.length >= 2) {
+                    this.completeDraft();
+                } else {
+                    this.cancelDraft();
+                }
+            }
+
+            return;
+        }
+
+        if (this.tool === 'text' || !this.draft) {
+            return;
+        }
+
+        const point = this.localPoint(event);
+        const dataPoint = this.toData(point.x, point.y);
+
+        if (down.moved && dataPoint && this.draft.points.length === 1 && maxPoints(this.draft.tool) >= 2) {
+            this.draft.points.push(dataPoint);
+            this.draft.hover = null;
+
+            if (this.draft.points.length >= maxPoints(this.draft.tool)) {
+                this.completeDraft();
+            } else {
+                this.redraw();
+                this.emit();
+            }
+
+            return;
+        }
+
+        this.redraw();
+    }
+
+    handlePointerLeave() {
+        if (this.tool !== CURSOR_TOOL && this.draft && this.draft.hover) {
+            this.draft.hover = null;
+            this.redraw();
+        }
+    }
+
+    completeDraft() {
+        const draft = this.draft;
+
+        if (!draft) {
+            return;
+        }
+
+        this.draft = null;
+        this.pointerDown = null;
+
+        this.tool = CURSOR_TOOL;
+        this.host.setChartInteraction?.(true);
+
+        this.createDrawing(draft.tool, draft.points, draft.settings);
+    }
+
+    // ------------------------------------------------------------------ drag in cursor mode
+
+    handleDragMove(event) {
+        const drag = this.drag;
+
+        if (!drag || event.pointerId !== drag.pointerId) {
+            return;
+        }
+
+        const drawing = this.findDrawing(drag.id);
+
+        if (!drawing) {
+            return;
+        }
+
+        const point = this.localPoint(event);
+
+        if (drag.mode === 'handle') {
+            const dataPoint = this.toData(point.x, point.y);
+
+            if (!dataPoint) {
+                return;
+            }
+
+            const previous = drawing.points[drag.handleIndex];
+
+            if (drawing.tool === 'horizontal_line') {
+                dataPoint.time = previous.time;
+            } else if (drawing.tool === 'vertical_line') {
+                dataPoint.price = previous.price;
+            }
+
+            drawing.points[drag.handleIndex] = dataPoint;
+        } else {
+            const logical = this.mapper.xToLogical(point.x);
+            const price = this.mapper.yToPrice(point.y);
+
+            if (logical === null || price === null) {
+                return;
+            }
+
+            const deltaLogical = logical - drag.startLogical;
+            const deltaPrice = price - drag.startPrice;
+            const decimals = this.priceDecimals();
+
+            drawing.points = drag.origins.map((origin) => {
+                const time = this.mapper.logicalToTime(origin.logical + deltaLogical);
+
+                return {
+                    time: Math.round(time),
+                    price: Math.max(1e-9, Number((origin.price + deltaPrice).toFixed(decimals))),
+                };
+            });
+        }
+
+        drag.moved = true;
+        this.redraw();
+    }
+
+    handleDragEnd(event) {
+        const drag = this.drag;
+
+        if (!drag || event.pointerId !== drag.pointerId) {
+            return;
+        }
+
+        this.drag = null;
+        this.detachWindowDrag();
+        this.host.setChartInteraction?.(this.tool === CURSOR_TOOL);
+
+        const drawing = this.findDrawing(drag.id);
+
+        if (!drawing) {
+            this.redraw();
+
+            return;
+        }
+
+        if (drag.moved) {
+            const after = cloneDrawing(drawing);
+
+            this.pushAction({ type: 'update', id: drawing.id, before: drag.before, after });
+            this.persistUpdate(drawing);
+        }
+
+        this.redraw();
+        this.emit();
+    }
+
+    cancelDrag() {
+        const drag = this.drag;
+
+        if (!drag) {
+            return;
+        }
+
+        this.drag = null;
+        this.detachWindowDrag();
+        this.host.setChartInteraction?.(this.tool === CURSOR_TOOL);
+
+        const drawing = this.findDrawing(drag.id);
+
+        if (drawing) {
+            drawing.points = drag.before.points.map((point) => ({ ...point }));
+            drawing.settings = { ...drag.before.settings };
+        }
+
+        this.redraw();
+    }
+
+    detachWindowDrag() {
+        window.removeEventListener('pointermove', this.onWindowMove, true);
+        window.removeEventListener('pointerup', this.onWindowUp, true);
+        window.removeEventListener('pointercancel', this.onWindowCancel, true);
+    }
+
+    // ------------------------------------------------------------------ text note editor
+
+    handleDblClick(event) {
+        if (this.destroyed || this.tool !== CURSOR_TOOL) {
+            return;
+        }
+
+        const point = this.localPoint(event);
+        const hit = this.hitTestAt(point.x, point.y, this.tolerance(event), this.handleTolerance(event));
+
+        if (!hit) {
+            return;
+        }
+
+        const drawing = this.findDrawing(hit.id);
+
+        if (!drawing || drawing.tool !== 'text') {
+            return;
+        }
+
+        event.preventDefault();
+        event.stopPropagation();
+
+        this.selectedId = drawing.id;
+        const anchor = drawing.points[0];
+        const x = this.mapper.timeToX(anchor.time);
+        const y = this.mapper.priceToY(anchor.price);
+
+        if (x !== null && y !== null) {
+            this.openTextEditor({ x, y, drawing, initial: drawing.settings?.text || '' });
+        }
+
+        this.emit();
+    }
+
+    openTextEditor({ x, y, anchor = null, drawing = null, initial = '' }) {
+        if (!this.editorEl) {
+            return;
+        }
+
+        this.editor = { anchor, drawing };
+        this.editorEl.value = initial;
+        this.editorEl.classList.remove('hidden');
+
+        const rect = this.host.canvasEl.getBoundingClientRect();
+        const left = clamp(x, 4, Math.max(4, rect.width - 196));
+        const top = clamp(y - 15, 4, Math.max(4, rect.height - 36));
+
+        this.editorEl.style.left = `${left}px`;
+        this.editorEl.style.top = `${top}px`;
+
+        requestAnimationFrame(() => {
+            this.editorEl?.focus();
+            this.editorEl?.select?.();
+        });
+    }
+
+    commitEditor() {
+        const editor = this.editor;
+        const el = this.editorEl;
+
+        if (!editor || !el) {
+            return;
+        }
+
+        this.editor = null;
+        const text = el.value.trim();
+        el.classList.add('hidden');
+
+        if (!text) {
+            if (editor.anchor) {
+                this.setTool(CURSOR_TOOL);
+            } else {
+                this.redraw();
+            }
+
+            return;
+        }
+
+        if (editor.drawing) {
+            const drawing = this.findDrawing(editor.drawing.id) || editor.drawing;
+
+            if (text === (drawing.settings?.text || '')) {
+                this.redraw();
+
+                return;
+            }
+
+            const before = cloneDrawing(drawing);
+            drawing.settings = { ...(drawing.settings || {}), text };
+            const after = cloneDrawing(drawing);
+
+            this.pushAction({ type: 'update', id: drawing.id, before, after });
+            this.persistUpdate(drawing);
+            this.redraw();
+            this.emit();
+
+            return;
+        }
+
+        this.createDrawing('text', [editor.anchor], { text, color: defaultSettings('text').color });
+        this.tool = CURSOR_TOOL;
+        this.host.setChartInteraction?.(true);
+        this.redraw();
+        this.emit();
+    }
+
+    cancelEditor() {
+        this.editor = null;
+        this.editorEl?.classList.add('hidden');
+
+        if (this.tool !== CURSOR_TOOL) {
+            this.setTool(CURSOR_TOOL);
+        } else {
+            this.redraw();
+        }
+    }
+
+    closeTextEditor(silent = false) {
+        if (!this.editor) {
+            return;
+        }
+
+        if (!silent) {
+            this.commitEditor();
+
+            return;
+        }
+
+        this.editor = null;
+        this.editorEl?.classList.add('hidden');
+    }
+
+    handleContextMenu(event) {
+        if (this.tool !== CURSOR_TOOL || this.draft) {
+            event.preventDefault();
+            event.stopPropagation();
+        }
+    }
+
+    handleKeyDown(event) {
+        if (this.destroyed) {
+            return;
+        }
+
+        const target = event.target;
+
+        if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT' || target.isContentEditable)) {
+            return;
+        }
+
+        const mod = event.ctrlKey || event.metaKey;
+        const key = String(event.key).toLowerCase();
+
+        if (mod && key === 'z' && !event.shiftKey) {
+            event.preventDefault();
+            this.undo();
+
+            return;
+        }
+
+        if (mod && (key === 'y' || (key === 'z' && event.shiftKey))) {
+            event.preventDefault();
+            this.redo();
+
+            return;
+        }
+
+        if (key === 'delete' || key === 'backspace') {
+            if (this.selectedId) {
+                event.preventDefault();
+                this.deleteSelected();
+            }
+        }
+    }
+
+    /**
+     * Esc key handling — returns true when the engine consumed it.
+     */
+    handleEscape() {
+        if (this.editor) {
+            this.cancelEditor();
+
+            return true;
+        }
+
+        if (this.drag) {
+            this.cancelDrag();
+
+            return true;
+        }
+
+        if (this.draft || this.tool !== CURSOR_TOOL) {
+            this.cancelDraft();
+            this.setTool(CURSOR_TOOL);
+
+            return true;
+        }
+
+        if (this.selectedId) {
+            this.select(null);
+
+            return true;
+        }
+
+        return false;
+    }
+
+    // ------------------------------------------------------------------ selection + mutations
+
+    select(id) {
+        if (this.selectedId === id) {
+            return;
+        }
+
+        this.selectedId = id;
+        this.redraw();
+        this.emit();
+    }
+
+    deleteSelected() {
+        const drawing = this.selected;
+
+        if (!drawing) {
+            return;
+        }
+
+        this.removeDrawing(drawing, true);
+    }
+
+    toggleScope() {
+        const drawing = this.selected;
+
+        if (!drawing) {
+            return;
+        }
+
+        const timeframe = this.host.getTimeframe?.() || null;
+        const before = cloneDrawing(drawing);
+
+        drawing.timeframe = drawing.timeframe ? null : timeframe;
+
+        const after = cloneDrawing(drawing);
+        this.pushAction({ type: 'update', id: drawing.id, before, after });
+        this.persistUpdate(drawing);
+        this.redraw();
+        this.emit();
+    }
+
+    createDrawing(tool, points, settings, options = {}) {
+        const drawing = {
+            id: this.nextTempId(),
+            tool,
+            points: points.map((point) => ({ time: Math.round(point.time), price: Number(point.price) })),
+            settings: { ...defaultSettings(tool), ...(settings || {}) },
+            timeframe: options.timeframe || null,
+        };
+
+        this.drawings.push(drawing);
+        this.selectedId = drawing.id;
+
+        const action = { type: 'create', drawing: cloneDrawing(drawing) };
+        this.pushAction(action);
+
+        this.emit();
+        this.redraw();
+        this.persistCreate(drawing, action);
+
+        return drawing;
+    }
+
+    removeDrawing(drawing, record) {
+        const index = this.drawings.indexOf(drawing);
+
+        if (index === -1) {
+            return;
+        }
+
+        const snapshot = cloneDrawing(drawing);
+
+        this.drawings.splice(index, 1);
+
+        if (this.selectedId === drawing.id) {
+            this.selectedId = null;
+        }
+
+        if (record) {
+            this.pushAction({ type: 'delete', drawing: snapshot });
+        }
+
+        this.emit();
+        this.redraw();
+        this.persistDelete(snapshot.id);
+    }
+
+    pushAction(action) {
+        this.undoStack.push(action);
+
+        if (this.undoStack.length > MAX_ACTIONS) {
+            this.undoStack.shift();
+        }
+
+        this.redoStack = [];
+        this.emit();
+    }
+
+    dropAction(action) {
+        this.undoStack = this.undoStack.filter((item) => item !== action);
+        this.redoStack = this.redoStack.filter((item) => item !== action);
+        this.emit();
+    }
+
+    remapId(oldId, newId) {
+        if (oldId === newId) {
+            return;
+        }
+
+        const remap = (action) => {
+            if (action.type === 'update' && action.id === oldId) {
+                action.id = newId;
+            }
+
+            if (action.drawing && action.drawing.id === oldId) {
+                action.drawing.id = newId;
+            }
+        };
+
+        this.undoStack.forEach(remap);
+        this.redoStack.forEach(remap);
+
+        if (this.selectedId === oldId) {
+            this.selectedId = newId;
+        }
+    }
+
+    async persistCreate(drawing, action = null) {
+        const tempId = drawing.id;
+        const body = {
+            instrument_key: this.instrument,
+            tool: drawing.tool,
+            points: drawing.points,
+            settings: drawing.settings,
+            timeframe: drawing.timeframe,
+        };
+
+        const pending = (async () => {
+            const payload = await createDrawing(this.host.apiUrl, body);
+            const saved = payload.drawing;
+
+            // The drawing may have been deleted locally while the request was in flight.
+            if (!this.drawings.includes(drawing)) {
+                this.persistDelete(saved.id);
+
+                return;
+            }
+
+            drawing.id = saved.id;
+            drawing.points = saved.points.map((point) => ({ time: Number(point.time), price: Number(point.price) }));
+            drawing.settings = { ...(saved.settings || {}) };
+            drawing.timeframe = saved.timeframe || null;
+
+            if (action) {
+                action.drawing = cloneDrawing(drawing);
+            }
+
+            this.remapId(tempId, saved.id);
+            this.emit();
+            this.redraw();
+        })();
+
+        this.pendingCreates.set(tempId, pending);
+
+        try {
+            await pending;
+        } catch (error) {
+            const index = this.drawings.indexOf(drawing);
+
+            if (index !== -1) {
+                this.drawings.splice(index, 1);
+            }
+
+            if (this.selectedId === drawing.id) {
+                this.selectedId = null;
+            }
+
+            if (action) {
+                this.dropAction(action);
+            }
+
+            this.emit();
+            this.redraw();
+            this.host.notify?.(`Drawing save nahi hua: ${error.message || 'request failed'}`);
+        } finally {
+            this.pendingCreates.delete(tempId);
+        }
+    }
+
+    async persistUpdate(drawing) {
+        if (drawing.id < 0) {
+            const pending = this.pendingCreates.get(drawing.id);
+
+            if (pending) {
+                pending.then(() => this.persistUpdate(drawing)).catch(() => {});
+            }
+
+            return;
+        }
+
+        try {
+            const payload = await updateDrawing(`${this.host.apiUrl}/${drawing.id}`, {
+                points: drawing.points,
+                settings: drawing.settings,
+                timeframe: drawing.timeframe,
+            });
+
+            const saved = payload.drawing;
+
+            if (!saved || !this.drawings.includes(drawing)) {
+                return;
+            }
+
+            drawing.points = saved.points.map((point) => ({ time: Number(point.time), price: Number(point.price) }));
+            drawing.settings = { ...(saved.settings || {}) };
+            drawing.timeframe = saved.timeframe || null;
+            this.redraw();
+        } catch (error) {
+            this.host.notify?.(`Drawing save nahi hua: ${error.message || 'request failed'}`);
+        }
+    }
+
+    async persistDelete(id) {
+        if (id < 0) {
+            return;
+        }
+
+        try {
+            await deleteDrawing(`${this.host.apiUrl}/${id}`);
+        } catch (error) {
+            // Already gone (404) is fine; anything else is surfaced.
+            if (error.status !== 404) {
+                this.host.notify?.(`Drawing delete nahi hua: ${error.message || 'request failed'}`);
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------ undo / redo
+
+    async undo() {
+        const action = this.undoStack.pop();
+
+        if (!action) {
+            return;
+        }
+
+        this.redoStack.push(action);
+        this.emit();
+        await this.applyAction(action, 'undo');
+    }
+
+    async redo() {
+        const action = this.redoStack.pop();
+
+        if (!action) {
+            return;
+        }
+
+        this.undoStack.push(action);
+        this.emit();
+        await this.applyAction(action, 'redo');
+    }
+
+    async applyAction(action, direction) {
+        if (action.type === 'create') {
+            if (direction === 'undo') {
+                this.removeLocalById(action.drawing.id);
+
+                if (action.drawing.id > 0) {
+                    await this.persistDelete(action.drawing.id);
+                }
+            } else {
+                await this.recreate(action, action.drawing);
+            }
+        } else if (action.type === 'delete') {
+            if (direction === 'undo') {
+                await this.recreate(action, action.drawing);
+            } else {
+                const drawing = this.findDrawing(action.drawing.id);
+
+                if (drawing) {
+                    this.removeLocalById(drawing.id);
+                    await this.persistDelete(drawing.id);
+                }
+            }
+        } else if (action.type === 'update') {
+            const snapshot = direction === 'undo' ? action.before : action.after;
+            const drawing = this.findDrawing(action.id);
+
+            if (!drawing) {
+                return;
+            }
+
+            drawing.points = snapshot.points.map((point) => ({ ...point }));
+            drawing.settings = { ...snapshot.settings };
+            drawing.timeframe = snapshot.timeframe;
+
+            if (this.selectedId === drawing.id && !this.isVisible(drawing)) {
+                this.selectedId = null;
+            }
+
+            this.redraw();
+            this.emit();
+            this.persistUpdate(drawing);
+        }
+    }
+
+    removeLocalById(id) {
+        const drawing = this.findDrawing(id);
+
+        if (!drawing) {
+            return;
+        }
+
+        const index = this.drawings.indexOf(drawing);
+
+        if (index !== -1) {
+            this.drawings.splice(index, 1);
+        }
+
+        if (this.selectedId === id) {
+            this.selectedId = null;
+        }
+
+        this.redraw();
+        this.emit();
+    }
+
+    async recreate(action, snapshot) {
+        const drawing = {
+            id: this.nextTempId(),
+            tool: snapshot.tool,
+            points: snapshot.points.map((point) => ({ ...point })),
+            settings: { ...snapshot.settings },
+            timeframe: snapshot.timeframe || null,
+        };
+
+        this.drawings.push(drawing);
+        this.selectedId = drawing.id;
+        this.emit();
+        this.redraw();
+        await this.persistCreate(drawing, action);
+    }
+}

@@ -11,6 +11,7 @@ class ChartPage extends CorePanelComponent
     {
         $config = app(ChartDataService::class)->instruments(auth()->user());
         $config['dataUrl'] = route('chart.data.candles');
+        $config['drawingsUrl'] = route('chart.data.drawings.index');
 
         return view('livewire.common.chart.chart-page', [
             'chartConfig' => $config,

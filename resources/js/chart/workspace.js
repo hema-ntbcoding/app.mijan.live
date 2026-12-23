@@ -7,6 +7,7 @@ import {
     createChart,
 } from 'lightweight-charts';
 import { fetchCandles } from './api';
+import { DrawingEngine } from './drawings/engine';
 import { isDark, palette } from './theme';
 
 const INITIAL_LIMIT = 300;
@@ -54,8 +55,22 @@ export class ChartWorkspace {
         this.fsExpandIcon = root.querySelector('[data-chart-fs-expand]');
         this.fsCollapseIcon = root.querySelector('[data-chart-fs-collapse]');
 
+        this.drawingsUrl = this.config.drawingsUrl || '/chart/data/drawings';
+        this.toolButtons = Array.from(root.querySelectorAll('[data-chart-tool]'));
+        this.undoBtn = root.querySelector('[data-chart-draw-undo]');
+        this.redoBtn = root.querySelector('[data-chart-draw-redo]');
+        this.deleteBtn = root.querySelector('[data-chart-draw-delete]');
+        this.scopeBtn = root.querySelector('[data-chart-draw-scope]');
+        this.scopeLabel = root.querySelector('[data-chart-draw-scope-label]');
+        this.drawHintEl = root.querySelector('[data-chart-draw-hint]');
+        this.drawToastEl = root.querySelector('[data-chart-draw-toast]');
+        this.textEditorEl = root.querySelector('[data-chart-text-editor]');
+        this.drawToastTimer = null;
+        this.engine = null;
+
         this.instrument = this.instrumentEl?.value || this.config.default_instrument || null;
         this.timeframe = this.config.default_timeframe || '15m';
+        this.timeframeToken = this.timeframe;
 
         this.candles = [];
         this.hasMore = false;
@@ -75,7 +90,15 @@ export class ChartWorkspace {
         this.destroyed = false;
 
         this.onKeydown = (event) => {
-            if (event.key === 'Escape' && this.expanded) {
+            if (event.key !== 'Escape') {
+                return;
+            }
+
+            if (this.engine?.handleEscape?.()) {
+                return;
+            }
+
+            if (this.expanded) {
                 this.setExpanded(false);
             }
         };
@@ -84,7 +107,9 @@ export class ChartWorkspace {
         };
 
         this.buildChart();
+        this.initDrawingEngine();
         this.bindEvents();
+        this.bindDrawingToolbar();
         this.syncToolbar();
 
         if (this.instrument) {
@@ -333,6 +358,9 @@ export class ChartWorkspace {
             this.applySeriesData();
             this.focusRecent();
             this.renderLastLegend();
+            this.timeframeToken = payload.timeframe || this.timeframe;
+            this.engine?.onTimeframeChange();
+            this.engine?.load(this.instrument);
             this.startCountdown();
             this.scheduleLivePoll();
         } catch (error) {
@@ -402,6 +430,8 @@ export class ChartWorkspace {
                         to: range.to + older.length,
                     });
                 }
+
+                this.engine?.onCandlesChanged();
             } else {
                 this.hasMore = false;
             }
@@ -526,6 +556,8 @@ export class ChartWorkspace {
         if (!this.hoverCandle) {
             this.renderLastLegend();
         }
+
+        this.engine?.onCandlesChanged();
     }
 
     startCountdown() {
@@ -762,6 +794,119 @@ export class ChartWorkspace {
         });
         this.candleSeries.applyOptions({ upColor: p.up, downColor: p.down, wickUpColor: p.wickUp, wickDownColor: p.wickDown });
         this.volumeSeries.setData(this.volumeData());
+        this.engine?.redraw();
+    }
+
+    // ---------------------------------------------------------------- drawings (Step 9)
+
+    initDrawingEngine() {
+        this.engine = new DrawingEngine({
+            canvasEl: this.canvasEl,
+            chart: this.chart,
+            series: this.candleSeries,
+            editorEl: this.textEditorEl,
+            getCandles: () => this.candles,
+            getDigits: () => this.digits,
+            isDark: () => isDark(),
+            getTimeframe: () => this.timeframeToken,
+            getTimeframeMinutes: () => this.timeframeMinutes(),
+            getFallbackStep: () => this.timeframeMinutes() * 60,
+            apiUrl: this.drawingsUrl,
+            notify: (message) => this.showDrawToast(message),
+            onChange: (state) => this.syncDrawingToolbar(state),
+            setChartInteraction: (enabled) => this.setChartInteraction(enabled),
+        });
+    }
+
+    bindDrawingToolbar() {
+        if (!this.engine) {
+            return;
+        }
+
+        this.toolButtons.forEach((button) => {
+            button.addEventListener('click', () => this.engine.setTool(button.dataset.chartTool));
+        });
+        this.undoBtn?.addEventListener('click', () => this.engine.undo());
+        this.redoBtn?.addEventListener('click', () => this.engine.redo());
+        this.deleteBtn?.addEventListener('click', () => this.engine.deleteSelected());
+        this.scopeBtn?.addEventListener('click', () => this.engine.toggleScope());
+
+        this.syncDrawingToolbar(this.engine.getToolbarState());
+    }
+
+    syncDrawingToolbar(state) {
+        this.toolButtons.forEach((button) => {
+            const active = button.dataset.chartTool === state.tool;
+
+            button.classList.toggle('is-active', active);
+            button.setAttribute('aria-pressed', active ? 'true' : 'false');
+        });
+
+        if (this.undoBtn) {
+            this.undoBtn.disabled = !state.canUndo;
+        }
+
+        if (this.redoBtn) {
+            this.redoBtn.disabled = !state.canRedo;
+        }
+
+        if (this.deleteBtn) {
+            this.deleteBtn.disabled = !state.hasSelection;
+        }
+
+        if (this.scopeBtn) {
+            this.scopeBtn.disabled = !state.hasSelection;
+            this.scopeBtn.classList.toggle('is-active', state.selectedScope === 'timeframe');
+            this.scopeBtn.title = !state.hasSelection
+                ? 'Select a drawing to change its timeframe scope'
+                : state.selectedScope === 'timeframe'
+                  ? `Visible only on ${state.selectedTimeframe} — click to show on all timeframes`
+                  : 'Visible on all timeframes — click to limit it to the current timeframe';
+
+            if (this.scopeLabel) {
+                this.scopeLabel.textContent = state.selectedScope === 'timeframe' ? `Only ${state.selectedTimeframe}` : 'All TFs';
+            }
+        }
+
+        if (this.drawHintEl) {
+            if (state.hint) {
+                this.drawHintEl.textContent = state.hint;
+                this.drawHintEl.classList.remove('hidden');
+                this.drawHintEl.classList.add('inline-flex');
+            } else {
+                this.drawHintEl.classList.add('hidden');
+                this.drawHintEl.classList.remove('inline-flex');
+            }
+        }
+    }
+
+    setChartInteraction(enabled) {
+        if (!this.chart) {
+            return;
+        }
+
+        if (enabled) {
+            this.chart.applyOptions({
+                handleScroll: { mouseWheel: true, pressedMouseMove: true, horzTouchDrag: true, vertTouchDrag: false },
+                handleScale: { axisPressedMouseMove: { time: true, price: true }, mouseWheel: true, pinch: true },
+            });
+        } else {
+            this.chart.applyOptions({
+                handleScroll: { mouseWheel: true, pressedMouseMove: false, horzTouchDrag: false, vertTouchDrag: false },
+                handleScale: { axisPressedMouseMove: false, mouseWheel: true, pinch: true },
+            });
+        }
+    }
+
+    showDrawToast(message) {
+        if (!this.drawToastEl) {
+            return;
+        }
+
+        this.drawToastEl.textContent = message;
+        this.drawToastEl.classList.remove('hidden');
+        clearTimeout(this.drawToastTimer);
+        this.drawToastTimer = setTimeout(() => this.drawToastEl?.classList.add('hidden'), 3500);
     }
 
     // ---------------------------------------------------------------- fullscreen
@@ -802,6 +947,9 @@ export class ChartWorkspace {
         this.destroyed = true;
         this.stopLiveTimers();
         this.abortController?.abort();
+        clearTimeout(this.drawToastTimer);
+        this.engine?.destroy();
+        this.engine = null;
         this.themeObserver?.disconnect();
         window.removeEventListener('keydown', this.onKeydown);
         document.removeEventListener('fullscreenchange', this.onFullscreenChange);

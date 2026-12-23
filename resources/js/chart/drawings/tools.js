@@ -1,0 +1,88 @@
+/**
+ * Drawing tool registry — one place that defines every supported tool, its anchor
+ * point budget and default look. Mirrors App\Enums\DrawingTool on the server.
+ */
+export const CURSOR_TOOL = 'cursor';
+
+export const DRAWING_TOOLS = {
+    trend_line: { label: 'Trend line', points: 2, color: '#3b82f6', width: 2 },
+    horizontal_line: { label: 'Horizontal line', points: 1, color: '#0891b2', width: 1 },
+    vertical_line: { label: 'Vertical line', points: 1, color: '#8b5cf6', width: 1 },
+    price_range: { label: 'Price range', points: 2, color: '#64748b', width: 1 },
+    long_position: { label: 'Long position', points: 3, color: '#10b981', width: 1 },
+    short_position: { label: 'Short position', points: 3, color: '#f43f5e', width: 1 },
+    fib_retracement: { label: 'Fib retracement', points: 2, color: '#f59e0b', width: 1 },
+    rectangle: { label: 'Rectangle', points: 2, color: '#3b82f6', width: 2 },
+    circle: { label: 'Ellipse', points: 2, color: '#a855f7', width: 2 },
+    brush: { label: 'Brush', points: 0, minPoints: 2, color: '#ec4899', width: 2 },
+    text: { label: 'Text note', points: 1, color: '#2563eb' },
+};
+
+export const FIB_LEVELS = [0, 0.236, 0.382, 0.5, 0.618, 0.786, 1];
+
+export function isDrawingTool(tool) {
+    return typeof tool === 'string' && Object.prototype.hasOwnProperty.call(DRAWING_TOOLS, tool);
+}
+
+export function toolDef(tool) {
+    return DRAWING_TOOLS[tool] || null;
+}
+
+export function isPositionTool(tool) {
+    return tool === 'long_position' || tool === 'short_position';
+}
+
+export function isFreehandTool(tool) {
+    return tool === 'brush';
+}
+
+/**
+ * Number of anchor points a tool needs before it can be committed (brush is freehand).
+ */
+export function maxPoints(tool) {
+    return toolDef(tool)?.points ?? 2;
+}
+
+export function defaultSettings(tool) {
+    const def = toolDef(tool);
+
+    return {
+        color: def?.color || '#3b82f6',
+        width: def?.width ?? 2,
+    };
+}
+
+/**
+ * Default protective stop for a position preview: half of the target distance (R:R 1:2).
+ */
+export function derivedStop(tool, entry, target) {
+    const risk = Math.abs(target.price - entry.price) / 2;
+    const price = tool === 'long_position' ? entry.price - risk : entry.price + risk;
+
+    return { time: target.time, price: Math.max(entry.price * 0.01, price) };
+}
+
+export function normalizeDrawing(raw) {
+    return {
+        id: raw.id,
+        tool: raw.tool,
+        points: (Array.isArray(raw.points) ? raw.points : []).map((point) => ({
+            time: Number(point.time),
+            price: Number(point.price),
+        })),
+        settings: raw.settings && typeof raw.settings === 'object' ? { ...raw.settings } : {},
+        timeframe: raw.timeframe || null,
+    };
+}
+
+export function cloneDrawing(drawing) {
+    return {
+        ...drawing,
+        points: drawing.points.map((point) => ({ time: point.time, price: point.price })),
+        settings: { ...(drawing.settings || {}) },
+    };
+}
+
+export function clamp(value, min, max) {
+    return Math.min(max, Math.max(min, value));
+}

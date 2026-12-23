@@ -100,6 +100,17 @@ Synthetic "dummy" charts for experiments & testing — **any date range** (e.g. 
 - **Bid/ask price lines** — latest quote is drawn directly on the price scale (rose `BID`, emerald `ASK`, dotted), updated on every poll; datasets have no quote and no lines
 - No backend changes in this step — polling reuses `/chart/data/candles`
 
+### Drawing engine & tools (Step 9)
+
+- **Personal drawings API (session auth):** `GET /chart/data/drawings?instrument=…`, `POST /chart/data/drawings`, `PUT/DELETE /chart/data/drawings/{id}` — stored per user + instrument (`symbol:{id}` | `dataset:{id}`) in `chart_drawings` (`DrawingService`, `ChartDrawingController`, `DrawingTool` enum)
+  - Anchors are **data coordinates** (`{ time: unix seconds, price }`) — never pixels or bar indexes — so a drawing created on one timeframe stays glued to the same time/price on every timeframe and zoom level. `TimePriceMapper` maps timestamps to fractional bar indexes (interpolating between bars, extrapolating into the right offset) and calibrates pixels with the chart's own transform
+  - `timeframe = null` → visible on **all timeframes**; a token (`15m`, `1h`, `7m` …) → visible **only on that timeframe** (toggle from the toolbar on the selected drawing)
+  - Validation: per-tool anchor count, finite in-range prices/times, hex colors, line width 1–4, text 1–200 chars, brush ≤ 400 points, max 500 drawings per instrument (all tunable in `config/market.php` → `chart.drawings`)
+- **Engine (`resources/js/chart/drawings/`):** `engine.js` (state machine, undo/redo, persistence), `layer.js` (lightweight-charts v5 **series primitive** — the chart repaints the scene itself every frame, so drawings never lag behind candles while panning/zooming), `painter.js` (canvas rendering), `mapper.js` (time/price ⇄ pixel), `geometry.js` (hit testing), `tools.js` (tool registry)
+- **11 tools:** trend line · horizontal line (price tag) · vertical line (time tag) · price range / measure (Δ price, %, bars, duration) · long & short position (entry → target → stop zones + R:R) · fib retracement (0 · .236 · .382 · .5 · .618 · .786 · 1) · rectangle · ellipse · brush (smoothed freehand) · text note (inline editor, double-click to edit)
+- **Interaction:** click-click or press-drag placement · click to select (handles) · drag handles to resize · drag body to move · `Delete`/`Backspace` to delete · right-click / `Esc` to cancel a draft or tool · `Ctrl+Z` / `Ctrl+Shift+Z` / `Ctrl+Y` undo-redo (last 60 actions) · optimistic UI with server persistence + error toast · chart pan/zoom is paused only while placing/dragging · works in fullscreen and light/dark themes
+- Each instrument (live symbol or dataset) keeps its own drawing list; drawings reload with the chart on every visit
+
 ## Stack
 
 - **Backend:** Laravel 13 (PHP 8.6) + Livewire 4

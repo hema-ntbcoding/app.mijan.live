@@ -23,7 +23,10 @@ export function initChartWorkspaces() {
         root.dataset.chartReady = '1';
 
         try {
-            instances.push(new ChartWorkspace(root));
+            const instance = new ChartWorkspace(root);
+            // Debug / integration hook (same pattern as lightweight-charts widgets).
+            root.chartWorkspace = instance;
+            instances.push(instance);
         } catch (error) {
             console.error('[chart] failed to initialise workspace', error);
         }

@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\Chart\ChartDataController;
+use App\Http\Controllers\Chart\ChartDrawingController;
 use App\Services\Auth\LoginRedirectService;
 use Illuminate\Support\Facades\Route;
 
@@ -16,6 +17,12 @@ Route::get('/', function () {
 Route::middleware('auth')->prefix('chart/data')->name('chart.data.')->group(function () {
     Route::get('/instruments', [ChartDataController::class, 'instruments'])->name('instruments');
     Route::get('/candles', [ChartDataController::class, 'candles'])->name('candles');
+
+    // Personal chart drawings (drawing engine persistence)
+    Route::get('/drawings', [ChartDrawingController::class, 'index'])->name('drawings.index');
+    Route::post('/drawings', [ChartDrawingController::class, 'store'])->name('drawings.store');
+    Route::put('/drawings/{drawing}', [ChartDrawingController::class, 'update'])->name('drawings.update');
+    Route::delete('/drawings/{drawing}', [ChartDrawingController::class, 'destroy'])->name('drawings.destroy');
 });
 
 require __DIR__.'/auth.php';

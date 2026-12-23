@@ -1,0 +1,301 @@
+<?php
+
+namespace Tests\Feature\Chart;
+
+use App\Models\ChartDrawing;
+use App\Models\User;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Tests\TestCase;
+
+class ChartDrawingApiTest extends TestCase
+{
+    use RefreshDatabase;
+
+    private User $trader;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        $this->trader = User::factory()->create(['role' => 'trader']);
+    }
+
+    /**
+     * @param  array<string, mixed>  $overrides
+     * @return array<string, mixed>
+     */
+    private function payload(array $overrides = []): array
+    {
+        return array_merge([
+            'instrument_key' => 'symbol:2',
+            'tool' => 'trend_line',
+            'points' => [
+                ['time' => 1766610000, 'price' => 46900.5],
+                ['time' => 1766613600, 'price' => 47120.25],
+            ],
+            'settings' => ['color' => '#3b82f6', 'width' => 2],
+            'timeframe' => null,
+        ], $overrides);
+    }
+
+    public function test_guest_cannot_access_drawing_endpoints(): void
+    {
+        $this->getJson(route('chart.data.drawings.index', ['instrument' => 'symbol:2']))->assertUnauthorized();
+        $this->postJson(route('chart.data.drawings.store'), $this->payload())->assertUnauthorized();
+    }
+
+    public function test_user_can_create_and_list_drawings_for_an_instrument(): void
+    {
+        $created = $this->actingAs($this->trader)->postJson(route('chart.data.drawings.store'), $this->payload());
+
+        $created->assertCreated()
+            ->assertJsonPath('drawing.tool', 'trend_line')
+            ->assertJsonPath('drawing.timeframe', null)
+            ->assertJsonPath('drawing.points.0.time', 1766610000)
+            ->assertJsonPath('drawing.points.1.price', 47120.25)
+            ->assertJsonPath('drawing.settings.color', '#3b82f6')
+            ->assertJsonPath('drawing.settings.width', 2);
+
+        $this->assertIsInt($created->json('drawing.id'));
+
+        $this->actingAs($this->trader)
+            ->getJson(route('chart.data.drawings.index', ['instrument' => 'symbol:2']))
+            ->assertOk()
+            ->assertJsonCount(1, 'drawings')
+            ->assertJsonPath('drawings.0.id', $created->json('drawing.id'));
+
+        // Drawings are scoped per instrument
+        $this->actingAs($this->trader)
+            ->getJson(route('chart.data.drawings.index', ['instrument' => 'dataset:1']))
+            ->assertOk()
+            ->assertJsonCount(0, 'drawings');
+
+        $this->actingAs($this->trader)
+            ->getJson(route('chart.data.drawings.index', ['instrument' => 'nonsense']))
+            ->assertStatus(422);
+    }
+
+    public function test_each_tool_enforces_its_anchor_point_rule(): void
+    {
+        $twoPoints = [['time' => 1766610000, 'price' => 100], ['time' => 1766610600, 'price' => 110]];
+        $threePoints = [...$twoPoints, ['time' => 1766611200, 'price' => 95]];
+
+        $cases = [
+            ['tool' => 'trend_line', 'points' => [$twoPoints[0]], 'status' => 422],
+            ['tool' => 'horizontal_line', 'points' => $twoPoints, 'status' => 422],
+            ['tool' => 'vertical_line', 'points' => $twoPoints, 'status' => 422],
+            ['tool' => 'price_range', 'points' => [$twoPoints[0]], 'status' => 422],
+            ['tool' => 'long_position', 'points' => $twoPoints, 'status' => 422],
+            ['tool' => 'short_position', 'points' => [$twoPoints[0]], 'status' => 422],
+            ['tool' => 'fib_retracement', 'points' => $threePoints, 'status' => 422],
+            ['tool' => 'rectangle', 'points' => $threePoints, 'status' => 422],
+            ['tool' => 'circle', 'points' => [$twoPoints[0]], 'status' => 422],
+            ['tool' => 'brush', 'points' => [$twoPoints[0]], 'status' => 422],
+            ['tool' => 'text', 'points' => $twoPoints, 'status' => 422, 'settings' => ['text' => 'Note']],
+        ];
+
+        foreach ($cases as $case) {
+            $this->actingAs($this->trader)
+                ->postJson(route('chart.data.drawings.store'), $this->payload(array_merge(['settings' => []], $case)))
+                ->assertStatus($case['status']);
+        }
+
+        $valid = [
+            ['tool' => 'horizontal_line', 'points' => [$twoPoints[0]]],
+            ['tool' => 'vertical_line', 'points' => [$twoPoints[0]]],
+            ['tool' => 'brush', 'points' => $threePoints],
+            ['tool' => 'long_position', 'points' => $threePoints],
+            ['tool' => 'short_position', 'points' => $threePoints],
+        ];
+
+        foreach ($valid as $case) {
+            $this->actingAs($this->trader)
+                ->postJson(route('chart.data.drawings.store'), $this->payload(array_merge(['settings' => []], $case)))
+                ->assertCreated();
+        }
+    }
+
+    public function test_text_tool_requires_a_text_setting(): void
+    {
+        $point = [['time' => 1766610000, 'price' => 46900]];
+
+        $this->actingAs($this->trader)
+            ->postJson(route('chart.data.drawings.store'), $this->payload(['tool' => 'text', 'points' => $point, 'settings' => []]))
+            ->assertStatus(422)
+            ->assertJsonValidationErrors('settings.text');
+
+        $this->actingAs($this->trader)
+            ->postJson(route('chart.data.drawings.store'), $this->payload(['tool' => 'text', 'points' => $point, 'settings' => ['text' => '  Breakout retest  ', 'color' => '#2563eb']]))
+            ->assertCreated()
+            ->assertJsonPath('drawing.settings.text', 'Breakout retest');
+    }
+
+    public function test_invalid_points_settings_and_tool_are_rejected(): void
+    {
+        $bad = [
+            ['points' => [['time' => 1766610000, 'price' => 'abc'], ['time' => 1766610600, 'price' => 2]]],
+            ['points' => [['time' => -5, 'price' => 10], ['time' => 1766610600, 'price' => 2]]],
+            ['points' => [['time' => 1766610000, 'price' => 0], ['time' => 1766610600, 'price' => 2]]],
+            ['points' => 'not-an-array'],
+            ['settings' => ['color' => 'red']],
+            ['settings' => ['width' => 9]],
+            ['settings' => ['fontSize' => 4]],
+            ['tool' => 'laser_pointer'],
+            ['instrument_key' => 'exchange:2'],
+        ];
+
+        foreach ($bad as $override) {
+            $this->actingAs($this->trader)
+                ->postJson(route('chart.data.drawings.store'), $this->payload($override))
+                ->assertStatus(422);
+        }
+
+        $this->assertSame(0, ChartDrawing::count());
+    }
+
+    public function test_unknown_setting_keys_are_dropped(): void
+    {
+        $this->actingAs($this->trader)
+            ->postJson(route('chart.data.drawings.store'), $this->payload([
+                'settings' => ['color' => '#3B82F6', 'width' => '3', 'foo' => 'bar', 'text' => 'ignored for trend lines'],
+            ]))
+            ->assertCreated()
+            ->assertJsonPath('drawing.settings', ['color' => '#3b82f6', 'width' => 3]);
+    }
+
+    public function test_timeframe_scope_is_normalized_on_create(): void
+    {
+        $cases = [
+            [null, null],
+            ['', null],
+            ['60m', '1h'],
+            ['7m', '7m'],
+            ['2w', '2W'],
+            ['1D', '1D'],
+        ];
+
+        foreach ($cases as [$input, $expected]) {
+            $this->actingAs($this->trader)
+                ->postJson(route('chart.data.drawings.store'), $this->payload(['timeframe' => $input]))
+                ->assertCreated()
+                ->assertJsonPath('drawing.timeframe', $expected);
+        }
+
+        $this->actingAs($this->trader)
+            ->postJson(route('chart.data.drawings.store'), $this->payload(['timeframe' => '5x']))
+            ->assertStatus(422)
+            ->assertJsonValidationErrors('timeframe');
+    }
+
+    public function test_user_can_update_points_settings_and_scope(): void
+    {
+        $id = $this->actingAs($this->trader)
+            ->postJson(route('chart.data.drawings.store'), $this->payload())
+            ->json('drawing.id');
+
+        $newPoints = [
+            ['time' => 1766610000, 'price' => 47000],
+            ['time' => 1766617200, 'price' => 47500.75],
+        ];
+
+        $this->actingAs($this->trader)
+            ->putJson(route('chart.data.drawings.update', $id), [
+                'points' => $newPoints,
+                'settings' => ['width' => 3],
+                'timeframe' => '15m',
+            ])
+            ->assertOk()
+            ->assertJsonPath('drawing.points.1.price', 47500.75)
+            ->assertJsonPath('drawing.settings.color', '#3b82f6') // untouched keys survive a partial settings update
+            ->assertJsonPath('drawing.settings.width', 3)
+            ->assertJsonPath('drawing.timeframe', '15m');
+
+        // Only the scope can be cleared back to "all timeframes"
+        $this->actingAs($this->trader)
+            ->putJson(route('chart.data.drawings.update', $id), ['timeframe' => null])
+            ->assertOk()
+            ->assertJsonPath('drawing.timeframe', null)
+            ->assertJsonPath('drawing.settings.width', 3);
+    }
+
+    public function test_user_can_delete_own_drawing(): void
+    {
+        $id = $this->actingAs($this->trader)
+            ->postJson(route('chart.data.drawings.store'), $this->payload())
+            ->json('drawing.id');
+
+        $this->actingAs($this->trader)
+            ->deleteJson(route('chart.data.drawings.destroy', $id))
+            ->assertOk()
+            ->assertJsonPath('deleted', true);
+
+        $this->assertSame(0, ChartDrawing::count());
+
+        $this->actingAs($this->trader)
+            ->deleteJson(route('chart.data.drawings.destroy', $id))
+            ->assertNotFound();
+    }
+
+    public function test_drawings_are_private_to_their_owner(): void
+    {
+        $owner = User::factory()->create(['role' => 'trader']);
+        $other = User::factory()->create(['role' => 'trader']);
+
+        $id = $this->actingAs($owner)
+            ->postJson(route('chart.data.drawings.store'), $this->payload())
+            ->json('drawing.id');
+
+        $this->actingAs($other)
+            ->getJson(route('chart.data.drawings.index', ['instrument' => 'symbol:2']))
+            ->assertOk()
+            ->assertJsonCount(0, 'drawings');
+
+        $this->actingAs($other)
+            ->putJson(route('chart.data.drawings.update', $id), ['points' => [['time' => 1, 'price' => 1], ['time' => 2, 'price' => 2]]])
+            ->assertNotFound();
+
+        $this->actingAs($other)
+            ->deleteJson(route('chart.data.drawings.destroy', $id))
+            ->assertNotFound();
+
+        $this->assertDatabaseHas('chart_drawings', ['id' => $id, 'user_id' => $owner->id]);
+    }
+
+    public function test_brush_point_limit_is_enforced(): void
+    {
+        config()->set('market.chart.drawings.max_brush_points', 4);
+
+        $points = [];
+
+        for ($i = 0; $i < 5; $i++) {
+            $points[] = ['time' => 1766610000 + $i * 60, 'price' => 100 + $i];
+        }
+
+        $this->actingAs($this->trader)
+            ->postJson(route('chart.data.drawings.store'), $this->payload(['tool' => 'brush', 'points' => $points, 'settings' => []]))
+            ->assertStatus(422)
+            ->assertJsonValidationErrors('points');
+
+        $this->actingAs($this->trader)
+            ->postJson(route('chart.data.drawings.store'), $this->payload(['tool' => 'brush', 'points' => array_slice($points, 0, 4), 'settings' => []]))
+            ->assertCreated();
+    }
+
+    public function test_drawing_limit_per_instrument_is_enforced(): void
+    {
+        config()->set('market.chart.drawings.max_per_instrument', 2);
+
+        $this->actingAs($this->trader)->postJson(route('chart.data.drawings.store'), $this->payload())->assertCreated();
+        $this->actingAs($this->trader)->postJson(route('chart.data.drawings.store'), $this->payload())->assertCreated();
+
+        $this->actingAs($this->trader)
+            ->postJson(route('chart.data.drawings.store'), $this->payload())
+            ->assertStatus(422)
+            ->assertJsonValidationErrors('instrument_key');
+
+        // A different instrument still has its own budget
+        $this->actingAs($this->trader)
+            ->postJson(route('chart.data.drawings.store'), $this->payload(['instrument_key' => 'dataset:7']))
+            ->assertCreated();
+    }
+}
