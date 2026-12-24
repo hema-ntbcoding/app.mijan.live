@@ -25,6 +25,7 @@ const DRAW_PROPS_POPUP = 'chart-drawing-properties';
 const VOLUME_STORAGE_KEY = 'mijan:chart:volume';
 const LEGEND_STORAGE_KEY = 'mijan:chart:legend';
 const VIEW_MODE_STORAGE_KEY = 'mijan:chart:view-mode';
+const VIEWPORT_STORAGE_KEY = 'mijan:chart:viewport';
 const QUOTE_CARD_GAP = 28;
 const DEFAULT_FOCUS_BARS = 140;
 const MIN_FOCUS_BARS = 12;
@@ -83,6 +84,10 @@ export class ChartWorkspace {
         this.viewMode = 'auto';
         this.scrolledBack = false;
         this.gapTrackingReady = false;
+        this.viewportReady = false;
+        this.viewportSaveTimer = null;
+        this.restorePending = false;
+        this.restoreAlignTimer = null;
         this.countdown = null;
         this.viewAnimFrame = null;
         this.seriesPriceLineVisible = true;
@@ -328,6 +333,10 @@ export class ChartWorkspace {
             this.viewControlsEl.style.right = `${right}px`;
             this.viewControlsEl.style.bottom = `${bottom}px`;
         }
+
+        if (this.restorePending && this.gapTrackingReady) {
+            this.alignFollowingGap();
+        }
     }
 
     priceFormat() {
@@ -412,6 +421,21 @@ export class ChartWorkspace {
         this.canvasEl?.addEventListener('pointerdown', () => this.cancelViewAnimation(), { passive: true });
         this.canvasEl?.addEventListener('wheel', () => this.cancelViewAnimation(), { passive: true });
         this.chart.timeScale().subscribeVisibleLogicalRangeChange((range) => this.handleVisibleRangeChange(range));
+
+        // Keep the user's last zoom / manual price scale across reloads.
+        this.onPersistViewport = () => this.persistViewport();
+        this.onVisibilityForViewport = () => {
+            if (document.visibilityState === 'hidden') {
+                this.persistViewport();
+            }
+        };
+        this.onViewportInteractionEnd = () => this.schedulePersistViewport();
+        window.addEventListener('beforeunload', this.onPersistViewport);
+        window.addEventListener('pagehide', this.onPersistViewport);
+        document.addEventListener('visibilitychange', this.onVisibilityForViewport);
+        this.canvasEl?.addEventListener('pointerup', this.onViewportInteractionEnd, { passive: true });
+        this.canvasEl?.addEventListener('touchend', this.onViewportInteractionEnd, { passive: true });
+        this.canvasEl?.addEventListener('wheel', this.onViewportInteractionEnd, { passive: true });
 
         // Crosshair OHLC legend
         this.chart.subscribeCrosshairMove((param) => {
@@ -541,6 +565,10 @@ export class ChartWorkspace {
         this.loadingOlder = false;
         this.hoverCandle = null;
         this.gapTrackingReady = false;
+        this.viewportReady = false;
+        this.restorePending = false;
+        clearTimeout(this.restoreAlignTimer);
+        this.restoreAlignTimer = null;
         this.cancelViewAnimation();
         this.stopLiveTimers();
         this.setLoading(true);
@@ -576,6 +604,17 @@ export class ChartWorkspace {
             }
 
             this.timeframeToken = this.timeframe;
+            this.restorePending = this.restoreViewport();
+            this.setScrolledBack(false);
+
+            if (this.restorePending) {
+                clearTimeout(this.restoreAlignTimer);
+                this.restoreAlignTimer = window.setTimeout(() => {
+                    this.restoreAlignTimer = null;
+                    this.restorePending = false;
+                }, 1500);
+            }
+
             this.syncToolbar();
             this.engine?.onTimeframeChange();
             this.engine?.load(this.instrument);
@@ -588,7 +627,13 @@ export class ChartWorkspace {
                 }
 
                 this.gapTrackingReady = true;
+
+                if (this.restorePending) {
+                    this.alignFollowingGap();
+                }
+
                 this.ensureFollowingGap();
+                this.viewportReady = true;
             });
         } catch (error) {
             if (error.name === 'AbortError' || seq !== this.requestSeq) {
@@ -623,7 +668,9 @@ export class ChartWorkspace {
             return DEFAULT_RIGHT_BARS;
         }
 
-        return Math.max(1, Math.ceil((QUOTE_PILL_EDGE + cardWidth + QUOTE_CARD_GAP) / barSpacing));
+        // Round (not ceil) to the nearest bar: keeps the visible gap closest to QUOTE_CARD_GAP
+        // at every zoom level instead of jumping a whole extra bar when zoomed out.
+        return Math.max(1, Math.round((QUOTE_PILL_EDGE + cardWidth + QUOTE_CARD_GAP) / barSpacing));
     }
 
     /**
@@ -696,6 +743,36 @@ export class ChartWorkspace {
         const spacing = width > 0 && span > 0 ? width / span : 0;
 
         return Math.max(0, this.latestRightBars(spacing));
+    }
+
+    /**
+     * Re-anchors the current zoom span to the latest candle with the full quote-card gap while a
+     * restored viewport settles (price-axis width can change after the first frame). Keeps the
+     * span (candles-per-screen) and only moves the range horizontally.
+     */
+    alignFollowingGap() {
+        if (!this.chart || this.candles.length === 0) {
+            return;
+        }
+
+        const timeScale = this.chart.timeScale();
+        const range = timeScale.getVisibleLogicalRange();
+        const width = timeScale.width();
+        const span = range ? range.to - range.from : 0;
+
+        if (!range || !(width > 0) || !(span > 0)) {
+            return;
+        }
+
+        const required = Math.max(0, this.latestRightBars(width / span));
+        const to = this.candles.length - 1 + required;
+        const from = to - span;
+
+        if (Math.abs(range.to - to) > 0.001 || Math.abs(range.from - from) > 0.001) {
+            timeScale.setVisibleLogicalRange({ from, to });
+        }
+
+        this.setScrolledBack(false);
     }
 
     /**
@@ -1471,6 +1548,122 @@ export class ChartWorkspace {
         if (next === 'auto' && this.scrolledBack) {
             this.jumpToLatest();
         }
+
+        this.schedulePersistViewport();
+    }
+
+    // ---------------------------------------------------------------- viewport persistence (reload keeps the set shape)
+
+    viewportKey() {
+        return `${this.instrument || ''}|${this.timeframeToken || this.timeframe || ''}`;
+    }
+
+    readViewportStore() {
+        try {
+            const raw = JSON.parse(window.localStorage.getItem(VIEWPORT_STORAGE_KEY) || '{}');
+
+            return raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
+        } catch (error) {
+            return {};
+        }
+    }
+
+    persistViewport() {
+        if (this.destroyed || !this.viewportReady || !this.chart || !this.candles?.length || !this.instrument) {
+            return;
+        }
+
+        try {
+            const timeScale = this.chart.timeScale();
+            const priceScale = this.chart.priceScale('right');
+            const barSpacing = Number(timeScale.options().barSpacing);
+
+            if (!(barSpacing > 0)) {
+                return;
+            }
+
+            const autoScale = !!priceScale.options().autoScale;
+            const logicalRange = timeScale.getVisibleLogicalRange();
+            const span = logicalRange && logicalRange.to > logicalRange.from ? logicalRange.to - logicalRange.from : null;
+            const range = autoScale ? null : priceScale.getVisibleRange?.();
+            const priceRange =
+                range && Number.isFinite(range.from) && Number.isFinite(range.to) && range.to > range.from
+                    ? { from: range.from, to: range.to }
+                    : null;
+            const store = this.readViewportStore();
+
+            store[this.viewportKey()] = { span, barSpacing, autoScale, priceRange };
+            window.localStorage.setItem(VIEWPORT_STORAGE_KEY, JSON.stringify(store));
+        } catch (error) {
+            // Storage unavailable — reload simply falls back to the default focus.
+        }
+    }
+
+    schedulePersistViewport() {
+        if (this.viewportSaveTimer) {
+            clearTimeout(this.viewportSaveTimer);
+        }
+
+        this.viewportSaveTimer = setTimeout(() => {
+            this.viewportSaveTimer = null;
+            this.persistViewport();
+        }, 350);
+    }
+
+    /**
+     * Restores the user's set view for the same instrument + timeframe: same time-scale zoom
+     * (bar spacing) anchored to the latest candle with the quote-card gap intact, plus a manual
+     * price-scale range when the user had pinched / dragged the price axis.
+     */
+    restoreViewport() {
+        if (!this.chart || !this.candles?.length || !this.instrument) {
+            return false;
+        }
+
+        const saved = this.readViewportStore()[this.viewportKey()];
+
+        if (!saved || typeof saved !== 'object') {
+            return false;
+        }
+
+        const timeScale = this.chart.timeScale();
+        const width = timeScale.width();
+        const savedSpacing = Number(saved.barSpacing);
+        // Logical slot span is width-independent, so the same candles-per-screen survive while
+        // the price scale settles (its width changes between load and final layout).
+        const savedSpan = Number(saved.span);
+        let span = Number.isFinite(savedSpan) && savedSpan > 2 ? savedSpan : 0;
+
+        if (!(span > 2) && width > 0 && savedSpacing > 0) {
+            span = Math.max(2, width / savedSpacing - 1);
+        }
+
+        if (!(span > 2)) {
+            return false;
+        }
+
+        const effectiveSpacing = width > 0 ? width / span : 0;
+        const rightBlank = Math.max(0, this.latestRightBars(effectiveSpacing));
+        const to = this.candles.length - 1 + rightBlank;
+
+        timeScale.setVisibleLogicalRange({ from: to - span, to });
+
+        const priceScale = this.chart.priceScale('right');
+        const priceRange = saved.priceRange;
+        const hasPriceRange =
+            priceRange &&
+            Number.isFinite(Number(priceRange.from)) &&
+            Number.isFinite(Number(priceRange.to)) &&
+            Number(priceRange.to) > Number(priceRange.from);
+
+        if (saved.autoScale === false && hasPriceRange) {
+            priceScale.applyOptions({ autoScale: false });
+            priceScale.setVisibleRange({ from: Number(priceRange.from), to: Number(priceRange.to) });
+        } else if (saved.autoScale === true) {
+            priceScale.applyOptions({ autoScale: true });
+        }
+
+        return true;
     }
 
     applyInteractionOptions() {
@@ -1502,6 +1695,7 @@ export class ChartWorkspace {
         }
 
         this.setScrolledBack(!this.isAtRightEdge(range));
+        this.schedulePersistViewport();
     }
 
     setScrolledBack(value) {
@@ -2427,6 +2621,29 @@ export class ChartWorkspace {
         this.stopLiveTimers();
         this.abortController?.abort();
         clearTimeout(this.drawToastTimer);
+        clearTimeout(this.viewportSaveTimer);
+        this.viewportSaveTimer = null;
+        clearTimeout(this.restoreAlignTimer);
+        this.restoreAlignTimer = null;
+
+        if (this.onPersistViewport) {
+            window.removeEventListener('beforeunload', this.onPersistViewport);
+            window.removeEventListener('pagehide', this.onPersistViewport);
+            this.onPersistViewport = null;
+        }
+
+        if (this.onVisibilityForViewport) {
+            document.removeEventListener('visibilitychange', this.onVisibilityForViewport);
+            this.onVisibilityForViewport = null;
+        }
+
+        if (this.onViewportInteractionEnd) {
+            this.canvasEl?.removeEventListener('pointerup', this.onViewportInteractionEnd);
+            this.canvasEl?.removeEventListener('touchend', this.onViewportInteractionEnd);
+            this.canvasEl?.removeEventListener('wheel', this.onViewportInteractionEnd);
+            this.onViewportInteractionEnd = null;
+        }
+
         this.dockResizeObserver?.disconnect();
         this.dockResizeObserver = null;
         this.canvasResizeObserver?.disconnect();
