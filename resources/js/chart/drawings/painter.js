@@ -358,14 +358,14 @@ function formatRatio(ratio) {
     return String(ratio);
 }
 
-function paintFib(ctx, points, color, env) {
+function paintFib(ctx, points, color, env, fill) {
     const [a, b] = points;
     const left = Math.min(a.x, b.x);
     const right = Math.max(a.x, b.x);
     const top = Math.min(a.y, b.y);
     const bottom = Math.max(a.y, b.y);
 
-    if (right - left > 1 && bottom - top > 1) {
+    if (fill && right - left > 1 && bottom - top > 1) {
         ctx.fillStyle = hexToRgba(color, 0.06);
         ctx.fillRect(left, top, right - left, bottom - top);
     }
@@ -411,7 +411,7 @@ function paintFib(ctx, points, color, env) {
     }
 }
 
-function paintRectangle(ctx, points, color, lineWidth) {
+function paintRectangle(ctx, points, color, lineWidth, fill) {
     const [a, b] = points;
     const left = Math.min(a.x, b.x);
     const top = Math.min(a.y, b.y);
@@ -419,14 +419,18 @@ function paintRectangle(ctx, points, color, lineWidth) {
     const height = Math.abs(b.y - a.y);
 
     roundRectPath(ctx, left, top, width, height, 2);
-    ctx.fillStyle = hexToRgba(color, 0.12);
-    ctx.fill();
+
+    if (fill) {
+        ctx.fillStyle = hexToRgba(color, 0.12);
+        ctx.fill();
+    }
+
     ctx.strokeStyle = color;
     ctx.lineWidth = lineWidth;
     ctx.stroke();
 }
 
-function paintEllipse(ctx, points, color, lineWidth) {
+function paintEllipse(ctx, points, color, lineWidth, fill) {
     const [a, b] = points;
     const cx = (a.x + b.x) / 2;
     const cy = (a.y + b.y) / 2;
@@ -439,8 +443,12 @@ function paintEllipse(ctx, points, color, lineWidth) {
 
     ctx.beginPath();
     ctx.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2);
-    ctx.fillStyle = hexToRgba(color, 0.12);
-    ctx.fill();
+
+    if (fill) {
+        ctx.fillStyle = hexToRgba(color, 0.12);
+        ctx.fill();
+    }
+
     ctx.strokeStyle = color;
     ctx.lineWidth = lineWidth;
     ctx.stroke();
@@ -507,6 +515,7 @@ export function paintDrawing(ctx, drawing, env, state = {}) {
 
     const color = drawingColor(drawing);
     const lineWidth = clamp(Number(drawing.settings?.width) || 2, 1, 4);
+    const fill = drawing.settings?.fill !== false;
 
     ctx.save();
     ctx.lineJoin = 'round';
@@ -531,13 +540,13 @@ export function paintDrawing(ctx, drawing, env, state = {}) {
             paintPosition(ctx, drawing.tool, points, env);
             break;
         case 'fib_retracement':
-            paintFib(ctx, points, color, env);
+            paintFib(ctx, points, color, env, fill);
             break;
         case 'rectangle':
-            paintRectangle(ctx, points, color, lineWidth);
+            paintRectangle(ctx, points, color, lineWidth, fill);
             break;
         case 'circle':
-            paintEllipse(ctx, points, color, lineWidth);
+            paintEllipse(ctx, points, color, lineWidth, fill);
             break;
         case 'brush':
             paintBrush(ctx, points, color, lineWidth);

@@ -112,6 +112,19 @@ Synthetic "dummy" charts for experiments & testing — **any date range** (e.g. 
 - **Tools dock:** floating vertical toolbar on the chart's left side (no dedicated toolbar row — that height stays with the chart) · collapses to a single toggle button, state remembered in `localStorage` · scrolls when the tools don't fit the chart height with no visible scrollbar — a tiny chevron hints at more tools below/above (wheel over the dock never zooms the chart) · legend & hint slide right while the dock is open · collapsing exits the active tool
 - Each instrument (live symbol or dataset) keeps its own drawing list; drawings reload with the chart on every visit
 
+### Drawing properties (Step 10)
+
+- **Properties panel via `x-popup`** — new `mobileSheet` prop on `x-popup` (with `:drawer="true"`): on desktop it opens as a **right-side drawer** (320px, full height); on mobile it slides up as a **bottom sheet** (rounded top, grab handle, swipe-down > 120px to close). Backdrop click / Done / ✕ close it, body scroll is locked while open
+- **Opening:** dock gets a **Properties** button (enabled while a drawing is selected) · **double-click** any non-text drawing also opens it (double-click on a text note keeps inline editing) · panel closes automatically if the drawing is deleted or the selection is cleared, and resets when the instrument/timeframe changes
+- **Controls (driven by the `TOOL_STYLE` capability map in `tools.js`):**
+  - **Color** — 10-swatch palette (`COLOR_PALETTE`) + native custom colour picker + hex readout (any `#rrggbb`)
+  - **Line width** — 1 · 2 · 3 · 4 chips (trend/vertical/horizontal lines, rectangle, ellipse, brush)
+  - **Fill area** — on/off toggle for rectangle, ellipse and fib retracement (new `settings.fill` boolean, validated server-side; default on)
+  - **Text notes** — note text (1–200 chars, empty input reverts) and **font size** slider (10–32px)
+  - Tools with nothing stylable (price range, long/short position) show a short "no style options" note instead of empty controls · **Reset** restores the tool defaults (text content is kept)
+- **Engine:** `previewSelectedSettings()` (slider / colour picker drag → repaint only), `applySelectedSettings()` (optimistic update + `PUT /chart/data/drawings/{id}`), `commitSelectedSettings()` (flush a pending preview on close) and `resetSelectedSettings()`. Consecutive tweaks on the same drawing collapse into **one undo action** (`coalesce: 'settings'`), so a single `Ctrl+Z` reverts the whole properties session; undo/redo re-sync the open panel live
+- Works in light/dark themes, fullscreen and touch (16px note field on coarse pointers prevents iOS focus-zoom)
+
 ## Stack
 
 - **Backend:** Laravel 13 (PHP 8.6) + Livewire 4

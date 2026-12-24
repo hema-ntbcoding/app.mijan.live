@@ -20,6 +20,34 @@ export const DRAWING_TOOLS = {
 
 export const FIB_LEVELS = [0, 0.236, 0.382, 0.5, 0.618, 0.786, 1];
 
+export const DEFAULT_FONT_SIZE = 12;
+
+export const COLOR_PALETTE = [
+    '#3b82f6', '#0891b2', '#8b5cf6', '#ec4899', '#f43f5e',
+    '#f59e0b', '#10b981', '#64748b', '#0f172a', '#ffffff',
+];
+
+/**
+ * Which style properties actually change how a tool is painted. Mirrors painter.js.
+ */
+export const TOOL_STYLE = {
+    trend_line: { color: true, width: true },
+    horizontal_line: { color: true, width: true },
+    vertical_line: { color: true, width: true },
+    price_range: {},
+    long_position: {},
+    short_position: {},
+    fib_retracement: { color: true, fill: true },
+    rectangle: { color: true, width: true, fill: true },
+    circle: { color: true, width: true, fill: true },
+    brush: { color: true, width: true },
+    text: { color: true, text: true, fontSize: true },
+};
+
+export function styleCapabilities(tool) {
+    return TOOL_STYLE[tool] || {};
+}
+
 export function isDrawingTool(tool) {
     return typeof tool === 'string' && Object.prototype.hasOwnProperty.call(DRAWING_TOOLS, tool);
 }

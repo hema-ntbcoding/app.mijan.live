@@ -140,6 +140,7 @@ class ChartDrawingApiTest extends TestCase
             ['settings' => ['color' => 'red']],
             ['settings' => ['width' => 9]],
             ['settings' => ['fontSize' => 4]],
+            ['settings' => ['fill' => 'maybe']],
             ['tool' => 'laser_pointer'],
             ['instrument_key' => 'exchange:2'],
         ];
@@ -161,6 +162,50 @@ class ChartDrawingApiTest extends TestCase
             ]))
             ->assertCreated()
             ->assertJsonPath('drawing.settings', ['color' => '#3b82f6', 'width' => 3]);
+    }
+
+    public function test_fill_toggle_is_boolean_and_survives_partial_updates(): void
+    {
+        $id = $this->actingAs($this->trader)
+            ->postJson(route('chart.data.drawings.store'), $this->payload([
+                'tool' => 'rectangle',
+                'settings' => ['color' => '#3b82f6', 'width' => 2, 'fill' => false],
+            ]))
+            ->assertCreated()
+            ->assertJsonPath('drawing.settings.fill', false)
+            ->json('drawing.id');
+
+        $this->actingAs($this->trader)
+            ->putJson(route('chart.data.drawings.update', $id), ['settings' => ['fill' => true, 'width' => 4]])
+            ->assertOk()
+            ->assertJsonPath('drawing.settings.fill', true)
+            ->assertJsonPath('drawing.settings.width', 4)
+            ->assertJsonPath('drawing.settings.color', '#3b82f6');
+
+        // "0" / "1" strings are normalised to real booleans
+        $this->actingAs($this->trader)
+            ->putJson(route('chart.data.drawings.update', $id), ['settings' => ['fill' => '0']])
+            ->assertOk()
+            ->assertJsonPath('drawing.settings.fill', false);
+    }
+
+    public function test_text_note_content_and_font_size_can_be_updated(): void
+    {
+        $id = $this->actingAs($this->trader)
+            ->postJson(route('chart.data.drawings.store'), $this->payload([
+                'tool' => 'text',
+                'points' => [['time' => 1766610000, 'price' => 46900]],
+                'settings' => ['text' => 'Old note', 'color' => '#2563eb'],
+            ]))
+            ->assertCreated()
+            ->json('drawing.id');
+
+        $this->actingAs($this->trader)
+            ->putJson(route('chart.data.drawings.update', $id), ['settings' => ['text' => 'New note', 'fontSize' => 18]])
+            ->assertOk()
+            ->assertJsonPath('drawing.settings.text', 'New note')
+            ->assertJsonPath('drawing.settings.fontSize', 18)
+            ->assertJsonPath('drawing.settings.color', '#2563eb');
     }
 
     public function test_timeframe_scope_is_normalized_on_create(): void

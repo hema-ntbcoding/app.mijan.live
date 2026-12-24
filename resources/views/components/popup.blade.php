@@ -5,6 +5,7 @@
     'position' => 'center',  
     'drawer' => false,       
     'mobile' => 'bottom-sheet', 
+    'mobileSheet' => false,  // With :drawer="true": bottom sheet on mobile, side drawer from sm upwards
     'persistent' => false,   
     'closable' => true,      
 ])
@@ -33,12 +34,29 @@
         'bottom-right' => 'sm:items-end sm:justify-end',
     ];
 
+    $sheetHandle = $mobile === 'bottom-sheet' && ($mobileSheet || !$drawer);
+
     if ($drawer) {
-        $wrapperAlign = $drawer === 'left' ? 'justify-start items-stretch p-0' : 'justify-end items-stretch p-0';
-        $panelBase = "h-[100dvh] max-h-screen rounded-none shadow-2xl flex flex-col bg-white dark:bg-slate-900 " . ($drawerSizes[$size] ?? $drawerSizes['md']);
-        $transitionStart = $drawer === 'left' ? '-translate-x-full' : 'translate-x-full';
-        $transitionEnd = 'translate-x-0';
-        $transitionDuration = 'duration-300 ease-out';
+        if ($mobileSheet) {
+            $sideSizes = [
+                'sm' => 'sm:w-80', 'md' => 'sm:w-96', 'lg' => 'sm:w-[32rem]',
+                'xl' => 'sm:w-[48rem]', 'full' => 'sm:w-screen',
+            ];
+            $wrapperAlign = $drawer === 'left'
+                ? 'items-end justify-center p-0 sm:items-stretch sm:justify-start'
+                : 'items-end justify-center p-0 sm:items-stretch sm:justify-end';
+            $panelBase = "w-full max-h-[85dvh] rounded-t-[32px] rounded-b-none shadow-2xl flex flex-col bg-white dark:bg-slate-900 sm:h-[100dvh] sm:max-h-screen sm:rounded-none " . ($sideSizes[$size] ?? $sideSizes['md']);
+            $sideStart = $drawer === 'left' ? 'sm:-translate-x-full' : 'sm:translate-x-full';
+            $transitionStart = "translate-y-full sm:translate-y-0 {$sideStart}";
+            $transitionEnd = 'translate-y-0 sm:translate-x-0';
+            $transitionDuration = 'duration-500 ease-[cubic-bezier(0.32,0.72,0,1)] sm:duration-300 sm:ease-out';
+        } else {
+            $wrapperAlign = $drawer === 'left' ? 'justify-start items-stretch p-0' : 'justify-end items-stretch p-0';
+            $panelBase = "h-[100dvh] max-h-screen rounded-none shadow-2xl flex flex-col bg-white dark:bg-slate-900 " . ($drawerSizes[$size] ?? $drawerSizes['md']);
+            $transitionStart = $drawer === 'left' ? '-translate-x-full' : 'translate-x-full';
+            $transitionEnd = 'translate-x-0';
+            $transitionDuration = 'duration-300 ease-out';
+        }
     } else {
         $alignDesktop = $posClasses[$position] ?? $posClasses['center'];
         
@@ -142,18 +160,17 @@
             :style="swiping ? `transform: translateY(${currentY}px); transition: none;` : ''"
             class="relative transform text-left transition-all border border-slate-200 dark:border-slate-700/60 {{ $panelBase }}"
         >
+            @if($sheetHandle)
+                <div class="pointer-events-none absolute top-2 left-1/2 z-10 h-1.5 w-12 -translate-x-1/2 rounded-full bg-slate-300 sm:hidden dark:bg-slate-600"></div>
+            @endif
             
             @if(isset($header))
             {{-- Custom header slot: fixed at top, body scrolls independently --}}
             <div class="relative shrink-0">
                 {{ $header }}
             </div>
-            @elseif($title !== false || $closable || (!$drawer && $mobile === 'bottom-sheet'))
-            <div class="relative flex items-center justify-between px-4 sm:px-4 py-2 border-b border-slate-100 dark:border-slate-800 shrink-0 {{ (!$drawer && $mobile === 'bottom-sheet') ? 'pt-6 sm:pt-4' : '' }}">
-                
-                @if(!$drawer && $mobile === 'bottom-sheet')
-                    <div class="absolute top-2 left-1/2 -translate-x-1/2 w-12 h-1.5 bg-slate-300 dark:bg-slate-600 rounded-full sm:hidden z-10"></div>
-                @endif
+            @elseif($title !== false || $closable || $sheetHandle)
+            <div class="relative flex items-center justify-between px-4 sm:px-4 py-2 border-b border-slate-100 dark:border-slate-800 shrink-0 {{ (!$drawer && $mobile === 'bottom-sheet') ? 'pt-6 sm:pt-4' : ($mobileSheet ? 'pt-6 sm:pt-2' : '') }}">
 
                 @if($title !== false)
                     <h3 id="modal-title-{{ $name }}" class="font-extrabold text-lg tracking-tight text-slate-800 dark:text-white truncate pr-4">
@@ -180,7 +197,7 @@
             </div>
 
             @isset($footer)
-            <div class="px-4 py-3 bg-slate-50 dark:bg-slate-800/30 border-t border-slate-100 dark:border-slate-800 shrink-0 flex items-center justify-end gap-2.5 {{ (!$drawer && $mobile === 'bottom-sheet') ? 'rounded-b-none sm:rounded-b-[24px]' : 'rounded-b-[24px]' }}">
+            <div class="px-4 py-3 bg-slate-50 dark:bg-slate-800/30 border-t border-slate-100 dark:border-slate-800 shrink-0 flex items-center justify-end gap-2.5 {{ $mobileSheet ? 'rounded-b-none' : ((!$drawer && $mobile === 'bottom-sheet') ? 'rounded-b-none sm:rounded-b-[24px]' : 'rounded-b-[24px]') }}">
                 {{ $footer }}
             </div>
             @endisset

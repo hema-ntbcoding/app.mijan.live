@@ -8,6 +8,8 @@ import {
 } from 'lightweight-charts';
 import { fetchCandles } from './api';
 import { DrawingEngine } from './drawings/engine';
+import { drawingColor } from './drawings/painter';
+import { COLOR_PALETTE, DEFAULT_FONT_SIZE, clamp, styleCapabilities, toolDef } from './drawings/tools';
 import { InstrumentPicker } from './instrument-picker';
 import { isDark, palette } from './theme';
 
@@ -16,6 +18,7 @@ const HISTORY_LIMIT = 300;
 const LAZY_LOAD_THRESHOLD = 20;
 const COUNTDOWN_TICK_MS = 250;
 const DRAW_DOCK_STORAGE_KEY = 'mijan:chart:draw-dock';
+const DRAW_PROPS_POPUP = 'chart-drawing-properties';
 const VOLUME_STORAGE_KEY = 'mijan:chart:volume';
 const CUSTOM_TIMEFRAME_VALUE = '__custom';
 
@@ -69,6 +72,7 @@ export class ChartWorkspace {
         this.undoBtn = root.querySelector('[data-chart-draw-undo]');
         this.redoBtn = root.querySelector('[data-chart-draw-redo]');
         this.deleteBtn = root.querySelector('[data-chart-draw-delete]');
+        this.propsBtn = root.querySelector('[data-chart-draw-props]');
         this.scopeBtn = root.querySelector('[data-chart-draw-scope]');
         this.scopeLabel = root.querySelector('[data-chart-draw-scope-label]');
         this.drawHintEl = root.querySelector('[data-chart-draw-hint]');
@@ -84,6 +88,9 @@ export class ChartWorkspace {
         this.drawDockOpen = true;
         this.drawToastTimer = null;
         this.engine = null;
+        this.propsOpen = false;
+        this.propEls = null;
+        this.onPopupClosed = null;
 
         try {
             const saved = window.localStorage.getItem(DRAW_DOCK_STORAGE_KEY);
@@ -146,6 +153,7 @@ export class ChartWorkspace {
         this.buildChart();
         this.setVolumeVisible(this.volumeVisible);
         this.initDrawingEngine();
+        this.initDrawingProperties();
         this.initInstrumentPicker();
         this.bindEvents();
         this.bindDrawingToolbar();
@@ -961,6 +969,7 @@ export class ChartWorkspace {
             notify: (message) => this.showDrawToast(message),
             onChange: (state) => this.syncDrawingToolbar(state),
             setChartInteraction: (enabled) => this.setChartInteraction(enabled),
+            openProperties: () => this.openDrawingProperties(),
         });
     }
 
@@ -975,6 +984,7 @@ export class ChartWorkspace {
         this.undoBtn?.addEventListener('click', () => this.engine.undo());
         this.redoBtn?.addEventListener('click', () => this.engine.redo());
         this.deleteBtn?.addEventListener('click', () => this.engine.deleteSelected());
+        this.propsBtn?.addEventListener('click', () => this.openDrawingProperties());
         this.scopeBtn?.addEventListener('click', () => this.engine.toggleScope());
         this.drawToggleBtn?.addEventListener('click', () => this.toggleDrawDock());
         this.drawDockScrollEl?.addEventListener('scroll', () => this.updateDrawDockScrollHint(), { passive: true });
@@ -1063,6 +1073,19 @@ export class ChartWorkspace {
             this.deleteBtn.disabled = !state.hasSelection;
         }
 
+        if (this.propsBtn) {
+            this.propsBtn.disabled = !state.hasSelection;
+            this.propsBtn.title = state.hasSelection ? 'Drawing properties' : 'Select a drawing to edit its properties';
+        }
+
+        if (this.propsOpen) {
+            if (state.hasSelection) {
+                this.syncPropsPanel();
+            } else {
+                this.closeDrawingProperties();
+            }
+        }
+
         if (this.scopeBtn) {
             this.scopeBtn.disabled = !state.hasSelection;
             this.scopeBtn.classList.toggle('is-active', state.selectedScope === 'timeframe');
@@ -1116,6 +1139,208 @@ export class ChartWorkspace {
         this.drawToastEl.classList.remove('hidden');
         clearTimeout(this.drawToastTimer);
         this.drawToastTimer = setTimeout(() => this.drawToastEl?.classList.add('hidden'), 3500);
+    }
+
+    // ---------------------------------------------------------------- drawing properties (Step 10)
+
+    initDrawingProperties() {
+        const popupEl = this.root.querySelector('[data-chart-props-popup]');
+        const paletteEl = popupEl?.querySelector('[data-chart-prop-palette]');
+
+        this.propEls = {
+            popupEl,
+            toolEl: popupEl?.querySelector('[data-chart-prop-tool]'),
+            emptyEl: popupEl?.querySelector('[data-chart-prop-empty]'),
+            sections: popupEl ? Array.from(popupEl.querySelectorAll('[data-chart-prop-section]')) : [],
+            paletteEl,
+            swatches: [],
+            colorValueEl: popupEl?.querySelector('[data-chart-prop-color-value]'),
+            colorCustomEl: popupEl?.querySelector('[data-chart-prop-color-custom]'),
+            widthBtns: popupEl ? Array.from(popupEl.querySelectorAll('[data-chart-prop-width]')) : [],
+            fillEl: popupEl?.querySelector('[data-chart-prop-fill]'),
+            textEl: popupEl?.querySelector('[data-chart-prop-text]'),
+            fontSizeEl: popupEl?.querySelector('[data-chart-prop-fontsize]'),
+            fontSizeValueEl: popupEl?.querySelector('[data-chart-prop-fontsize-value]'),
+            resetBtn: popupEl?.querySelector('[data-chart-prop-reset]'),
+        };
+
+        const els = this.propEls;
+
+        if (paletteEl) {
+            paletteEl.textContent = '';
+            els.swatches = COLOR_PALETTE.map((color) => {
+                const btn = document.createElement('button');
+
+                btn.type = 'button';
+                btn.className = 'chart-prop-swatch';
+                btn.dataset.chartPropColor = color;
+                btn.style.setProperty('--swatch', color);
+                btn.title = color.toUpperCase();
+                btn.setAttribute('aria-label', `Color ${color}`);
+                btn.setAttribute('aria-pressed', 'false');
+                paletteEl.appendChild(btn);
+
+                return btn;
+            });
+        }
+
+        paletteEl?.addEventListener('click', (event) => {
+            const btn = event.target.closest('[data-chart-prop-color]');
+
+            if (btn) {
+                this.engine?.applySelectedSettings({ color: btn.dataset.chartPropColor });
+            }
+        });
+
+        els.colorCustomEl?.addEventListener('input', (event) => {
+            this.updateColorReadout(event.target.value);
+            this.engine?.previewSelectedSettings({ color: event.target.value });
+        });
+        els.colorCustomEl?.addEventListener('change', (event) => {
+            this.engine?.applySelectedSettings({ color: event.target.value });
+        });
+
+        els.widthBtns.forEach((btn) => {
+            btn.addEventListener('click', () => {
+                this.engine?.applySelectedSettings({ width: Number(btn.dataset.chartPropWidth) });
+            });
+        });
+
+        els.fillEl?.addEventListener('change', (event) => {
+            this.engine?.applySelectedSettings({ fill: event.target.checked });
+        });
+
+        els.textEl?.addEventListener('change', (event) => {
+            const value = event.target.value.trim();
+
+            if (!value) {
+                this.syncPropsPanel();
+
+                return;
+            }
+
+            this.engine?.applySelectedSettings({ text: value });
+        });
+
+        els.fontSizeEl?.addEventListener('input', (event) => {
+            const size = Number(event.target.value);
+
+            this.updateFontSizeReadout(size);
+            this.engine?.previewSelectedSettings({ fontSize: size });
+        });
+        els.fontSizeEl?.addEventListener('change', (event) => {
+            this.engine?.applySelectedSettings({ fontSize: Number(event.target.value) });
+        });
+
+        els.resetBtn?.addEventListener('click', () => this.engine?.resetSelectedSettings());
+
+        this.onPopupClosed = (event) => {
+            if (event.detail !== DRAW_PROPS_POPUP || !this.propsOpen) {
+                return;
+            }
+
+            this.propsOpen = false;
+            this.engine?.commitSelectedSettings();
+        };
+        window.addEventListener('popup-closed', this.onPopupClosed);
+    }
+
+    openDrawingProperties() {
+        if (!this.engine?.selected || !this.propEls?.popupEl) {
+            return;
+        }
+
+        const store = window.Alpine?.store?.('popup');
+
+        if (!store) {
+            return;
+        }
+
+        this.propsOpen = true;
+        this.syncPropsPanel();
+        store.open(DRAW_PROPS_POPUP);
+    }
+
+    closeDrawingProperties() {
+        const store = window.Alpine?.store?.('popup');
+
+        if (store?.isOpen?.(DRAW_PROPS_POPUP)) {
+            store.close(DRAW_PROPS_POPUP);
+        } else {
+            this.propsOpen = false;
+        }
+    }
+
+    syncPropsPanel() {
+        const els = this.propEls;
+        const drawing = this.engine?.selected;
+
+        if (!els?.popupEl || !drawing) {
+            return;
+        }
+
+        const caps = styleCapabilities(drawing.tool);
+        const def = toolDef(drawing.tool);
+        const hasStyle = Object.values(caps).some(Boolean);
+
+        if (els.toolEl) {
+            els.toolEl.textContent = def?.label || drawing.tool;
+        }
+
+        els.sections.forEach((section) => {
+            section.hidden = !caps[section.dataset.chartPropSection];
+        });
+
+        if (els.emptyEl) {
+            els.emptyEl.hidden = hasStyle;
+        }
+
+        if (els.resetBtn) {
+            els.resetBtn.hidden = !hasStyle;
+        }
+
+        const color = drawingColor(drawing).toLowerCase();
+
+        els.swatches.forEach((btn) => {
+            btn.setAttribute('aria-pressed', btn.dataset.chartPropColor === color ? 'true' : 'false');
+        });
+        if (els.colorCustomEl && els.colorCustomEl.value.toLowerCase() !== color) {
+            els.colorCustomEl.value = color;
+        }
+        this.updateColorReadout(color);
+
+        const width = clamp(Number(drawing.settings?.width) || def?.width || 2, 1, 4);
+
+        els.widthBtns.forEach((btn) => {
+            btn.setAttribute('aria-pressed', Number(btn.dataset.chartPropWidth) === width ? 'true' : 'false');
+        });
+
+        if (els.fillEl) {
+            els.fillEl.checked = drawing.settings?.fill !== false;
+        }
+
+        if (els.textEl && document.activeElement !== els.textEl) {
+            els.textEl.value = drawing.settings?.text || '';
+        }
+
+        const fontSize = clamp(Number(drawing.settings?.fontSize) || DEFAULT_FONT_SIZE, 10, 32);
+
+        if (els.fontSizeEl && document.activeElement !== els.fontSizeEl) {
+            els.fontSizeEl.value = String(fontSize);
+        }
+        this.updateFontSizeReadout(fontSize);
+    }
+
+    updateColorReadout(color) {
+        if (this.propEls?.colorValueEl) {
+            this.propEls.colorValueEl.textContent = String(color || '').toUpperCase();
+        }
+    }
+
+    updateFontSizeReadout(size) {
+        if (this.propEls?.fontSizeValueEl) {
+            this.propEls.fontSizeValueEl.textContent = `${size}px`;
+        }
     }
 
     // ---------------------------------------------------------------- volume toggle
@@ -1194,6 +1419,16 @@ export class ChartWorkspace {
         this.dockResizeObserver = null;
         this.canvasResizeObserver?.disconnect();
         this.canvasResizeObserver = null;
+        if (this.onPopupClosed) {
+            window.removeEventListener('popup-closed', this.onPopupClosed);
+            this.onPopupClosed = null;
+        }
+
+        if (this.propsOpen) {
+            this.propsOpen = false;
+            window.Alpine?.store?.('popup')?.close?.(DRAW_PROPS_POPUP);
+        }
+
         this.instrumentPicker?.destroy();
         this.instrumentPicker = null;
         this.engine?.destroy();

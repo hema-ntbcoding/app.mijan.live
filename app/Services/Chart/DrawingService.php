@@ -213,6 +213,16 @@ class DrawingService
             $clean['width'] = $width;
         }
 
+        if (array_key_exists('fill', $settings)) {
+            $fill = filter_var($settings['fill'], FILTER_VALIDATE_BOOLEAN, FILTER_NULL_ON_FAILURE);
+
+            if ($fill === null) {
+                throw ValidationException::withMessages(['settings.fill' => 'Fill must be true or false.']);
+            }
+
+            $clean['fill'] = $fill;
+        }
+
         if (array_key_exists('fontSize', $settings) && $settings['fontSize'] !== null) {
             $size = filter_var($settings['fontSize'], FILTER_VALIDATE_INT);
 

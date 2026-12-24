@@ -137,6 +137,9 @@
                             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3a9 9 0 100 18 9 9 0 000-18zM3 12h18M12 3c2.5 2.6 3.8 5.7 3.8 9s-1.3 6.4-3.8 9c-2.5-2.6-3.8-5.7-3.8-9S9.5 5.6 12 3z" /></svg>
                             <span data-chart-draw-scope-label class="chart-scope-label">ALL</span>
                         </button>
+                        <button type="button" data-chart-draw-props disabled title="Select a drawing to edit its properties" aria-label="Drawing properties" class="chart-tool-btn">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 8h9M16.5 8H21M3 16h4.5M12 16h9" /><circle cx="14.25" cy="8" r="2.1" /><circle cx="9.75" cy="16" r="2.1" /></svg>
+                        </button>
                         <span class="chart-dock-sep"></span>
                         <button type="button" data-chart-draw-undo disabled title="Undo (Ctrl+Z)" aria-label="Undo drawing change" class="chart-tool-btn">
                             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 14L4 9l5-5M4 9h10a6 6 0 010 12h-4" /></svg>
@@ -179,6 +182,95 @@
                 {{-- Inline text note editor --}}
                 <input data-chart-text-editor type="text" maxlength="200" placeholder="Type note…" aria-label="Drawing text note"
                        class="absolute z-30 hidden h-7 w-48 rounded-md border border-blue-500 bg-white px-2 text-xs font-semibold text-slate-800 shadow-lg ring-2 ring-blue-500/25 outline-none dark:bg-slate-800 dark:text-slate-100" />
+            </div>
+
+            {{-- Drawing properties: side drawer on desktop, bottom sheet on mobile --}}
+            <div data-chart-props-popup>
+                <x-popup name="chart-drawing-properties" :drawer="true" :mobile-sheet="true" size="sm" :title="false" :closable="false">
+                    <x-slot:header>
+                        <div class="flex items-center gap-2.5 border-b border-slate-100 bg-white px-3.5 pb-2.5 pt-7 sm:pt-2.5 dark:border-slate-800 dark:bg-slate-900">
+                            <span class="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-emerald-500/10 text-emerald-600 ring-1 ring-emerald-500/20 dark:text-emerald-400">
+                                <x-heroicon-o-adjustments-horizontal class="h-4 w-4" />
+                            </span>
+                            <div class="min-w-0 flex-1">
+                                <h3 id="modal-title-chart-drawing-properties" class="truncate text-sm font-black tracking-tight text-slate-800 dark:text-white">Drawing properties</h3>
+                                <p class="mt-0.5 truncate text-[10px] font-bold tracking-wide text-slate-400 uppercase dark:text-slate-500" data-chart-prop-tool>—</p>
+                            </div>
+                            <button type="button" @click="$store.popup.close('chart-drawing-properties')" aria-label="Close drawing properties"
+                                    class="flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-full text-slate-400 transition hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200">
+                                <x-heroicon-o-x-mark class="h-4 w-4" />
+                            </button>
+                        </div>
+                    </x-slot:header>
+
+                    <div class="chart-props space-y-4">
+                        <p data-chart-prop-empty hidden class="rounded-xl border border-dashed border-slate-200 bg-slate-50 px-3 py-2.5 text-[11px] font-semibold text-slate-500 dark:border-slate-700 dark:bg-slate-800/60 dark:text-slate-400">
+                            Is drawing me style options nahi hain — ise drag karke position adjust kar sakte ho.
+                        </p>
+
+                        <section data-chart-prop-section="color" hidden>
+                            <div class="mb-1.5 flex items-center justify-between">
+                                <span class="chart-prop-label">Color</span>
+                                <span data-chart-prop-color-value class="font-mono text-[10px] font-bold tracking-wide text-slate-400 tabular-nums dark:text-slate-500">—</span>
+                            </div>
+                            <div data-chart-prop-palette class="grid grid-cols-10 gap-1 sm:gap-1.5"></div>
+                            <label class="mt-2 flex w-fit cursor-pointer items-center gap-2 rounded-lg border border-slate-200 bg-slate-50 py-1 pr-2.5 pl-1 text-[11px] font-bold text-slate-500 transition hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800/60 dark:text-slate-400 dark:hover:bg-slate-800">
+                                <input type="color" data-chart-prop-color-custom aria-label="Custom color" class="h-5 w-6 cursor-pointer rounded border-0 bg-transparent p-0" />
+                                <span>Custom color</span>
+                            </label>
+                        </section>
+
+                        <section data-chart-prop-section="width" hidden>
+                            <span class="chart-prop-label">Line width</span>
+                            <div class="mt-1.5 grid grid-cols-4 gap-1.5">
+                                @foreach ([1, 2, 3, 4] as $width)
+                                    <button type="button" data-chart-prop-width="{{ $width }}" aria-pressed="false" aria-label="Line width {{ $width }}" title="Line width {{ $width }}" class="chart-prop-width">
+                                        <span class="chart-prop-width-bar" style="height: {{ $width }}px"></span>
+                                        <span class="chart-prop-width-num">{{ $width }}</span>
+                                    </button>
+                                @endforeach
+                            </div>
+                        </section>
+
+                        <section data-chart-prop-section="fill" hidden>
+                            <label class="flex cursor-pointer items-center justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 dark:border-slate-700 dark:bg-slate-800/60">
+                                <span>
+                                    <span class="block text-[11px] font-bold text-slate-700 dark:text-slate-200">Fill area</span>
+                                    <span class="block text-[10px] font-medium text-slate-400 dark:text-slate-500">Translucent fill inside the shape</span>
+                                </span>
+                                <input type="checkbox" data-chart-prop-fill class="chart-prop-switch" aria-label="Fill area" />
+                            </label>
+                        </section>
+
+                        <section data-chart-prop-section="text" hidden>
+                            <label for="chart-prop-text" class="chart-prop-label">Note text</label>
+                            <input id="chart-prop-text" type="text" maxlength="200" autocomplete="off" spellcheck="false" data-chart-prop-text placeholder="Type note…" class="chart-prop-input" />
+                        </section>
+
+                        <section data-chart-prop-section="fontSize" hidden>
+                            <div class="flex items-center justify-between">
+                                <label for="chart-prop-fontsize" class="chart-prop-label">Font size</label>
+                                <span data-chart-prop-fontsize-value class="rounded bg-slate-200/70 px-1.5 py-0.5 text-[10px] font-black text-slate-600 tabular-nums dark:bg-slate-700/60 dark:text-slate-200">12px</span>
+                            </div>
+                            <input id="chart-prop-fontsize" type="range" min="10" max="32" step="1" value="12" data-chart-prop-fontsize class="chart-prop-range" aria-label="Font size" />
+                        </section>
+                    </div>
+
+                    <x-slot:footer>
+                        <div class="flex w-full items-center justify-between gap-2">
+                            <button type="button" data-chart-prop-reset
+                                    class="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 text-[11px] font-bold text-slate-600 transition hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800">
+                                <x-heroicon-o-arrow-path class="h-3.5 w-3.5" />
+                                Reset
+                            </button>
+                            <button type="button" @click="$store.popup.close('chart-drawing-properties')"
+                                    class="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg bg-emerald-600 px-3.5 text-[11px] font-bold text-white shadow-sm transition hover:bg-emerald-700">
+                                <x-heroicon-o-check class="h-4 w-4" />
+                                Done
+                            </button>
+                        </div>
+                    </x-slot:footer>
+                </x-popup>
             </div>
         </div>
     </div>

@@ -5,6 +5,7 @@ import { TimePriceMapper, projectPoints } from './mapper';
 import { handleIndexes, paintDrawing, paintHandles, textChipRect } from './painter';
 import {
     CURSOR_TOOL,
+    DEFAULT_FONT_SIZE,
     clamp,
     cloneDrawing,
     defaultSettings,
@@ -19,6 +20,20 @@ import {
 
 const BRUSH_LIMIT = 400;
 const MAX_ACTIONS = 60;
+
+function sameSettings(a, b) {
+    const left = a || {};
+    const right = b || {};
+    const keys = new Set([...Object.keys(left), ...Object.keys(right)]);
+
+    for (const key of keys) {
+        if (left[key] !== right[key]) {
+            return false;
+        }
+    }
+
+    return true;
+}
 
 /**
  * Chart drawing engine — owns the drawing state, pointer interactions (create / select /
@@ -46,6 +61,7 @@ export class DrawingEngine {
         this.editor = null;
         this.editorEl = host.editorEl || null;
         this.pendingCreates = new Map();
+        this.settingsPreview = null;
         this.measureCtx = document.createElement('canvas').getContext('2d');
 
         this.mapper = new TimePriceMapper({
@@ -103,6 +119,7 @@ export class DrawingEngine {
         this.undoStack = [];
         this.redoStack = [];
         this.pendingCreates.clear();
+        this.settingsPreview = null;
         this.host.setChartInteraction?.(true);
     }
 
@@ -130,6 +147,7 @@ export class DrawingEngine {
 
     destroy() {
         this.destroyed = true;
+        this.settingsPreview = null;
         this.cancelDrag();
         this.loadSeq++;
         this.unbind();
@@ -215,6 +233,7 @@ export class DrawingEngine {
             canRedo: this.redoStack.length > 0,
             selectedScope: selected ? (selected.timeframe ? 'timeframe' : 'all') : null,
             selectedTimeframe: selected?.timeframe || null,
+            selectedTool: selected?.tool || null,
             count: this.drawings.length,
         };
     }
@@ -966,7 +985,7 @@ export class DrawingEngine {
 
         const drawing = this.findDrawing(hit.id);
 
-        if (!drawing || drawing.tool !== 'text') {
+        if (!drawing) {
             return;
         }
 
@@ -974,6 +993,15 @@ export class DrawingEngine {
         event.stopPropagation();
 
         this.selectedId = drawing.id;
+
+        if (drawing.tool !== 'text') {
+            this.redraw();
+            this.emit();
+            this.host.openProperties?.(drawing.id);
+
+            return;
+        }
+
         const anchor = drawing.points[0];
         const x = this.mapper.timeToX(anchor.time);
         const y = this.mapper.priceToY(anchor.price);
@@ -1165,6 +1193,11 @@ export class DrawingEngine {
             return;
         }
 
+        if (this.settingsPreview && this.settingsPreview.id !== id) {
+            this.commitSelectedSettings();
+        }
+
+        this.settingsPreview = null;
         this.selectedId = id;
         this.redraw();
         this.emit();
@@ -1197,6 +1230,120 @@ export class DrawingEngine {
         this.persistUpdate(drawing);
         this.redraw();
         this.emit();
+    }
+
+    // ------------------------------------------------------------------ style properties
+
+    /**
+     * Live preview while dragging a control (e.g. the font-size slider): repaint only,
+     * keep the pre-edit snapshot so the final commit records a single undo step.
+     */
+    previewSelectedSettings(patch) {
+        const drawing = this.selected;
+
+        if (!drawing || !patch) {
+            return;
+        }
+
+        if (!this.settingsPreview || this.settingsPreview.id !== drawing.id) {
+            this.settingsPreview = { id: drawing.id, before: cloneDrawing(drawing) };
+        }
+
+        drawing.settings = { ...(drawing.settings || {}), ...patch };
+        this.redraw();
+    }
+
+    /**
+     * Apply a property change to the selected drawing (optimistic + persisted). Pass
+     * preview=true for live input events, then commit the final value on change.
+     */
+    applySelectedSettings(patch, { preview = false } = {}) {
+        const drawing = this.selected;
+
+        if (!drawing || !patch) {
+            return;
+        }
+
+        const previewState = this.settingsPreview?.id === drawing.id ? this.settingsPreview : null;
+        const before = previewState ? previewState.before : cloneDrawing(drawing);
+
+        drawing.settings = { ...(drawing.settings || {}), ...patch };
+
+        if (preview) {
+            if (!previewState) {
+                this.settingsPreview = { id: drawing.id, before };
+            }
+
+            this.redraw();
+
+            return;
+        }
+
+        this.settingsPreview = null;
+
+        if (!sameSettings(before.settings, drawing.settings)) {
+            this.recordSettingsChange(drawing, before);
+        }
+
+        this.redraw();
+        this.emit();
+        this.persistUpdate(drawing);
+    }
+
+    commitSelectedSettings() {
+        const drawing = this.selected;
+        const preview = this.settingsPreview;
+
+        this.settingsPreview = null;
+
+        if (!drawing || !preview || preview.id !== drawing.id || sameSettings(preview.before.settings, drawing.settings)) {
+            return;
+        }
+
+        this.recordSettingsChange(drawing, preview.before);
+        this.redraw();
+        this.emit();
+        this.persistUpdate(drawing);
+    }
+
+    resetSelectedSettings() {
+        const drawing = this.selected;
+
+        if (!drawing) {
+            return;
+        }
+
+        const def = toolDef(drawing.tool);
+        const patch = {
+            color: def?.color || defaultSettings(drawing.tool).color,
+            width: def?.width ?? 2,
+            fill: true,
+        };
+
+        if (drawing.tool === 'text') {
+            patch.fontSize = DEFAULT_FONT_SIZE;
+            patch.text = drawing.settings?.text || 'Text';
+        }
+
+        this.applySelectedSettings(patch);
+    }
+
+    /**
+     * Consecutive property tweaks on the same drawing collapse into one undo action,
+     * so a single Ctrl+Z reverts the whole properties session.
+     */
+    recordSettingsChange(drawing, before) {
+        const top = this.undoStack[this.undoStack.length - 1];
+
+        if (top && top.type === 'update' && top.coalesce === 'settings' && top.id === drawing.id) {
+            top.after = cloneDrawing(drawing);
+            this.redoStack = [];
+            this.emit();
+
+            return;
+        }
+
+        this.pushAction({ type: 'update', id: drawing.id, before, after: cloneDrawing(drawing), coalesce: 'settings' });
     }
 
     createDrawing(tool, points, settings, options = {}) {
@@ -1404,6 +1551,7 @@ export class DrawingEngine {
             return;
         }
 
+        this.settingsPreview = null;
         this.redoStack.push(action);
         this.emit();
         await this.applyAction(action, 'undo');
@@ -1416,6 +1564,7 @@ export class DrawingEngine {
             return;
         }
 
+        this.settingsPreview = null;
         this.undoStack.push(action);
         this.emit();
         await this.applyAction(action, 'redo');
