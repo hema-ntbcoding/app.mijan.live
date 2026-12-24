@@ -238,7 +238,9 @@
                     <span>Edit</span>
                 </button>
 
-                @include('livewire.common.chart.partials.ai-prompt')
+                @if ($aiBotAllowed ?? true)
+                    @include('livewire.common.chart.partials.ai-prompt')
+                @endif
             </div>
 
             {{-- Drawing properties: side drawer on desktop, bottom sheet on mobile --}}

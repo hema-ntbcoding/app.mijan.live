@@ -3,13 +3,15 @@
 namespace App\Livewire\Common\Chart;
 
 use App\Livewire\Panels\CorePanelComponent;
+use App\Services\Ai\AiAccessService;
 use App\Services\Chart\ChartDataService;
 
 class ChartPage extends CorePanelComponent
 {
     public function render()
     {
-        $config = app(ChartDataService::class)->chartConfig(auth()->user());
+        $user = auth()->user();
+        $config = app(ChartDataService::class)->chartConfig($user);
         $config['dataUrl'] = route('chart.data.candles');
         $config['liveUrl'] = route('chart.data.live');
         $config['searchUrl'] = route('chart.data.search');
@@ -18,6 +20,7 @@ class ChartPage extends CorePanelComponent
 
         return view('livewire.common.chart.chart-page', [
             'chartConfig' => $config,
+            'aiBotAllowed' => $user ? app(AiAccessService::class)->isAllowed($user) : false,
         ]);
     }
 }

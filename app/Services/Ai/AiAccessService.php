@@ -9,17 +9,22 @@ use Illuminate\Support\Facades\DB;
 
 class AiAccessService
 {
-    public function assertCanUseBot(User $user): void
+    public function isAllowed(User $user): bool
     {
         if ($user->isAdmin()) {
+            return true;
+        }
+
+        return (bool) User::query()->whereKey($user->getKey())->value('ai_access_enabled');
+    }
+
+    public function assertCanUseBot(User $user): void
+    {
+        if ($this->isAllowed($user)) {
             return;
         }
 
-        $enabled = User::query()->whereKey($user->getKey())->value('ai_access_enabled');
-
-        if (! (bool) $enabled) {
-            throw new AiAccessDisabledException($this->disabledMessage(), 403);
-        }
+        throw new AiAccessDisabledException($this->disabledMessage(), 403);
     }
 
     /**

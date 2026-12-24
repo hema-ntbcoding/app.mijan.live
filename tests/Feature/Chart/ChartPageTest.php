@@ -159,6 +159,40 @@ class ChartPageTest extends TestCase
             ->assertDontSee('Trader account');
     }
 
+    public function test_chart_hides_trader_bot_icon_and_prompt_when_admin_disabled_access(): void
+    {
+        $trader = User::factory()->create([
+            'role' => 'trader',
+            'first_name' => 'Rahul',
+            'ai_access_enabled' => false,
+        ]);
+
+        $this->actingAs($trader)
+            ->get('/trader/chart')
+            ->assertOk()
+            ->assertSee('data-chart-workspace', false)
+            ->assertSee('data-chart-drawings-toggle', false)
+            ->assertDontSee('data-ai-layer', false)
+            ->assertDontSee('data-ai-mascot', false)
+            ->assertDontSee('data-ai-prompt', false)
+            ->assertDontSee('Ask Trader Bot, Rahul…')
+            ->assertDontSee('Mijan AI');
+    }
+
+    public function test_admin_keeps_trader_bot_icon_on_chart_even_when_flag_is_off(): void
+    {
+        $admin = User::factory()->admin()->create([
+            'ai_access_enabled' => false,
+        ]);
+
+        $this->actingAs($admin)
+            ->get('/admin/chart')
+            ->assertOk()
+            ->assertSee('data-ai-layer', false)
+            ->assertSee('data-ai-mascot', false)
+            ->assertSee('Ask Mijan AI', false);
+    }
+
     public function test_admin_can_open_the_chart_page(): void
     {
         $admin = User::factory()->admin()->create();

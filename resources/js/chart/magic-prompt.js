@@ -2810,6 +2810,10 @@ export class MagicPromptBox {
         this.typingEl = null;
         this.streamingReply = null;
 
+        if (!this.layer) {
+            return;
+        }
+
         if (this.lookFrame !== null) {
             window.cancelAnimationFrame(this.lookFrame);
             this.lookFrame = null;
