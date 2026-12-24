@@ -2,7 +2,7 @@
     $symbols = $chartConfig['symbols'] ?? [];
     $datasets = $chartConfig['datasets'] ?? [];
     $timeframes = $chartConfig['timeframes'] ?? [];
-    $defaultTimeframe = $chartConfig['default_timeframe'] ?? '15m';
+    $defaultTimeframe = $chartConfig['default_timeframe'] ?? '1m';
     $tfPresetGroups = [
         'Minutes' => ['1m', '2m', '3m', '5m', '10m', '15m', '30m', '45m'],
         'Hours' => ['1h', '2h', '3h', '4h', '6h', '8h', '12h'],

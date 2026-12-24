@@ -155,7 +155,7 @@ export class ChartWorkspace {
         }
 
         this.instrument = this.config.default_instrument || null;
-        this.timeframe = this.config.default_timeframe || '15m';
+        this.timeframe = this.config.default_timeframe || '1m';
         this.timeframeToken = this.timeframe;
 
         this.candles = [];

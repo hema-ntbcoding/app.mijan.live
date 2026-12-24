@@ -88,7 +88,7 @@ export class TimeframePicker {
 
         this.onSelect = onSelect;
         this.limits = { m: 9999, h: 8760, d: 365, w: 52, M: 120, Y: 20, ...(limits || {}) };
-        this.selected = initial || '15m';
+        this.selected = initial || '1m';
         this.isOpen = false;
         this.popupName = POPUP_NAME;
         this.saved = this.loadSaved();
@@ -172,7 +172,7 @@ export class TimeframePicker {
     }
 
     setValue(token) {
-        this.selected = String(token || this.selected || '15m');
+        this.selected = String(token || this.selected || '1m');
         this.sync();
     }
 

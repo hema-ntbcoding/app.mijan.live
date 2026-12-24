@@ -96,7 +96,7 @@ return [
     | Chart UI defaults (Step 7).
     */
     'chart' => [
-        'default_timeframe' => (string) env('MARKET_CHART_DEFAULT_TIMEFRAME', '15m'),
+        'default_timeframe' => (string) env('MARKET_CHART_DEFAULT_TIMEFRAME', '1m'),
 
         // Drawing engine guards (Step 9)
         'drawings' => [

@@ -41,6 +41,8 @@ class ChartPageTest extends TestCase
             ->assertSee('data-chart-timeframe-popup', false)
             ->assertSee('chart-timeframe-picker', false)
             ->assertSee('data-chart-tf-close', false)
+            ->assertSee('data-chart-timeframe-label>1m</span>', false)
+            ->assertSee('data-chart-tf-preset="1m" aria-pressed="true"', false)
             ->assertSee('data-chart-tf-preset="15m"', false)
             ->assertSee('data-chart-tf-amount', false)
             ->assertSee('data-chart-tf-unit', false)

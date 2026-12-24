@@ -51,7 +51,7 @@ class ChartDataService
             'datasets' => $datasets->all(),
             'timeframes' => array_keys((array) config('market.timeframes', [])),
             'default_instrument' => $this->defaultInstrument($symbols, $datasets),
-            'default_timeframe' => (string) config('market.chart.default_timeframe', '15m'),
+            'default_timeframe' => (string) config('market.chart.default_timeframe', '1m'),
             'limits' => [
                 'default' => (int) config('market.candles.default_limit', 300),
                 'max' => (int) config('market.candles.max_limit', 1500),
