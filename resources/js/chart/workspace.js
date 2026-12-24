@@ -22,8 +22,7 @@ const COUNTDOWN_TICK_MS = 250;
 const DRAW_DOCK_STORAGE_KEY = 'mijan:chart:draw-dock';
 const DRAW_PROPS_POPUP = 'chart-drawing-properties';
 const VOLUME_STORAGE_KEY = 'mijan:chart:volume';
-const AUTO_SCROLL_STORAGE_KEY = 'mijan:chart:auto-scroll';
-const FREE_SCALE_STORAGE_KEY = 'mijan:chart:free-scale';
+const VIEW_MODE_STORAGE_KEY = 'mijan:chart:view-mode';
 const QUOTE_BID_COLOR = '#f43f5e';
 const QUOTE_ASK_COLOR = '#10b981';
 const QUOTE_LINE_WIDTH = 2;
@@ -63,9 +62,7 @@ export class ChartWorkspace {
         this.customApply = root.querySelector('[data-chart-apply-custom]');
         this.priceEl = root.querySelector('[data-chart-live-price]');
         this.priceBarEl = root.querySelector('[data-chart-price-bar]');
-        this.countdownEl = root.querySelector('[data-chart-countdown]');
         this.legendEl = root.querySelector('[data-chart-legend]');
-        this.timezoneEl = root.querySelector('[data-chart-timezone]');
         this.loadingEl = root.querySelector('[data-chart-loading]');
         this.errorEl = root.querySelector('[data-chart-error]');
         this.fsButton = root.querySelector('[data-chart-fullscreen]');
@@ -75,11 +72,10 @@ export class ChartWorkspace {
         this.volumeVisible = true;
         this.viewControlsEl = root.querySelector('[data-chart-view-controls]');
         this.jumpLatestBtn = root.querySelector('[data-chart-jump-latest]');
-        this.autoToggleBtn = root.querySelector('[data-chart-auto-toggle]');
-        this.freeToggleBtn = root.querySelector('[data-chart-free-toggle]');
-        this.autoScroll = true;
-        this.freeScale = false;
+        this.modeToggleBtn = root.querySelector('[data-chart-view-mode-toggle]');
+        this.viewMode = 'auto';
         this.scrolledBack = false;
+        this.countdown = null;
         this.viewAnimFrame = null;
         this.seriesPriceLineVisible = true;
         this.quoteLayer = null;
@@ -134,18 +130,13 @@ export class ChartWorkspace {
         }
 
         try {
-            const savedAuto = window.localStorage.getItem(AUTO_SCROLL_STORAGE_KEY);
-            const savedFree = window.localStorage.getItem(FREE_SCALE_STORAGE_KEY);
+            const savedMode = window.localStorage.getItem(VIEW_MODE_STORAGE_KEY);
 
-            if (savedAuto === '0' || savedAuto === '1') {
-                this.autoScroll = savedAuto === '1';
-            }
-
-            if (savedFree === '0' || savedFree === '1') {
-                this.freeScale = savedFree === '1';
+            if (savedMode === 'free' || savedMode === 'auto') {
+                this.viewMode = savedMode;
             }
         } catch (error) {
-            // Storage unavailable — default view modes (auto follow on, free scale off).
+            // Storage unavailable — default view mode is Auto.
         }
 
         this.instrument = this.config.default_instrument || null;
@@ -207,6 +198,15 @@ export class ChartWorkspace {
         }
     }
 
+    /** Auto mode = auto price scale + follow the latest candle; Free mode = manual scale, drag up/down freely. */
+    get autoScroll() {
+        return this.viewMode === 'auto';
+    }
+
+    get freeScale() {
+        return this.viewMode === 'free';
+    }
+
     buildChart() {
         const p = palette(isDark());
 
@@ -256,7 +256,11 @@ export class ChartWorkspace {
             priceFormat: this.priceFormat(),
         });
 
-        this.quoteLayer = new QuoteLayer(this.candleSeries, () => this.quotePrices);
+        this.quoteLayer = new QuoteLayer(this.candleSeries, {
+            prices: () => this.quotePrices,
+            countdown: () => this.countdown,
+            digits: () => this.digits,
+        });
         this.candleSeries.attachPrimitive(this.quoteLayer);
 
         this.volumeSeries = this.chart.addSeries(HistogramSeries, {
@@ -281,19 +285,16 @@ export class ChartWorkspace {
     }
 
     updateTimezonePosition() {
-        if (!this.timezoneEl || !this.chart) {
+        if (!this.chart) {
             return;
         }
 
         const right = Math.round(this.chart.priceScale('right').width()) + 6;
-        const bottom = Math.round(this.chart.timeScale().height()) + 6;
-
-        this.timezoneEl.style.right = `${right}px`;
-        this.timezoneEl.style.bottom = `${bottom}px`;
+        const bottom = Math.round(this.chart.timeScale().height()) + 8;
 
         if (this.viewControlsEl) {
             this.viewControlsEl.style.right = `${right}px`;
-            this.viewControlsEl.style.bottom = `${bottom + 30}px`;
+            this.viewControlsEl.style.bottom = `${bottom}px`;
         }
     }
 
@@ -383,8 +384,7 @@ export class ChartWorkspace {
         this.fsButton?.addEventListener('click', () => this.toggleFullscreen());
         this.volumeToggleBtn?.addEventListener('click', () => this.toggleVolume());
         this.jumpLatestBtn?.addEventListener('click', () => this.jumpToLatest());
-        this.autoToggleBtn?.addEventListener('click', () => this.toggleAutoScroll());
-        this.freeToggleBtn?.addEventListener('click', () => this.toggleFreeScale());
+        this.modeToggleBtn?.addEventListener('click', () => this.toggleViewMode());
         document.addEventListener('fullscreenchange', this.onFullscreenChange);
         window.addEventListener('keydown', this.onKeydown);
 
@@ -783,34 +783,38 @@ export class ChartWorkspace {
         this.engine?.onCandlesChanged();
     }
 
+    /**
+     * Candle-close countdown — painted by QuoteLayer as a pill attached to the live ASK/BID
+     * lines, so it moves up/down with price and always answers "candle kab close hogi?".
+     */
     startCountdown() {
         if (this.countdownTimer) {
             clearInterval(this.countdownTimer);
             this.countdownTimer = null;
         }
 
-        if (!this.liveEnabled || !this.countdownEl) {
-            this.countdownEl?.classList.add('hidden');
-            this.countdownEl?.classList.remove('inline-flex');
+        this.countdown = null;
+
+        if (!this.liveEnabled) {
+            this.quoteLayer?.redraw();
 
             return;
         }
 
-        this.countdownEl.classList.remove('hidden');
-        this.countdownEl.classList.add('inline-flex');
         this.updateCountdown();
         this.countdownTimer = setInterval(() => this.updateCountdown(), COUNTDOWN_TICK_MS);
     }
 
     updateCountdown() {
-        if (!this.countdownEl || !this.liveEnabled) {
+        if (!this.liveEnabled) {
             return;
         }
 
         const last = this.candles[this.candles.length - 1];
 
         if (!last) {
-            this.countdownEl.textContent = '';
+            this.countdown = null;
+            this.quoteLayer?.redraw();
 
             return;
         }
@@ -819,7 +823,8 @@ export class ChartWorkspace {
         const remaining = closeAt - Date.now() / 1000;
 
         if (remaining <= 0) {
-            this.countdownEl.textContent = 'Closing…';
+            this.countdown = { seconds: 0 };
+            this.quoteLayer?.redraw();
 
             if (!this.polling && Date.now() - this.lastZeroPollAt > 3000) {
                 this.lastZeroPollAt = Date.now();
@@ -830,13 +835,8 @@ export class ChartWorkspace {
             return;
         }
 
-        const total = Math.ceil(remaining);
-        const hours = Math.floor(total / 3600);
-        const minutes = Math.floor((total % 3600) / 60);
-        const seconds = total % 60;
-        const text = hours > 0 ? `${hours}:${pad2(minutes)}:${pad2(seconds)}` : `${pad2(minutes)}:${pad2(seconds)}`;
-
-        this.countdownEl.textContent = `Closes in ${text}`;
+        this.countdown = { seconds: Math.ceil(remaining) };
+        this.quoteLayer?.redraw();
     }
 
     stopLiveTimers() {
@@ -849,6 +849,8 @@ export class ChartWorkspace {
             clearInterval(this.countdownTimer);
             this.countdownTimer = null;
         }
+
+        this.countdown = null;
     }
 
     // ---------------------------------------------------------------- series data
@@ -910,8 +912,8 @@ export class ChartWorkspace {
         const hasQuote = Number.isFinite(bid) && Number.isFinite(ask) && bid > 0 && ask > 0;
 
         if (hasQuote) {
-            this.bidLine = this.syncQuoteLine(this.bidLine, bid, 'BID', QUOTE_BID_COLOR);
-            this.askLine = this.syncQuoteLine(this.askLine, ask, 'ASK', QUOTE_ASK_COLOR);
+            this.bidLine = this.syncQuoteLine(this.bidLine, bid, QUOTE_BID_COLOR);
+            this.askLine = this.syncQuoteLine(this.askLine, ask, QUOTE_ASK_COLOR);
             this.setSeriesPriceLine(false);
             this.quotePrices = { bid, ask };
             this.quoteLayer?.redraw();
@@ -935,11 +937,11 @@ export class ChartWorkspace {
     }
 
     /**
-     * Native price line = coloured axis tag only (ASK / BID labels). The visible red/green dotted
-     * lines across the chart are painted by QuoteLayer, which keeps them separated when the
-     * spread is narrower than a pixel.
+     * Native price line = coloured axis tag only (just the price, no ASK/BID words). The visible
+     * red/green dotted lines across the chart are painted by QuoteLayer, which keeps them
+     * separated when the spread is narrower than a pixel.
      */
-    quoteLineOptions(price, title, color) {
+    quoteLineOptions(price, color) {
         return {
             price,
             color,
@@ -949,13 +951,13 @@ export class ChartWorkspace {
             axisLabelVisible: true,
             axisLabelColor: color,
             axisLabelTextColor: '#ffffff',
-            title,
+            title: '',
         };
     }
 
-    syncQuoteLine(line, price, title, color) {
+    syncQuoteLine(line, price, color) {
         if (!line) {
-            return this.candleSeries.createPriceLine(this.quoteLineOptions(price, title, color));
+            return this.candleSeries.createPriceLine(this.quoteLineOptions(price, color));
         }
 
         const current = typeof line.options === 'function' ? Number(line.options().price) : NaN;
@@ -966,7 +968,7 @@ export class ChartWorkspace {
             } else {
                 this.candleSeries.removePriceLine(line);
 
-                return this.candleSeries.createPriceLine(this.quoteLineOptions(price, title, color));
+                return this.candleSeries.createPriceLine(this.quoteLineOptions(price, color));
             }
         }
 
@@ -1040,10 +1042,6 @@ export class ChartWorkspace {
         if (!candle) {
             this.legendEl.innerHTML = '<span>—</span>';
 
-            if (this.timezoneEl) {
-                this.timezoneEl.textContent = '—';
-            }
-
             return;
         }
 
@@ -1056,14 +1054,9 @@ export class ChartWorkspace {
         const pct = base !== 0 ? (change / base) * 100 : 0;
         const tone = change >= 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-600 dark:text-rose-400';
         const sign = change >= 0 ? '+' : '';
-        const time = new Date(candle.time * 1000).toISOString().slice(0, 16).replace('T', ' ');
         const volumeSource = candle.volume ?? this.candles.find((item) => item.time === candle.time)?.volume;
         const volume = volumeSource !== null && volumeSource !== undefined ? this.formatVolume(volumeSource) : '—';
         const sep = '<span class="text-slate-300 dark:text-slate-600">·</span>';
-
-        if (this.timezoneEl) {
-            this.timezoneEl.textContent = `${time} UTC`;
-        }
 
         const parts = [
             `<span>O <b class="text-slate-700 dark:text-slate-200 tabular-nums">${f(candle.open)}</b></span>`,
@@ -1314,7 +1307,7 @@ export class ChartWorkspace {
         }
     }
 
-    // ---------------------------------------------------------------- view controls (jump to latest · auto follow · free scale)
+    // ---------------------------------------------------------------- view controls (jump to latest · Auto / Free mode switch)
 
     initViewControls() {
         this.syncViewControls();
@@ -1322,20 +1315,14 @@ export class ChartWorkspace {
     }
 
     syncViewControls() {
-        if (this.autoToggleBtn) {
-            this.autoToggleBtn.classList.toggle('is-active', this.autoScroll);
-            this.autoToggleBtn.setAttribute('aria-pressed', this.autoScroll ? 'true' : 'false');
-            this.autoToggleBtn.title = this.autoScroll
-                ? 'Auto follow ON — chart latest candle pe aligned rehta hai'
-                : 'Auto follow OFF — naya candle aane pe chart khud shift nahi hoga';
-        }
+        const free = this.freeScale;
 
-        if (this.freeToggleBtn) {
-            this.freeToggleBtn.classList.toggle('is-active', this.freeScale);
-            this.freeToggleBtn.setAttribute('aria-pressed', this.freeScale ? 'true' : 'false');
-            this.freeToggleBtn.title = this.freeScale
-                ? 'Free mode ON — price scale manual; chart ko upar/niche drag karo'
-                : 'Free mode OFF — price scale auto-fit';
+        if (this.modeToggleBtn) {
+            this.modeToggleBtn.setAttribute('aria-checked', free ? 'false' : 'true');
+            this.modeToggleBtn.setAttribute('aria-label', free ? 'Chart mode: Free — click for Auto' : 'Chart mode: Auto — click for Free');
+            this.modeToggleBtn.title = free
+                ? 'Free mode — price scale manual, chart ko upar/niche drag karo · click for Auto'
+                : 'Auto mode — price scale auto-fit + latest candle pe aligned · click for Free';
         }
 
         if (this.jumpLatestBtn) {
@@ -1343,34 +1330,35 @@ export class ChartWorkspace {
         }
     }
 
-    storeViewPreference(key, value) {
-        try {
-            window.localStorage.setItem(key, value ? '1' : '0');
-        } catch (error) {
-            // Storage unavailable — preference simply lasts for this session.
-        }
+    toggleViewMode() {
+        this.setViewMode(this.freeScale ? 'auto' : 'free');
     }
 
-    toggleAutoScroll() {
-        this.autoScroll = !this.autoScroll;
-        this.storeViewPreference(AUTO_SCROLL_STORAGE_KEY, this.autoScroll);
-        this.syncViewControls();
+    setViewMode(mode) {
+        const next = mode === 'free' ? 'free' : 'auto';
 
-        if (this.autoScroll && this.scrolledBack) {
-            this.jumpToLatest();
-        }
-    }
-
-    toggleFreeScale() {
-        if (!this.chart) {
+        if (next === this.viewMode) {
             return;
         }
 
-        this.freeScale = !this.freeScale;
-        this.storeViewPreference(FREE_SCALE_STORAGE_KEY, this.freeScale);
-        this.chart.priceScale('right').applyOptions({ autoScale: !this.freeScale });
-        this.applyInteractionOptions();
+        this.viewMode = next;
+
+        try {
+            window.localStorage.setItem(VIEW_MODE_STORAGE_KEY, next);
+        } catch (error) {
+            // Storage unavailable — preference simply lasts for this session.
+        }
+
+        if (this.chart) {
+            this.chart.priceScale('right').applyOptions({ autoScale: next === 'auto' });
+            this.applyInteractionOptions();
+        }
+
         this.syncViewControls();
+
+        if (next === 'auto' && this.scrolledBack) {
+            this.jumpToLatest();
+        }
     }
 
     applyInteractionOptions() {
@@ -1660,8 +1648,7 @@ export class ChartWorkspace {
 
         const hidden = !this.quickEditRect || this.propsOpen;
         const wrap = btn.parentElement;
-        const tz = this.timezoneEl?.getBoundingClientRect();
-        const key = hidden ? '' : `${wrap.clientWidth}x${wrap.clientHeight}:${Math.round(tz?.left ?? 0)}:${Math.round(tz?.top ?? 0)}`;
+        const key = hidden ? '' : `${wrap.clientWidth}x${wrap.clientHeight}`;
 
         if (key === this.quickEditKey) {
             return;
@@ -1694,18 +1681,6 @@ export class ChartWorkspace {
         const axisHeight = this.chart?.timeScale?.().height?.() || 28;
         let left = (wrapRect.width - width) / 2;
         let top = wrapRect.height - height - axisHeight - 8;
-
-        const tzRect = this.timezoneEl?.getBoundingClientRect();
-
-        if (tzRect && tzRect.width > 0) {
-            const tzLeft = tzRect.left - wrapRect.left;
-            const tzRight = tzRect.right - wrapRect.left;
-            const tzTop = tzRect.top - wrapRect.top;
-
-            if (left < tzRight + 6 && left + width > tzLeft - 6 && top + height > tzTop - 6) {
-                top = tzTop - height - 6;
-            }
-        }
 
         // Narrow screens: the bottom-centre Edit pill would sit on top of the view controls — lift it above them.
         const controlsRect = this.viewControlsEl?.getBoundingClientRect();

@@ -58,10 +58,9 @@
                 </div>
 
                 <div class="ml-auto flex shrink-0 items-center gap-1.5">
-                    {{-- Latest price + candle close countdown (single compact chip) --}}
+                    {{-- Latest price (the candle-close countdown lives on the chart, attached to the live ASK/BID lines) --}}
                     <div data-chart-price-bar class="hidden h-7 items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-2 dark:border-slate-700 dark:bg-slate-800">
                         <span data-chart-live-price class="flex items-center gap-1 text-[11px] font-black text-slate-700 tabular-nums dark:text-slate-100" aria-label="Latest price" title="Latest price"></span>
-                        <span data-chart-countdown class="hidden shrink-0 items-center rounded bg-slate-200/70 px-1.5 py-0.5 text-[9px] leading-none font-black tracking-wide text-slate-600 uppercase tabular-nums dark:bg-slate-700/60 dark:text-slate-200"></span>
                     </div>
 
                     <button type="button" data-chart-volume-toggle aria-label="Hide volume" title="Hide volume" aria-pressed="true"
@@ -163,22 +162,15 @@
                     <span>—</span>
                 </div>
 
-                {{-- Hovered / last candle time + timezone — bottom-right, clear of the time axis & price scale --}}
-                <div data-chart-timezone aria-label="Candle time (UTC)"
-                     class="chart-timezone pointer-events-none absolute right-[74px] bottom-8 z-10 rounded-md bg-white/85 px-2 py-1 text-[10px] leading-4 font-bold whitespace-nowrap text-slate-500 tabular-nums shadow-sm ring-1 ring-slate-200/80 backdrop-blur-sm dark:bg-slate-900/85 dark:text-slate-400 dark:ring-slate-700/80">—</div>
-
-                {{-- Chart view controls: jump to latest (only when scrolled back) · auto follow · free scale --}}
+                {{-- Chart view controls: jump to latest (only when scrolled back) · Auto / Free mode switch --}}
                 <div data-chart-view-controls class="chart-view-controls absolute z-20" role="group" aria-label="Chart view controls">
                     <button type="button" data-chart-jump-latest hidden aria-label="Jump to latest candle" title="Jump to latest candle" class="chart-view-btn chart-view-btn--jump">
                         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12h11" /><path d="M11 6l6 6-6 6" /><path d="M20 5v14" /></svg>
                     </button>
-                    <button type="button" data-chart-auto-toggle aria-pressed="true" aria-label="Auto follow latest candle" title="Auto follow — chart latest candle pe aligned rehta hai" class="chart-view-btn">
-                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12a8 8 0 0113.66-5.66L20 8" /><path d="M20 4v4h-4" /><path d="M20 12a8 8 0 01-13.66 5.66L4 16" /><path d="M4 20v-4h4" /></svg>
-                        <span>Auto</span>
-                    </button>
-                    <button type="button" data-chart-free-toggle aria-pressed="false" aria-label="Free mode — manual price scale" title="Free mode — chart ko upar/niche drag karo, price scale manual" class="chart-view-btn">
-                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v18" /><path d="M8 7l4-4 4 4" /><path d="M8 17l4 4 4-4" /></svg>
-                        <span>Free</span>
+                    <button type="button" data-chart-view-mode-toggle role="switch" aria-checked="true" aria-label="Chart mode: Auto — click for Free" title="Auto mode — price scale auto-fit + latest candle pe aligned · click for Free mode" class="chart-mode-switch">
+                        <span class="chart-mode-switch__thumb" aria-hidden="true"></span>
+                        <span class="chart-mode-switch__label" data-chart-mode-label="auto">Auto</span>
+                        <span class="chart-mode-switch__label" data-chart-mode-label="free">Free</span>
                     </button>
                 </div>
 
