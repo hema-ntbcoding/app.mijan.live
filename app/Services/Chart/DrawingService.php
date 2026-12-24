@@ -223,6 +223,30 @@ class DrawingService
             $clean['fill'] = $fill;
         }
 
+        if (array_key_exists('amount', $settings)) {
+            $amount = $settings['amount'];
+
+            if (! is_numeric($amount) || ! is_finite((float) $amount) || (float) $amount <= 0 || (float) $amount > 1e12) {
+                throw ValidationException::withMessages(['settings.amount' => 'Entry amount must be a positive number.']);
+            }
+
+            $clean['amount'] = round((float) $amount, 8);
+        }
+
+        foreach (['slMode', 'tpMode'] as $modeKey) {
+            if (! array_key_exists($modeKey, $settings)) {
+                continue;
+            }
+
+            $mode = $settings[$modeKey];
+
+            if (! is_string($mode) || ! in_array($mode, ['points', 'percent', 'amount'], true)) {
+                throw ValidationException::withMessages(["settings.{$modeKey}" => "{$modeKey} must be points, percent or amount."]);
+            }
+
+            $clean[$modeKey] = $mode;
+        }
+
         if (array_key_exists('fontSize', $settings) && $settings['fontSize'] !== null) {
             $size = filter_var($settings['fontSize'], FILTER_VALIDATE_INT);
 

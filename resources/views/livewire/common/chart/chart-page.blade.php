@@ -208,6 +208,54 @@
                             Is drawing me style options nahi hain — coordinates niche se (ya drag karke) position adjust karo.
                         </p>
 
+                        <section data-chart-prop-section="position" hidden>
+                            <span class="chart-prop-label">Position &amp; risk</span>
+                            <div class="chart-prop-box mt-1.5 space-y-2.5">
+                                <div class="chart-prop-row">
+                                    <label for="chart-prop-amount" class="chart-prop-row-label">Entry amount</label>
+                                    <input id="chart-prop-amount" type="number" min="0" step="any" inputmode="decimal" autocomplete="off" placeholder="1000" data-chart-prop-amount aria-label="Entry amount" class="chart-prop-input chart-prop-input--compact" />
+                                </div>
+
+                                <div class="chart-prop-row">
+                                    <div class="flex items-center justify-between gap-2">
+                                        <span class="chart-prop-row-label">Risk : Reward</span>
+                                        <span data-chart-prop-rr-value class="chart-prop-badge">—</span>
+                                    </div>
+                                    <div class="grid grid-cols-4 gap-1.5">
+                                        @foreach ([1, 2, 3, 4] as $ratio)
+                                            <button type="button" data-chart-prop-rr="{{ $ratio }}" aria-pressed="false" title="Set target at 1:{{ $ratio }} risk" class="chart-prop-rr">1:{{ $ratio }}</button>
+                                        @endforeach
+                                    </div>
+                                </div>
+
+                                <div class="chart-prop-row">
+                                    <div class="flex items-center justify-between gap-2">
+                                        <span class="chart-prop-row-label">Stop loss (SL)</span>
+                                        <div class="chart-prop-units" role="group" aria-label="Stop loss unit">
+                                            <button type="button" data-chart-prop-sl-mode="points" aria-pressed="false" title="Stop loss in price points">Pts</button>
+                                            <button type="button" data-chart-prop-sl-mode="percent" aria-pressed="false" title="Stop loss in percent">%</button>
+                                            <button type="button" data-chart-prop-sl-mode="amount" aria-pressed="false" title="Stop loss in amount">Amt</button>
+                                        </div>
+                                    </div>
+                                    <input type="number" min="0" step="any" inputmode="decimal" autocomplete="off" data-chart-prop-sl-value aria-label="Stop loss value" class="chart-prop-input chart-prop-input--compact" />
+                                    <p data-chart-prop-sl-hint class="chart-prop-hint">—</p>
+                                </div>
+
+                                <div class="chart-prop-row">
+                                    <div class="flex items-center justify-between gap-2">
+                                        <span class="chart-prop-row-label">Take profit (TP)</span>
+                                        <div class="chart-prop-units" role="group" aria-label="Take profit unit">
+                                            <button type="button" data-chart-prop-tp-mode="points" aria-pressed="false" title="Take profit in price points">Pts</button>
+                                            <button type="button" data-chart-prop-tp-mode="percent" aria-pressed="false" title="Take profit in percent">%</button>
+                                            <button type="button" data-chart-prop-tp-mode="amount" aria-pressed="false" title="Take profit in amount">Amt</button>
+                                        </div>
+                                    </div>
+                                    <input type="number" min="0" step="any" inputmode="decimal" autocomplete="off" data-chart-prop-tp-value aria-label="Take profit value" class="chart-prop-input chart-prop-input--compact" />
+                                    <p data-chart-prop-tp-hint class="chart-prop-hint">—</p>
+                                </div>
+                            </div>
+                        </section>
+
                         <section data-chart-prop-section="color" hidden>
                             <div class="mb-1.5 flex items-center justify-between">
                                 <span class="chart-prop-label">Color</span>

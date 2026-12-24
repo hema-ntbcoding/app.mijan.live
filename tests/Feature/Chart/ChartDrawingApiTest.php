@@ -208,6 +208,48 @@ class ChartDrawingApiTest extends TestCase
             ->assertJsonPath('drawing.settings.color', '#2563eb');
     }
 
+    public function test_position_size_and_risk_reward_settings_are_validated(): void
+    {
+        $points = [
+            ['time' => 1766610000, 'price' => 46900],
+            ['time' => 1766613600, 'price' => 47300],
+            ['time' => 1766613600, 'price' => 46700],
+        ];
+
+        $id = $this->actingAs($this->trader)
+            ->postJson(route('chart.data.drawings.store'), $this->payload([
+                'tool' => 'long_position',
+                'points' => $points,
+                'settings' => ['color' => '#10b981', 'width' => 1, 'amount' => 2500.5, 'slMode' => 'points', 'tpMode' => 'amount'],
+            ]))
+            ->assertCreated()
+            ->assertJsonPath('drawing.settings.amount', 2500.5)
+            ->assertJsonPath('drawing.settings.slMode', 'points')
+            ->assertJsonPath('drawing.settings.tpMode', 'amount')
+            ->json('drawing.id');
+
+        $this->actingAs($this->trader)
+            ->putJson(route('chart.data.drawings.update', $id), ['settings' => ['amount' => 5000, 'tpMode' => 'percent']])
+            ->assertOk()
+            ->assertJsonPath('drawing.settings.amount', 5000)
+            ->assertJsonPath('drawing.settings.slMode', 'points')
+            ->assertJsonPath('drawing.settings.tpMode', 'percent');
+
+        $bad = [
+            ['settings' => ['amount' => 0]],
+            ['settings' => ['amount' => -10]],
+            ['settings' => ['amount' => 'abc']],
+            ['settings' => ['slMode' => 'pips']],
+            ['settings' => ['tpMode' => 'ratio']],
+        ];
+
+        foreach ($bad as $override) {
+            $this->actingAs($this->trader)
+                ->putJson(route('chart.data.drawings.update', $id), $override)
+                ->assertStatus(422);
+        }
+    }
+
     public function test_timeframe_scope_is_normalized_on_create(): void
     {
         $cases = [

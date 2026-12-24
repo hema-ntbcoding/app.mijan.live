@@ -9,7 +9,8 @@ import {
 import { fetchCandles } from './api';
 import { DrawingEngine } from './drawings/engine';
 import { drawingColor } from './drawings/painter';
-import { COLOR_PALETTE, DEFAULT_FONT_SIZE, clamp, coordinateRows, styleCapabilities, toolDef } from './drawings/tools';
+import { distanceFromValue, formatMoney, normalizePositionSettings, positionMetrics, stopPriceFor, targetPriceFor, valueFromDistance } from './drawings/position';
+import { COLOR_PALETTE, DEFAULT_FONT_SIZE, clamp, coordinateRows, isPositionTool, styleCapabilities, toolDef } from './drawings/tools';
 import { InstrumentPicker } from './instrument-picker';
 import { isDark, palette } from './theme';
 
@@ -1164,6 +1165,15 @@ export class ChartWorkspace {
             pointsEl: popupEl?.querySelector('[data-chart-prop-points]'),
             pointInputs: [],
             coordSignature: null,
+            amountEl: popupEl?.querySelector('[data-chart-prop-amount]'),
+            rrBtns: popupEl ? Array.from(popupEl.querySelectorAll('[data-chart-prop-rr]')) : [],
+            rrValueEl: popupEl?.querySelector('[data-chart-prop-rr-value]'),
+            slModeBtns: popupEl ? Array.from(popupEl.querySelectorAll('[data-chart-prop-sl-mode]')) : [],
+            tpModeBtns: popupEl ? Array.from(popupEl.querySelectorAll('[data-chart-prop-tp-mode]')) : [],
+            slValueEl: popupEl?.querySelector('[data-chart-prop-sl-value]'),
+            tpValueEl: popupEl?.querySelector('[data-chart-prop-tp-value]'),
+            slHintEl: popupEl?.querySelector('[data-chart-prop-sl-hint]'),
+            tpHintEl: popupEl?.querySelector('[data-chart-prop-tp-hint]'),
             resetBtn: popupEl?.querySelector('[data-chart-prop-reset]'),
         };
 
@@ -1237,6 +1247,41 @@ export class ChartWorkspace {
 
         els.resetBtn?.addEventListener('click', () => this.engine?.resetSelectedSettings());
 
+        els.amountEl?.addEventListener('change', (event) => {
+            const drawing = this.engine?.selected;
+
+            if (!drawing) {
+                return;
+            }
+
+            const current = normalizePositionSettings(drawing.settings).amount;
+            const value = Number(event.target.value);
+
+            if (event.target.value === '' || !Number.isFinite(value) || value <= 0 || value > 1e12) {
+                event.target.value = String(Math.round(current * 1e8) / 1e8);
+
+                return;
+            }
+
+            this.engine.applySelectedSettings({ amount: value });
+            event.target.value = String(Math.round(value * 1e8) / 1e8);
+        });
+
+        els.rrBtns.forEach((btn) => {
+            btn.addEventListener('click', () => this.applyPositionRR(Number(btn.dataset.chartPropRr)));
+        });
+
+        els.slModeBtns.forEach((btn) => {
+            btn.addEventListener('click', () => this.setPositionMode('slMode', btn.dataset.chartPropSlMode));
+        });
+
+        els.tpModeBtns.forEach((btn) => {
+            btn.addEventListener('click', () => this.setPositionMode('tpMode', btn.dataset.chartPropTpMode));
+        });
+
+        els.slValueEl?.addEventListener('change', (event) => this.commitPositionLevel('stop', event.target));
+        els.tpValueEl?.addEventListener('change', (event) => this.commitPositionLevel('target', event.target));
+
         this.onPopupClosed = (event) => {
             if (event.detail !== DRAW_PROPS_POPUP || !this.propsOpen) {
                 return;
@@ -1301,6 +1346,10 @@ export class ChartWorkspace {
             this.syncCoordRows(drawing, coordRows);
         }
 
+        if (caps.position) {
+            this.syncPositionSection(drawing);
+        }
+
         if (els.emptyEl) {
             els.emptyEl.hidden = hasStyle;
         }
@@ -1339,6 +1388,141 @@ export class ChartWorkspace {
             els.fontSizeEl.value = String(fontSize);
         }
         this.updateFontSizeReadout(fontSize);
+    }
+
+    syncPositionSection(drawing) {
+        const els = this.propEls;
+        const m = positionMetrics(drawing.tool, drawing.points, drawing.settings);
+
+        if (!els || !m) {
+            return;
+        }
+
+        if (els.amountEl && document.activeElement !== els.amountEl) {
+            els.amountEl.value = String(Math.round(m.amount * 1e8) / 1e8);
+        }
+
+        els.rrBtns.forEach((btn) => {
+            const active = m.risk > 0 && Math.abs(m.ratio - Number(btn.dataset.chartPropRr)) < 0.005;
+
+            btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+        });
+
+        if (els.rrValueEl) {
+            els.rrValueEl.textContent = m.risk > 0 ? `1 : ${m.ratio.toFixed(2)}` : '—';
+        }
+
+        els.slModeBtns.forEach((btn) => {
+            btn.setAttribute('aria-pressed', btn.dataset.chartPropSlMode === m.slMode ? 'true' : 'false');
+        });
+        els.tpModeBtns.forEach((btn) => {
+            btn.setAttribute('aria-pressed', btn.dataset.chartPropTpMode === m.tpMode ? 'true' : 'false');
+        });
+
+        if (els.slValueEl && document.activeElement !== els.slValueEl) {
+            els.slValueEl.value = this.formatPositionValue(valueFromDistance(m.risk, m.slMode, m.entryPrice, m.amount), m.slMode);
+        }
+
+        if (els.tpValueEl && document.activeElement !== els.tpValueEl) {
+            els.tpValueEl.value = this.formatPositionValue(valueFromDistance(m.reward, m.tpMode, m.entryPrice, m.amount), m.tpMode);
+        }
+
+        if (els.slHintEl) {
+            els.slHintEl.textContent = `SL @ ${m.stopPrice.toFixed(this.digits)} · ${m.riskPct.toFixed(2)}% · ${formatMoney(m.riskAmount)}`;
+        }
+
+        if (els.tpHintEl) {
+            els.tpHintEl.textContent = `TP @ ${m.targetPrice.toFixed(this.digits)} · ${m.rewardPct.toFixed(2)}% · ${formatMoney(m.rewardAmount)}`;
+        }
+    }
+
+    formatPositionValue(value, mode) {
+        const n = Number(value);
+
+        if (!Number.isFinite(n)) {
+            return '';
+        }
+
+        return mode === 'points' ? n.toFixed(this.digits) : n.toFixed(2);
+    }
+
+    setPositionMode(key, mode) {
+        const drawing = this.engine?.selected;
+
+        if (!drawing || !isPositionTool(drawing.tool)) {
+            return;
+        }
+
+        this.engine.applySelectedSettings({ [key]: mode });
+    }
+
+    commitPositionLevel(which, input) {
+        const drawing = this.engine?.selected;
+
+        if (!drawing || !isPositionTool(drawing.tool)) {
+            return;
+        }
+
+        const m = positionMetrics(drawing.tool, drawing.points, drawing.settings);
+
+        if (!m) {
+            return;
+        }
+
+        const mode = which === 'stop' ? m.slMode : m.tpMode;
+        const distance = distanceFromValue(input.value, mode, m.entryPrice, m.amount);
+        const display = (metrics) =>
+            this.formatPositionValue(
+                valueFromDistance(which === 'stop' ? metrics.risk : metrics.reward, mode, metrics.entryPrice, metrics.amount),
+                mode
+            );
+
+        if (distance === null) {
+            input.value = display(m);
+
+            return;
+        }
+
+        const price = which === 'stop' ? stopPriceFor(drawing.tool, m.entryPrice, distance) : targetPriceFor(drawing.tool, m.entryPrice, distance);
+        const index = which === 'stop' ? 2 : 1;
+        const applied = price > 0 && this.engine.applySelectedPoint(index, { price });
+        const next = positionMetrics(drawing.tool, drawing.points, drawing.settings) || m;
+
+        input.value = applied ? display(next) : display(m);
+
+        if (!applied) {
+            this.syncPropsPanel();
+        }
+    }
+
+    applyPositionRR(ratio) {
+        const drawing = this.engine?.selected;
+
+        if (!drawing || !isPositionTool(drawing.tool)) {
+            return;
+        }
+
+        const m = positionMetrics(drawing.tool, drawing.points, drawing.settings);
+
+        if (!m) {
+            return;
+        }
+
+        let risk = m.risk;
+
+        if (risk <= 0) {
+            risk = m.entryPrice * 0.01;
+
+            if (!this.engine.applySelectedPoint(2, { price: stopPriceFor(drawing.tool, m.entryPrice, risk) })) {
+                return;
+            }
+        }
+
+        const price = targetPriceFor(drawing.tool, m.entryPrice, risk * ratio);
+
+        if (!(price > 0) || !this.engine.applySelectedPoint(1, { price: price })) {
+            this.syncPropsPanel();
+        }
     }
 
     syncCoordRows(drawing, rows) {

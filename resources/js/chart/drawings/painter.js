@@ -1,5 +1,6 @@
 import { FIB_LEVELS, clamp, toolDef } from './tools';
 import { projectPoints } from './mapper';
+import { formatMoney, normalizePositionSettings } from './position';
 
 const FONT_STACK = "'Instrument Sans', ui-sans-serif, system-ui, sans-serif";
 
@@ -287,10 +288,12 @@ function drawZone(ctx, a, b, tone) {
     ctx.stroke();
 }
 
-function paintPosition(ctx, tool, points, env) {
+function paintPosition(ctx, drawing, points, env) {
+    const tool = drawing.tool;
     const [entry, target, stop] = points;
     const profitText = env.dark ? '#34d399' : '#047857';
     const lossText = env.dark ? '#fb7185' : '#be123c';
+    const neutralText = env.dark ? '#cbd5e1' : '#475569';
     const chipBg = env.dark ? 'rgba(15, 23, 42, 0.72)' : 'rgba(255, 255, 255, 0.86)';
 
     drawZone(ctx, entry, target, PROFIT);
@@ -314,9 +317,13 @@ function paintPosition(ctx, tool, points, env) {
     const rewardPct = entryPrice ? (reward / entryPrice) * 100 : 0;
     const riskPct = entryPrice ? (risk / entryPrice) * 100 : 0;
     const ratio = risk > 0 ? reward / risk : 0;
+    const { amount } = normalizePositionSettings(drawing.settings || {});
+    const qty = entryPrice > 0 ? amount / entryPrice : 0;
 
     if (Math.abs(target.y - entry.y) >= 20 && Math.abs(target.x - entry.x) >= 56) {
-        drawChip(ctx, `+${reward.toFixed(env.digits)} (+${rewardPct.toFixed(2)}%)`, (entry.x + target.x) / 2, (entry.y + target.y) / 2 - 8, {
+        const suffix = qty > 0 ? ` · +${formatMoney(qty * reward)}` : '';
+
+        drawChip(ctx, `+${reward.toFixed(env.digits)} (+${rewardPct.toFixed(2)}%)${suffix}`, (entry.x + target.x) / 2, (entry.y + target.y) / 2 - 8, {
             bg: chipBg,
             fg: profitText,
             align: 'center',
@@ -326,7 +333,9 @@ function paintPosition(ctx, tool, points, env) {
     }
 
     if (Math.abs(stop.y - entry.y) >= 20 && Math.abs(stop.x - entry.x) >= 56) {
-        drawChip(ctx, `-${risk.toFixed(env.digits)} (-${riskPct.toFixed(2)}%)`, (entry.x + stop.x) / 2, (entry.y + stop.y) / 2 - 8, {
+        const suffix = qty > 0 ? ` · -${formatMoney(qty * risk)}` : '';
+
+        drawChip(ctx, `-${risk.toFixed(env.digits)} (-${riskPct.toFixed(2)}%)${suffix}`, (entry.x + stop.x) / 2, (entry.y + stop.y) / 2 - 8, {
             bg: chipBg,
             fg: lossText,
             align: 'center',
@@ -344,6 +353,26 @@ function paintPosition(ctx, tool, points, env) {
         size: 10,
         paneWidth: env.paneWidth,
     });
+
+    if (qty > 0) {
+        // Right-aligned to the zone edge (clear of the R:R chip) on the side of the taller zone.
+        const targetTaller = Math.abs(target.y - entry.y) >= Math.abs(stop.y - entry.y);
+        let entryChipY = (targetTaller ? target.y <= entry.y : stop.y <= entry.y) ? entry.y - 20 : entry.y + 5;
+
+        if (entryChipY < 2) {
+            entryChipY = entry.y + 5;
+        } else if (entryChipY + 16 > env.paneHeight) {
+            entryChipY = entry.y - 20;
+        }
+
+        drawChip(ctx, `Entry ${entryPrice.toFixed(env.digits)} · Amt ${formatMoney(amount)}`, right, entryChipY, {
+            bg: chipBg,
+            fg: neutralText,
+            align: 'right',
+            size: 10,
+            paneWidth: env.paneWidth,
+        });
+    }
 }
 
 function formatRatio(ratio) {
@@ -537,7 +566,7 @@ export function paintDrawing(ctx, drawing, env, state = {}) {
             break;
         case 'long_position':
         case 'short_position':
-            paintPosition(ctx, drawing.tool, points, env);
+            paintPosition(ctx, drawing, points, env);
             break;
         case 'fib_retracement':
             paintFib(ctx, points, color, env, fill);

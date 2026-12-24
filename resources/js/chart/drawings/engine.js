@@ -3,6 +3,7 @@ import { distance, distanceToSegment, pointInEllipse, pointInRect, pointInRectBo
 import { DrawingLayer } from './layer';
 import { TimePriceMapper, projectPoints } from './mapper';
 import { handleIndexes, paintDrawing, paintHandles, textChipRect } from './painter';
+import { DEFAULT_POSITION_AMOUNT, isPositionToolName } from './position';
 import {
     CURSOR_TOOL,
     DEFAULT_FONT_SIZE,
@@ -1371,6 +1372,12 @@ export class DrawingEngine {
         if (drawing.tool === 'text') {
             patch.fontSize = DEFAULT_FONT_SIZE;
             patch.text = drawing.settings?.text || 'Text';
+        }
+
+        if (isPositionToolName(drawing.tool)) {
+            patch.amount = DEFAULT_POSITION_AMOUNT;
+            patch.slMode = 'percent';
+            patch.tpMode = 'percent';
         }
 
         this.applySelectedSettings(patch);

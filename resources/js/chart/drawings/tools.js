@@ -2,6 +2,8 @@
  * Drawing tool registry — one place that defines every supported tool, its anchor
  * point budget and default look. Mirrors App\Enums\DrawingTool on the server.
  */
+import { DEFAULT_POSITION_AMOUNT, isPositionToolName } from './position';
+
 export const CURSOR_TOOL = 'cursor';
 
 export const DRAWING_TOOLS = {
@@ -35,8 +37,8 @@ export const TOOL_STYLE = {
     horizontal_line: { color: true, width: true },
     vertical_line: { color: true, width: true },
     price_range: {},
-    long_position: {},
-    short_position: {},
+    long_position: { position: true },
+    short_position: { position: true },
     fib_retracement: { color: true, fill: true },
     rectangle: { color: true, width: true, fill: true },
     circle: { color: true, width: true, fill: true },
@@ -95,11 +97,16 @@ export function maxPoints(tool) {
 
 export function defaultSettings(tool) {
     const def = toolDef(tool);
-
-    return {
+    const base = {
         color: def?.color || '#3b82f6',
         width: def?.width ?? 2,
     };
+
+    if (isPositionToolName(tool)) {
+        return { ...base, amount: DEFAULT_POSITION_AMOUNT, slMode: 'percent', tpMode: 'percent' };
+    }
+
+    return base;
 }
 
 /**
