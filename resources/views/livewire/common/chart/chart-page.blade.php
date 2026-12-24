@@ -93,6 +93,11 @@
                 </button>
             </div>
 
+            {{-- OHLC legend strip — single line directly under the header toolbar (toggle from the toolbar OHLC button) --}}
+            <div data-chart-legend class="chart-legend-bar flex shrink-0 flex-nowrap items-center border-b border-slate-200/70 bg-slate-50/70 px-2 py-1 text-[10px] leading-4 font-semibold text-slate-500 dark:border-slate-800 dark:bg-slate-800/40 dark:text-slate-400">
+                <span>—</span>
+            </div>
+
             {{-- Chart canvas --}}
             <div class="relative min-h-0 flex-1">
                 <div data-chart-canvas class="absolute inset-0"></div>
@@ -172,11 +177,6 @@
                     <span data-chart-dock-scrollhint class="chart-dock-scrollhint" hidden aria-hidden="true">
                         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6" /></svg>
                     </span>
-                </div>
-
-                {{-- Crosshair OHLC legend --}}
-                <div data-chart-legend class="pointer-events-none absolute top-1.5 left-2 z-10 flex max-w-[calc(100%-1rem)] flex-wrap items-center gap-x-2 gap-y-0 rounded-md bg-white/85 px-2 py-1 text-[10px] leading-4 font-semibold text-slate-500 shadow-sm ring-1 ring-slate-200/80 backdrop-blur-sm dark:bg-slate-900/85 dark:text-slate-400 dark:ring-slate-700/80">
-                    <span>—</span>
                 </div>
 
                 {{-- Chart view controls: jump to latest (only when scrolled back) · Auto / Free mode switch --}}

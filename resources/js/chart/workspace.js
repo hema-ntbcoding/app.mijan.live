@@ -307,11 +307,8 @@ export class ChartWorkspace {
             return;
         }
 
-        const axisWidth = Math.round(this.chart.priceScale('right').width());
-        const right = axisWidth + 6;
+        const right = Math.round(this.chart.priceScale('right').width()) + 6;
         const bottom = Math.round(this.chart.timeScale().height()) + 8;
-
-        this.root.style.setProperty('--chart-price-axis-w', `${axisWidth}px`);
 
         if (this.viewControlsEl) {
             this.viewControlsEl.style.right = `${right}px`;
@@ -1091,8 +1088,6 @@ export class ChartWorkspace {
         const pct = base !== 0 ? (change / base) * 100 : 0;
         const tone = change >= 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-600 dark:text-rose-400';
         const sign = change >= 0 ? '+' : '';
-        const volumeSource = candle.volume ?? this.candles.find((item) => item.time === candle.time)?.volume;
-        const volume = volumeSource !== null && volumeSource !== undefined ? this.formatVolume(volumeSource) : '—';
         const sep = '<span class="chart-legend-sep text-slate-300 dark:text-slate-600" aria-hidden="true">·</span>';
         const pair = (label, valueHtml) => `<span class="chart-legend-pair">${label} ${valueHtml}</span>`;
 
@@ -1107,10 +1102,6 @@ export class ChartWorkspace {
             sep,
             `<span class="chart-legend-change ${tone} tabular-nums">${sign}${f(change)} (${sign}${pct.toFixed(2)}%)</span>`,
         ];
-
-        if (this.volumeVisible) {
-            parts.push(sep, `<span class="chart-legend-vol">VOL <b class="text-slate-700 dark:text-slate-200 tabular-nums">${escapeHtml(volume)}</b></span>`);
-        }
 
         this.legendEl.innerHTML = parts.join('');
     }
