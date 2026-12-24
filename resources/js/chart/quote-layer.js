@@ -130,11 +130,7 @@ export class QuoteLayer {
     }
 
     countdownText(seconds) {
-        if (seconds <= 0) {
-            return 'Closing…';
-        }
-
-        const total = Math.ceil(seconds);
+        const total = Math.max(0, Math.ceil(seconds));
         const hours = Math.floor(total / 3600);
         const minutes = Math.floor((total % 3600) / 60);
         const secs = total % 60;

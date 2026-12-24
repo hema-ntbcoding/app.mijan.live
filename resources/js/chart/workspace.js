@@ -82,6 +82,7 @@ export class ChartWorkspace {
         this.modeToggleBtn = root.querySelector('[data-chart-view-mode-toggle]');
         this.viewMode = 'auto';
         this.scrolledBack = false;
+        this.gapTrackingReady = false;
         this.countdown = null;
         this.viewAnimFrame = null;
         this.seriesPriceLineVisible = true;
@@ -539,6 +540,7 @@ export class ChartWorkspace {
         this.abortController = new AbortController();
         this.loadingOlder = false;
         this.hoverCandle = null;
+        this.gapTrackingReady = false;
         this.cancelViewAnimation();
         this.stopLiveTimers();
         this.setLoading(true);
@@ -579,6 +581,15 @@ export class ChartWorkspace {
             this.engine?.load(this.instrument);
             this.startCountdown();
             this.scheduleLivePoll();
+            // Let the focused range + price-scale width settle, then make sure the quote-card gap is intact.
+            window.requestAnimationFrame(() => {
+                if (seq !== this.requestSeq || this.destroyed) {
+                    return;
+                }
+
+                this.gapTrackingReady = true;
+                this.ensureFollowingGap();
+            });
         } catch (error) {
             if (error.name === 'AbortError' || seq !== this.requestSeq) {
                 return;
@@ -654,7 +665,7 @@ export class ChartWorkspace {
             totalSlots = Math.min(totalSlots, Math.max(2, Math.floor(width / minSpacing)));
         }
 
-        const spacing = width > 0 ? width / totalSlots : 0;
+        const spacing = width > 0 ? width / Math.max(1, totalSlots - 1) : 0;
         let rightBars = this.latestRightBars(spacing);
         let to = len - 1 + rightBars;
         let from = to - totalSlots + 1;
@@ -663,13 +674,57 @@ export class ChartWorkspace {
             from = 0;
 
             if (width > 0) {
-                const actualSpacing = width / Math.max(1, to - from + 1);
+                const actualSpacing = width / Math.max(1, to - from);
                 rightBars = this.latestRightBars(actualSpacing);
                 to = len - 1 + rightBars;
             }
         }
 
         return { from, to };
+    }
+
+    /**
+     * Right-hand space the quote card needs at the current zoom. This uses the same
+     * `width / (to - from)` convention as `latestVisibleRange()`, so the latest candle keeps
+     * the same visible gap after new candles / card width changes.
+     */
+    requiredRightBars(range = null) {
+        const timeScale = this.chart?.timeScale?.();
+        const current = range || timeScale?.getVisibleLogicalRange();
+        const width = timeScale?.width?.() ?? 0;
+        const span = current ? current.to - current.from : 0;
+        const spacing = width > 0 && span > 0 ? width / span : 0;
+
+        return Math.max(0, this.latestRightBars(spacing));
+    }
+
+    /**
+     * Auto mode safety net: if the quote card got wider (spread/timer digits) while the user is
+     * following the latest candle, nudge the visible range right just enough to restore the gap.
+     */
+    ensureFollowingGap() {
+        if (!this.gapTrackingReady || this.destroyed || !this.chart || !this.autoScroll || this.scrolledBack || this.candles.length === 0) {
+            return;
+        }
+
+        const timeScale = this.chart.timeScale();
+        const range = timeScale.getVisibleLogicalRange();
+
+        if (!range) {
+            return;
+        }
+
+        const required = this.requiredRightBars(range);
+        const rightBlank = range.to - (this.candles.length - 1);
+
+        if (rightBlank >= required - 0.001) {
+            return;
+        }
+
+        const span = range.to - range.from;
+        const to = this.candles.length - 1 + required;
+
+        timeScale.setVisibleLogicalRange({ from: to - span, to });
     }
 
     focusRecent() {
@@ -804,9 +859,13 @@ export class ChartWorkspace {
         } else if (!last || incomingLast.time > last.time) {
             // New candle started → finalise previous + append the new one.
             // Auto follow keeps the view pinned to the latest candle; otherwise the visible range stays put.
-            const range = this.chart.timeScale().getVisibleLogicalRange();
-            const wasAtRight = this.isAtRightEdge(range);
+            const timeScale = this.chart.timeScale();
+            const range = timeScale.getVisibleLogicalRange();
+            const width = timeScale.width();
             const previousLength = this.candles.length;
+            // Follow intent comes from the workspace's own state: the live quote card can briefly
+            // change width at the rollover, which must not make the chart think the user scrolled away.
+            const wasFollowing = this.autoScroll && !this.scrolledBack;
 
             incoming.forEach((candle) => {
                 const index = this.candles.findIndex((existing) => existing.time === candle.time);
@@ -824,15 +883,20 @@ export class ChartWorkspace {
             const appended = this.candles.length - previousLength;
 
             if (range) {
-                if (this.autoScroll && wasAtRight && appended > 0) {
-                    this.chart.timeScale().setVisibleLogicalRange({ from: range.from + appended, to: range.to + appended });
+                if (wasFollowing && appended > 0) {
+                    const span = range.to - range.from;
+                    const spacing = width > 0 && span > 0 ? width / span : 0;
+                    const rightBlank = Math.max(0, this.latestRightBars(spacing));
+                    const to = this.candles.length - 1 + rightBlank;
+
+                    timeScale.setVisibleLogicalRange({ from: to - span, to });
                 } else {
-                    this.chart.timeScale().setVisibleLogicalRange(range);
+                    timeScale.setVisibleLogicalRange(range);
                 }
             }
 
             // The logical range itself may not change (auto follow off) — re-evaluate whether the latest candle is still visible.
-            this.setScrolledBack(!this.isAtRightEdge(this.chart.timeScale().getVisibleLogicalRange()));
+            this.setScrolledBack(!this.isAtRightEdge(timeScale.getVisibleLogicalRange()));
         } else {
             // Only older buckets changed → replace data silently
             let touched = false;
@@ -852,6 +916,7 @@ export class ChartWorkspace {
         }
 
         this.updateQuoteLines(payload.quote);
+        this.ensureFollowingGap();
 
         if (!this.hoverCandle) {
             this.renderLastLegend();
@@ -903,6 +968,7 @@ export class ChartWorkspace {
         if (remaining <= 0) {
             this.countdown = { seconds: 0, total: candleSeconds };
             this.quoteLayer?.redraw();
+            this.ensureFollowingGap();
 
             if (!this.polling && Date.now() - this.lastZeroPollAt > 3000) {
                 this.lastZeroPollAt = Date.now();
@@ -915,6 +981,7 @@ export class ChartWorkspace {
 
         this.countdown = { seconds: Math.ceil(remaining), total: candleSeconds };
         this.quoteLayer?.redraw();
+        this.ensureFollowingGap();
     }
 
     stopLiveTimers() {
@@ -1424,15 +1491,9 @@ export class ChartWorkspace {
             return true;
         }
 
-        const timeScale = this.chart.timeScale();
-        const width = timeScale.width();
-        const span = range.to - range.from + 1;
-        const spacing = width > 0 && span > 0 ? width / span : 0;
-        const neededRight = this.latestRightBars(spacing);
-
         // The latest candle counts as settled only when it sits left of the quote card with its gap;
         // otherwise the Jump-to-latest button is offered to restore the proper view.
-        return range.to >= len - 1 + Math.max(0, neededRight - 1);
+        return range.to + 0.001 >= len - 1 + this.requiredRightBars(range);
     }
 
     handleVisibleRangeChange(range) {
