@@ -27,6 +27,8 @@ const LEGEND_STORAGE_KEY = 'mijan:chart:legend';
 const VIEW_MODE_STORAGE_KEY = 'mijan:chart:view-mode';
 const QUOTE_CARD_GAP = 28;
 const DEFAULT_FOCUS_BARS = 140;
+const MIN_FOCUS_BARS = 12;
+const DEFAULT_BAR_SPACING = 10;
 const DEFAULT_RIGHT_BARS = 5;
 const QUOTE_BID_COLOR = '#f43f5e';
 const QUOTE_ASK_COLOR = '#10b981';
@@ -608,6 +610,18 @@ export class ChartWorkspace {
     }
 
     /**
+     * Slots for the initial focus so each candle gets roughly DEFAULT_BAR_SPACING px on any screen width;
+     * a fixed slot count made candles look squished on phones.
+     */
+    defaultFocusSlots(width, len) {
+        if (!(width > 0)) {
+            return Math.min(len, DEFAULT_FOCUS_BARS) + DEFAULT_RIGHT_BARS;
+        }
+
+        return clamp(Math.round(width / DEFAULT_BAR_SPACING), MIN_FOCUS_BARS, DEFAULT_FOCUS_BARS);
+    }
+
+    /**
      * Visible logical range that lands on the latest candle with the quote-card gap on the right.
      * `slots` = total logical slots visible; omit it to keep the chart's current zoom / bar spacing.
      */
@@ -625,7 +639,7 @@ export class ChartWorkspace {
         }
 
         if (!(totalSlots > 0)) {
-            totalSlots = Math.min(len, DEFAULT_FOCUS_BARS) + DEFAULT_RIGHT_BARS;
+            totalSlots = this.defaultFocusSlots(width, len);
         }
 
         totalSlots = Math.max(2, totalSlots);
@@ -659,8 +673,8 @@ export class ChartWorkspace {
             return;
         }
 
-        const visible = Math.min(len, DEFAULT_FOCUS_BARS);
-        this.chart.timeScale().setVisibleLogicalRange(this.latestVisibleRange(visible + DEFAULT_RIGHT_BARS));
+        const width = this.chart.timeScale().width();
+        this.chart.timeScale().setVisibleLogicalRange(this.latestVisibleRange(this.defaultFocusSlots(width, len)));
     }
 
     async loadOlder() {
