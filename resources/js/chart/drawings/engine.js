@@ -676,6 +676,73 @@ export class DrawingEngine {
     }
 
     /**
+     * Contextual cursor for a drawing body: axis lines resize on one axis, other shapes can be grabbed.
+     */
+    bodyCursor(drawing, dragging = false) {
+        if (drawing?.tool === 'horizontal_line') {
+            return 'ns-resize';
+        }
+
+        if (drawing?.tool === 'vertical_line') {
+            return 'ew-resize';
+        }
+
+        return dragging ? 'grabbing' : 'grab';
+    }
+
+    /**
+     * Contextual cursor for a selected anchor handle: lines use axis resize cursors,
+     * two-point shapes use diagonal resize cursors following the handle/other-anchor slope,
+     * and free-moving handles (positions, brush ends, text) use move.
+     */
+    handleCursor(drawing, handleIndex) {
+        if (!drawing) {
+            return 'pointer';
+        }
+
+        if (drawing.tool === 'horizontal_line') {
+            return 'ns-resize';
+        }
+
+        if (drawing.tool === 'vertical_line') {
+            return 'ew-resize';
+        }
+
+        if (isPositionToolName(drawing.tool) || drawing.tool === 'brush' || drawing.tool === 'text') {
+            return 'move';
+        }
+
+        const points = projectPoints(drawing.points, this.mapper);
+        const point = points?.[handleIndex];
+
+        if (!points || !point || points.length < 2) {
+            return 'pointer';
+        }
+
+        const other = points[handleIndex === 0 ? points.length - 1 : 0];
+        const dx = other.x - point.x;
+        const dy = other.y - point.y;
+
+        if (Math.abs(dx) < 6) {
+            return 'ns-resize';
+        }
+
+        if (Math.abs(dy) < 6) {
+            return 'ew-resize';
+        }
+
+        return dx * dy > 0 ? 'nwse-resize' : 'nesw-resize';
+    }
+
+    hoverItem(cursorStyle, externalId) {
+        return {
+            cursorStyle,
+            externalId: `chart-drawing:${externalId}`,
+            zOrder: 'top',
+        };
+    }
+
+    /**
      * lightweight-charts calls this on hover to pick the cursor style for the pane.
      */
     hitTestPrimitive(x, y) {
@@ -686,11 +753,16 @@ export class DrawingEngine {
         this.hoverPoint = { x, y };
 
         if (this.tool !== CURSOR_TOOL) {
-            return { cursor: 'crosshair' };
+            return this.hoverItem(this.tool === 'text' ? 'text' : 'crosshair', `tool:${this.tool}`);
         }
 
         if (this.drag) {
-            return { cursor: this.drag.mode === 'handle' ? 'crosshair' : 'grabbing' };
+            const drawing = this.findDrawing(this.drag.id);
+            const cursor = this.drag.mode === 'handle'
+                ? this.handleCursor(drawing, this.drag.handleIndex)
+                : this.bodyCursor(drawing, true);
+
+            return this.hoverItem(cursor, `drag:${this.drag.id}`);
         }
 
         const hit = this.hitTestAt(x, y, 7, 11);
@@ -699,7 +771,17 @@ export class DrawingEngine {
             return null;
         }
 
-        return { cursor: hit.part === 'handle' ? 'pointer' : 'grab' };
+        const drawing = this.findDrawing(hit.id);
+
+        if (!drawing) {
+            return null;
+        }
+
+        if (hit.part === 'handle') {
+            return this.hoverItem(this.handleCursor(drawing, hit.handleIndex), `handle:${drawing.id}:${hit.handleIndex}`);
+        }
+
+        return this.hoverItem(this.bodyCursor(drawing), `body:${drawing.id}`);
     }
 
     // ------------------------------------------------------------------ tool mode pointer flow
