@@ -57,7 +57,9 @@ export class MagicPromptBox {
         this.panelDrag = null;
         this.suppressMascotClick = false;
         this.resizeFrame = null;
-        this.reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches ?? false;
+        this.reactTimer = null;
+        this.lastPointer = null;
+        this.hoveringMascot = false;
 
         if (!this.layer || !this.mascot || !this.panel) {
             return;
@@ -151,7 +153,7 @@ export class MagicPromptBox {
             }
         });
         this.input?.addEventListener('blur', () => {
-            if (!this.thinking) {
+            if (!this.thinking && !this.isReactiveState(this.mascot?.dataset.state)) {
                 this.setMascotState('idle');
                 this.setStatus('Chart copilot · built-in tools');
             }
@@ -176,6 +178,29 @@ export class MagicPromptBox {
 
         this.onPointerMove = (event) => this.scheduleEyeLook(event.clientX, event.clientY);
         window.addEventListener('pointermove', this.onPointerMove, { passive: true });
+
+        this.onMascotEnter = () => {
+            this.hoveringMascot = true;
+
+            if (this.isLockedState()) {
+                return;
+            }
+
+            this.setMascotState('happy');
+            this.setStatus('Hi! Need a hand?');
+            this.clearReactTimer();
+        };
+        this.onMascotLeave = () => {
+            this.hoveringMascot = false;
+
+            if (this.isLockedState()) {
+                return;
+            }
+
+            this.scheduleReactiveIdle(280);
+        };
+        this.mascot.addEventListener('pointerenter', this.onMascotEnter);
+        this.mascot.addEventListener('pointerleave', this.onMascotLeave);
 
         this.onResize = () => {
             if (this.resizeFrame !== null) {
@@ -377,6 +402,55 @@ export class MagicPromptBox {
         if (this.avatar) {
             this.avatar.dataset.state = state;
         }
+
+        if (!this.isReactiveState(state)) {
+            this.clearReactTimer();
+        }
+    }
+
+    isReactiveState(state) {
+        return ['curious', 'focused', 'happy', 'excited'].includes(state);
+    }
+
+    isLockedState() {
+        return ['thinking', 'error'].includes(this.mascot?.dataset.state);
+    }
+
+    restoreBaseState() {
+        if (this.isLockedState()) {
+            return;
+        }
+
+        if (this.hoveringMascot) {
+            this.setMascotState('happy');
+            this.setStatus('Hi! Need a hand?');
+
+            return;
+        }
+
+        const listening = this.isOpen && document.activeElement === this.input;
+        this.setMascotState(listening ? 'listening' : 'idle');
+        this.setStatus(listening ? 'Listening…' : 'Chart copilot · built-in tools');
+    }
+
+    clearReactTimer() {
+        if (this.reactTimer) {
+            clearTimeout(this.reactTimer);
+            this.reactTimer = null;
+        }
+    }
+
+    scheduleReactiveIdle(delay = 1400) {
+        this.clearReactTimer();
+        this.reactTimer = window.setTimeout(() => {
+            this.reactTimer = null;
+
+            if (this.isLockedState() || this.hoveringMascot) {
+                return;
+            }
+
+            this.restoreBaseState();
+        }, delay);
     }
 
     setStatus(text) {
@@ -385,10 +459,10 @@ export class MagicPromptBox {
         }
     }
 
-    // ---------------------------------------------------------------- eye tracking
+    // ---------------------------------------------------------------- eye tracking + cursor expressions
 
     scheduleEyeLook(clientX, clientY) {
-        if (this.reducedMotion || !this.mascotFace) {
+        if (!this.mascotFace) {
             return;
         }
 
@@ -418,18 +492,82 @@ export class MagicPromptBox {
             return;
         }
 
+        const now = performance.now();
+        let speed = 0;
+
+        if (this.lastPointer) {
+            const dt = now - this.lastPointer.t;
+
+            if (dt > 0) {
+                speed = Math.hypot(clientX - this.lastPointer.x, clientY - this.lastPointer.y) / dt;
+            }
+        }
+
+        this.lastPointer = { x: clientX, y: clientY, t: now };
+
         const cx = rect.left + rect.width / 2;
         const cy = rect.top + rect.height * 0.48;
         const dx = clientX - cx;
         const dy = clientY - cy;
         const distance = Math.hypot(dx, dy);
-        const strength = Math.min(1, distance / 150);
-        const maxShift = 2.5;
-        const px = distance > 0 ? (dx / distance) * maxShift * strength : 0;
-        const py = distance > 0 ? (dy / distance) * maxShift * strength : 0;
+        const nx = distance > 0 ? dx / distance : 0;
+        const ny = distance > 0 ? dy / distance : 0;
+        const strength = Math.min(1, distance / 110);
+        const maxShift = 2.1;
+        const px = nx * maxShift * strength;
+        const py = ny * maxShift * strength;
 
         this.mascotFace.style.setProperty('--ai-look-x', `${px.toFixed(2)}px`);
         this.mascotFace.style.setProperty('--ai-look-y', `${py.toFixed(2)}px`);
+        this.mascotFace.style.setProperty('--ai-tilt', `${(nx * 4.2).toFixed(2)}deg`);
+        this.mascotFace.style.setProperty('--ai-face-x', `${(nx * 0.9 * strength).toFixed(2)}px`);
+        this.mascotFace.style.setProperty('--ai-face-y', `${(ny * 0.7 * strength).toFixed(2)}px`);
+
+        this.reactToPointer({ nx, ny, distance, speed, rect });
+    }
+
+    reactToPointer({ nx, ny, distance, speed, rect }) {
+        if (this.isLockedState()) {
+            return;
+        }
+
+        if (this.hoveringMascot) {
+            this.setMascotState('happy');
+            this.setStatus('Hi! Need a hand?');
+            this.clearReactTimer();
+
+            return;
+        }
+
+        let next = 'curious';
+        const overMascot = distance <= Math.max(38, rect.width * 0.95);
+        const nearMascot = distance <= Math.max(105, rect.width * 2.35);
+
+        if (overMascot) {
+            next = 'happy';
+        } else if (speed >= 0.85) {
+            next = 'excited';
+        } else if (nearMascot) {
+            next = 'happy';
+        } else if (ny > 0.38) {
+            next = 'focused';
+        } else if (ny < -0.24 || Math.abs(nx) > 0.35) {
+            next = 'curious';
+        }
+
+        if (this.mascot.dataset.state !== next) {
+            this.setMascotState(next);
+
+            const statuses = {
+                curious: 'Curious…',
+                focused: 'Focused',
+                happy: 'Hi! Need a hand?',
+                excited: 'Ooh, let’s mark it!',
+            };
+            this.setStatus(statuses[next] || 'Chart copilot · built-in tools');
+        }
+
+        this.scheduleReactiveIdle(1400);
     }
 
     // ---------------------------------------------------------------- composer + mock conversation
@@ -513,9 +651,8 @@ export class MagicPromptBox {
         this.stateResetTimer = window.setTimeout(() => {
             this.stateResetTimer = null;
 
-            if (!this.thinking && document.activeElement !== this.input) {
-                this.setMascotState('idle');
-                this.setStatus('Chart copilot · built-in tools');
+            if (!this.thinking) {
+                this.restoreBaseState();
             }
         }, 1800);
     }
@@ -893,6 +1030,7 @@ export class MagicPromptBox {
     destroy() {
         clearTimeout(this.typingTimer);
         clearTimeout(this.stateResetTimer);
+        this.clearReactTimer();
         this.typingTimer = null;
         this.stateResetTimer = null;
 
@@ -907,6 +1045,8 @@ export class MagicPromptBox {
         }
 
         this.mascot?.removeEventListener('click', this.onMascotClick);
+        this.mascot?.removeEventListener('pointerenter', this.onMascotEnter);
+        this.mascot?.removeEventListener('pointerleave', this.onMascotLeave);
         document.removeEventListener('pointerdown', this.onDocPointerDown, true);
         document.removeEventListener('keydown', this.onKeydown, true);
         window.removeEventListener('pointermove', this.onPointerMove, { passive: true });

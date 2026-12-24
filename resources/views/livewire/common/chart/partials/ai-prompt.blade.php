@@ -8,9 +8,11 @@
             <svg viewBox="0 0 48 48" fill="none" class="ai-mascot__svg">
                 <circle class="ai-mascot__antenna-dot" cx="24" cy="4.6" r="2.35" />
                 <path class="ai-mascot__antenna" d="M24 7.1v3.4" />
-                <rect class="ai-mascot__ear" x="3.6" y="20.2" width="3.7" height="9" rx="1.85" />
-                <rect class="ai-mascot__ear" x="40.7" y="20.2" width="3.7" height="9" rx="1.85" />
+                <rect class="ai-mascot__ear ai-mascot__ear--left" x="3.6" y="20.2" width="3.7" height="9" rx="1.85" />
+                <rect class="ai-mascot__ear ai-mascot__ear--right" x="40.7" y="20.2" width="3.7" height="9" rx="1.85" />
                 <rect class="ai-mascot__visor" x="7" y="11.4" width="34" height="27.6" rx="10" />
+                <path class="ai-mascot__brow ai-mascot__brow--left" d="M13.6 17.2c1.7-.8 3.3-.8 4.8-.1" />
+                <path class="ai-mascot__brow ai-mascot__brow--right" d="M29.6 17.1c1.5-.7 3.1-.7 4.8.1" />
                 <g class="ai-mascot__eyes">
                     <g class="ai-mascot__eye">
                         <ellipse class="ai-mascot__eye-white" cx="17.2" cy="23.3" rx="3.7" ry="4.4" />
@@ -21,8 +23,14 @@
                         <circle class="ai-mascot__pupil" cx="30.8" cy="23.3" r="1.95" />
                     </g>
                 </g>
+                <ellipse class="ai-mascot__cheek ai-mascot__cheek--left" cx="12.7" cy="28.8" rx="2.6" ry="1.7" />
+                <ellipse class="ai-mascot__cheek ai-mascot__cheek--right" cx="35.3" cy="28.8" rx="2.6" ry="1.7" />
                 <path class="ai-mascot__mouth ai-mascot__mouth--idle" d="M18.8 31.7c1.7 2 3.4 2.9 5.2 2.9s3.5-.9 5.2-2.9" />
                 <circle class="ai-mascot__mouth ai-mascot__mouth--listening" cx="24" cy="33" r="1.85" />
+                <circle class="ai-mascot__mouth ai-mascot__mouth--curious" cx="24" cy="32.7" r="1.6" />
+                <path class="ai-mascot__mouth ai-mascot__mouth--focused" d="M21 32.7h6" />
+                <path class="ai-mascot__mouth ai-mascot__mouth--happy" d="M18.2 30.9c1.8 2.4 3.7 3.6 5.8 3.6s4-1.2 5.8-3.6" />
+                <path class="ai-mascot__mouth ai-mascot__mouth--excited" d="M17.8 30.5h12.4c-.5 3.4-2.8 5.3-6.2 5.3s-5.7-1.9-6.2-5.3z" />
                 <path class="ai-mascot__mouth ai-mascot__mouth--thinking" d="M20 33h8" />
                 <path class="ai-mascot__mouth ai-mascot__mouth--success" d="M17.8 30.8c1.8 2.7 3.9 4 6.2 4s4.4-1.3 6.2-4" />
                 <path class="ai-mascot__mouth ai-mascot__mouth--error" d="M19.5 34c1.5-1.8 3-2.6 4.5-2.6s3 .8 4.5 2.6" />
