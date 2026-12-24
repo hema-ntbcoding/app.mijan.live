@@ -33,6 +33,23 @@ const VIEWPORT_STORAGE_KEY = 'mijan:chart:viewport';
 const FAVORITES_STORAGE_KEY = 'mijan:chart:favorites';
 const CANVAS_SETTINGS_STORAGE_KEY = 'mijan:chart:canvas-settings';
 const CANVAS_SETTINGS_POPUP = 'chart-canvas-settings';
+const DRAWINGS_POPUP = 'chart-drawings-list';
+const DRAWING_LIST_TOOL_LABELS = {
+    trend_line: 'Trend line',
+    horizontal_line: 'Horizontal line',
+    vertical_line: 'Vertical line',
+    price_range: 'Price range',
+    long_position: 'Long position',
+    short_position: 'Short position',
+    fib_retracement: 'Fib retracement',
+    rectangle: 'Rectangle',
+    circle: 'Ellipse',
+    brush: 'Pencil',
+    pin_point: 'Pin point',
+    fvg_zone: 'FVG zone',
+    candle_marker: 'Candle marker',
+    text: 'Text note',
+};
 const DEFAULT_CANVAS_SETTINGS = Object.freeze({
     showTimer: true,
     showSpread: true,
@@ -171,6 +188,16 @@ export class ChartWorkspace {
         this.propsOpen = false;
         this.propEls = null;
         this.onPopupClosed = null;
+        this.drawingsToggleBtn = root.querySelector('[data-chart-drawings-toggle]');
+        this.drawingsCountEl = root.querySelector('[data-chart-drawings-count]');
+        this.drawingsPopupEl = root.querySelector('[data-chart-drawings-popup]');
+        this.drawingsListEl = root.querySelector('[data-chart-drawings-list]');
+        this.drawingsEmptyEl = root.querySelector('[data-chart-drawings-empty]');
+        this.drawingsPopupCountEl = root.querySelector('[data-chart-drawings-popup-count]');
+        this.drawingsListSignature = '';
+        this.drawingsFocusTimer = null;
+        this.onDrawingsPopupClosed = null;
+        this.onDrawingsListClick = null;
 
         try {
             const saved = window.localStorage.getItem(DRAW_DOCK_STORAGE_KEY);
@@ -254,6 +281,15 @@ export class ChartWorkspace {
 
             if (this.timeframePicker?.isOpen) {
                 this.timeframePicker.close({ focusTrigger: true });
+
+                return;
+            }
+
+            const popupStore = window.Alpine?.store?.('popup');
+
+            if (popupStore?.isOpen?.(DRAWINGS_POPUP)) {
+                popupStore.close(DRAWINGS_POPUP);
+                this.drawingsToggleBtn?.focus({ preventScroll: true });
 
                 return;
             }
@@ -1825,6 +1861,33 @@ export class ChartWorkspace {
         this.scopeBtn?.addEventListener('click', () => this.engine.toggleScope());
         this.drawToggleBtn?.addEventListener('click', () => this.toggleDrawDock());
         this.drawDockScrollEl?.addEventListener('scroll', () => this.updateDrawDockScrollHint(), { passive: true });
+        this.drawingsToggleBtn?.addEventListener('click', () => this.toggleDrawingsPopup());
+
+        this.onDrawingsListClick = (event) => {
+            const deleteBtn = event.target.closest?.('[data-chart-drawing-delete]');
+
+            if (deleteBtn) {
+                event.preventDefault();
+                event.stopPropagation();
+                this.deleteDrawingFromList(Number(deleteBtn.dataset.chartDrawingDelete));
+
+                return;
+            }
+
+            const selectBtn = event.target.closest?.('[data-chart-drawing-select]');
+
+            if (selectBtn) {
+                this.selectDrawingFromList(Number(selectBtn.dataset.chartDrawingSelect));
+            }
+        };
+        this.drawingsListEl?.addEventListener('click', this.onDrawingsListClick);
+
+        this.onDrawingsPopupClosed = (event) => {
+            if (event.detail === DRAWINGS_POPUP) {
+                this.syncDrawingsTrigger();
+            }
+        };
+        window.addEventListener('popup-closed', this.onDrawingsPopupClosed);
 
         if (typeof ResizeObserver !== 'undefined' && this.drawDockScrollEl) {
             this.dockResizeObserver = new ResizeObserver(() => this.updateDrawDockScrollHint());
@@ -1959,6 +2022,361 @@ export class ChartWorkspace {
                 this.drawHintEl.classList.add('hidden');
                 this.drawHintEl.classList.remove('inline-flex');
             }
+        }
+
+        this.syncDrawingsList(state);
+    }
+
+    // ---------------------------------------------------------------- drawings list drawer
+
+    toggleDrawingsPopup() {
+        const store = window.Alpine?.store?.('popup');
+
+        if (!store) {
+            return;
+        }
+
+        if (store.isOpen?.(DRAWINGS_POPUP)) {
+            this.closeDrawingsPopup({ focusTrigger: true });
+        } else {
+            this.openDrawingsPopup();
+        }
+    }
+
+    openDrawingsPopup() {
+        const store = window.Alpine?.store?.('popup');
+
+        if (!store) {
+            return;
+        }
+
+        if (this.propsOpen) {
+            this.closeDrawingProperties();
+        } else if (store.isOpen?.(DRAW_PROPS_POPUP)) {
+            store.close(DRAW_PROPS_POPUP);
+        }
+
+        if (store.isOpen?.(CANVAS_SETTINGS_POPUP)) {
+            store.close(CANVAS_SETTINGS_POPUP);
+        }
+
+        this.drawingsListSignature = '';
+        this.syncDrawingsList();
+        store.open(DRAWINGS_POPUP);
+        this.syncDrawingsTrigger();
+        clearTimeout(this.drawingsFocusTimer);
+        this.drawingsFocusTimer = window.setTimeout(() => {
+            this.drawingsFocusTimer = null;
+
+            if (!window.Alpine?.store?.('popup')?.isOpen?.(DRAWINGS_POPUP)) {
+                return;
+            }
+
+            const selectedRow = this.drawingsListEl?.querySelector('.chart-drawings-row.is-selected');
+            const firstRow = this.drawingsListEl?.querySelector('.chart-drawings-row-main');
+            const focusTarget = selectedRow?.querySelector('.chart-drawings-row-main') || firstRow;
+
+            if (focusTarget) {
+                focusTarget.focus({ preventScroll: true });
+            }
+
+            selectedRow?.scrollIntoView({ block: 'nearest' });
+        }, 90);
+    }
+
+    closeDrawingsPopup({ focusTrigger = false } = {}) {
+        const store = window.Alpine?.store?.('popup');
+
+        if (store?.isOpen?.(DRAWINGS_POPUP)) {
+            store.close(DRAWINGS_POPUP);
+        } else {
+            this.syncDrawingsTrigger();
+        }
+
+        if (focusTrigger) {
+            this.drawingsToggleBtn?.focus({ preventScroll: true });
+        }
+    }
+
+    syncDrawingsTrigger(state = null) {
+        const count = state?.count ?? this.engine?.drawings?.length ?? 0;
+        const isOpen = !!window.Alpine?.store?.('popup')?.isOpen?.(DRAWINGS_POPUP);
+
+        if (this.drawingsCountEl) {
+            this.drawingsCountEl.hidden = count === 0;
+            this.drawingsCountEl.textContent = count > 9 ? '9+' : String(count);
+        }
+
+        if (this.drawingsToggleBtn) {
+            this.drawingsToggleBtn.classList.toggle('is-active', isOpen);
+            this.drawingsToggleBtn.setAttribute('aria-expanded', isOpen ? 'true' : 'false');
+            this.drawingsToggleBtn.setAttribute('aria-label', count > 0 ? `Open drawings list (${count} drawing${count === 1 ? '' : 's'})` : 'Open drawings list');
+            this.drawingsToggleBtn.title = count > 0 ? `Drawings list (${count})` : 'Drawings list';
+        }
+    }
+
+    syncDrawingsList(state = null) {
+        if (!this.engine) {
+            return;
+        }
+
+        const drawings = this.engine.listDrawings({ latestFirst: true });
+        const selectedId = this.engine.selectedId ?? null;
+
+        this.syncDrawingsTrigger(state || { count: drawings.length });
+
+        if (this.drawingsPopupCountEl) {
+            this.drawingsPopupCountEl.textContent = String(drawings.length);
+        }
+
+        const hasDrawings = drawings.length > 0;
+
+        if (this.drawingsEmptyEl) {
+            this.drawingsEmptyEl.hidden = hasDrawings;
+        }
+
+        if (this.drawingsListEl) {
+            this.drawingsListEl.hidden = !hasDrawings;
+        }
+
+        const signature = JSON.stringify(drawings.map((drawing) => [
+            drawing.id,
+            drawing.tool,
+            drawing.label ?? null,
+            drawing.settings ?? null,
+            drawing.source ?? null,
+            drawing.timeframe ?? null,
+            drawing.visible !== false,
+            drawing.points ?? [],
+        ]));
+
+        if (signature !== this.drawingsListSignature) {
+            this.drawingsListSignature = signature;
+            this.renderDrawingsList(drawings);
+        }
+
+        this.applyDrawingsListSelection(selectedId);
+    }
+
+    renderDrawingsList(drawings) {
+        if (!this.drawingsListEl) {
+            return;
+        }
+
+        const fragment = document.createDocumentFragment();
+
+        drawings.forEach((drawing) => fragment.append(this.buildDrawingListRow(drawing)));
+        this.drawingsListEl.replaceChildren(fragment);
+    }
+
+    buildDrawingListRow(drawing) {
+        const color = drawingColor(drawing);
+        const safeColor = isHexColor(color) ? color : '#64748b';
+        const row = document.createElement('div');
+        row.className = 'chart-drawings-row';
+        row.dataset.chartDrawingId = String(drawing.id);
+        row.setAttribute('role', 'listitem');
+
+        const main = document.createElement('button');
+        main.type = 'button';
+        main.className = 'chart-drawings-row-main';
+        main.dataset.chartDrawingSelect = String(drawing.id);
+        main.setAttribute('aria-pressed', 'false');
+        main.title = 'Select drawing on chart';
+
+        const swatch = document.createElement('span');
+        swatch.className = 'chart-drawings-swatch';
+        swatch.style.setProperty('--drawing-color', safeColor);
+        swatch.style.backgroundColor = rgbaFromHex(safeColor, 0.14);
+        swatch.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 17L19 5" /><circle cx="5" cy="17" r="2" /><circle cx="19" cy="5" r="2" /></svg>';
+
+        const text = document.createElement('span');
+        text.className = 'chart-drawings-row-text';
+
+        const titleRow = document.createElement('span');
+        titleRow.className = 'chart-drawings-title-row';
+
+        const title = document.createElement('span');
+        title.className = 'chart-drawings-title';
+        title.textContent = this.drawingListTitle(drawing);
+        titleRow.append(title);
+
+        if (drawing.source === 'ai') {
+            const aiBadge = document.createElement('span');
+            aiBadge.className = 'chart-drawings-ai';
+            aiBadge.textContent = 'AI';
+            aiBadge.title = 'Marked by Trader Bot';
+            titleRow.append(aiBadge);
+        }
+
+        if (drawing.timeframe) {
+            const tfBadge = document.createElement('span');
+            tfBadge.className = 'chart-drawings-tf';
+            tfBadge.textContent = drawing.timeframe;
+            titleRow.append(tfBadge);
+        }
+
+        const subtitle = document.createElement('span');
+        subtitle.className = 'chart-drawings-sub';
+        subtitle.textContent = this.drawingListMeta(drawing);
+
+        text.append(titleRow, subtitle);
+
+        const selectedMark = document.createElement('span');
+        selectedMark.className = 'chart-drawings-selected-mark';
+        selectedMark.setAttribute('aria-hidden', 'true');
+        selectedMark.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7" /></svg>';
+
+        main.append(swatch, text, selectedMark);
+
+        const remove = document.createElement('button');
+        remove.type = 'button';
+        remove.className = 'chart-drawings-row-delete';
+        remove.dataset.chartDrawingDelete = String(drawing.id);
+        remove.setAttribute('aria-label', `Delete ${this.drawingListTitle(drawing)}`);
+        remove.title = 'Delete drawing';
+        remove.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16" /><path d="M9 7V4.5h6V7" /><path d="M6.5 7l.9 12.5h9.2L17.5 7" /><path d="M10 11v5M14 11v5" /></svg>';
+
+        row.append(main, remove);
+
+        return row;
+    }
+
+    applyDrawingsListSelection(selectedId) {
+        if (!this.drawingsListEl) {
+            return;
+        }
+
+        this.drawingsListEl.querySelectorAll('[data-chart-drawing-id]').forEach((row) => {
+            const selected = selectedId !== null && selectedId !== undefined && Number(row.dataset.chartDrawingId) === Number(selectedId);
+            row.classList.toggle('is-selected', selected);
+            const main = row.querySelector('[data-chart-drawing-select]');
+
+            if (main) {
+                main.setAttribute('aria-pressed', selected ? 'true' : 'false');
+                main.title = selected ? 'Selected on chart' : 'Select drawing on chart';
+            }
+        });
+    }
+
+    drawingListTitle(drawing) {
+        const settings = drawing?.settings && typeof drawing.settings === 'object' ? drawing.settings : {};
+        const label = typeof drawing?.label === 'string' ? drawing.label.trim() : '';
+        const text = typeof settings.text === 'string' ? settings.text.trim() : '';
+        const settingLabel = typeof settings.label === 'string' ? settings.label.trim() : '';
+
+        return label || text || settingLabel || DRAWING_LIST_TOOL_LABELS[drawing?.tool] || 'Drawing';
+    }
+
+    drawingListMeta(drawing) {
+        const tool = drawing?.tool || '';
+        const toolLabel = DRAWING_LIST_TOOL_LABELS[tool] || 'Drawing';
+        const settings = drawing?.settings && typeof drawing.settings === 'object' ? drawing.settings : {};
+        const points = Array.isArray(drawing?.points) ? drawing.points : [];
+        const fmt = (value) => {
+            const number = Number(value);
+
+            if (!Number.isFinite(number)) {
+                return '—';
+            }
+
+            return number.toFixed(Math.max(0, Math.min(8, Number(this.digits) || 2)));
+        };
+        let detail = '';
+
+        if (tool === 'fvg_zone') {
+            const prices = points.map((point) => Number(point.price)).filter(Number.isFinite);
+
+            if (prices.length >= 2) {
+                detail = `${fmt(Math.max(...prices))} – ${fmt(Math.min(...prices))}`;
+            }
+        } else if (tool === 'candle_marker') {
+            const pattern = typeof settings.pattern === 'string' ? settings.pattern.replaceAll('_', ' ') : '';
+            const price = points[0] ? fmt(points[0].price) : '';
+
+            if (pattern) {
+                detail = pattern;
+            } else if (settings.direction) {
+                detail = String(settings.direction);
+            }
+
+            if (price) {
+                detail = detail ? `${detail} · ${price}` : price;
+            }
+        } else if ((tool === 'long_position' || tool === 'short_position') && points.length >= 3) {
+            detail = `Entry ${fmt(points[0].price)} · Target ${fmt(points[1].price)} · Stop ${fmt(points[2].price)}`;
+        } else if (points.length === 1 && Number.isFinite(Number(points[0]?.price))) {
+            detail = fmt(points[0].price);
+        } else if (points.length >= 2) {
+            const prices = points.map((point) => Number(point.price)).filter(Number.isFinite);
+
+            if (prices.length >= 2) {
+                detail = `${fmt(Math.min(...prices))} – ${fmt(Math.max(...prices))}`;
+            }
+        }
+
+        let meta = toolLabel;
+
+        if (detail) {
+            meta += ` · ${detail}`;
+        }
+
+        if (drawing?.visible === false) {
+            meta += ' · Hidden';
+        }
+
+        return meta;
+    }
+
+    async selectDrawingFromList(id) {
+        if (!this.engine || !Number.isFinite(id)) {
+            return;
+        }
+
+        const drawing = this.engine.findDrawing(id);
+
+        if (!drawing) {
+            this.syncDrawingsList();
+
+            return;
+        }
+
+        if (this.engine.tool !== 'cursor') {
+            this.engine.setTool?.('cursor');
+        }
+
+        await this.focusDrawingForAi(id);
+        this.syncDrawingsList();
+
+        if (window.innerWidth < 640) {
+            this.closeDrawingsPopup();
+        }
+    }
+
+    async deleteDrawingFromList(id) {
+        if (!this.engine || !Number.isFinite(id)) {
+            return;
+        }
+
+        const drawing = this.engine.findDrawing(id);
+
+        if (!drawing) {
+            this.syncDrawingsList();
+
+            return;
+        }
+
+        const deleteBtn = this.drawingsListEl?.querySelector(`[data-chart-drawing-delete="${id}"]`);
+
+        if (deleteBtn) {
+            deleteBtn.disabled = true;
+            deleteBtn.classList.add('is-busy');
+        }
+
+        try {
+            await this.engine.deleteDrawings([id]);
+        } finally {
+            this.syncDrawingsList();
         }
     }
 
@@ -4160,6 +4578,23 @@ export class ChartWorkspace {
         if (this.onPopupClosed) {
             window.removeEventListener('popup-closed', this.onPopupClosed);
             this.onPopupClosed = null;
+        }
+
+        if (this.onDrawingsPopupClosed) {
+            window.removeEventListener('popup-closed', this.onDrawingsPopupClosed);
+            this.onDrawingsPopupClosed = null;
+        }
+
+        clearTimeout(this.drawingsFocusTimer);
+        this.drawingsFocusTimer = null;
+
+        if (this.onDrawingsListClick && this.drawingsListEl) {
+            this.drawingsListEl.removeEventListener('click', this.onDrawingsListClick);
+            this.onDrawingsListClick = null;
+        }
+
+        if (window.Alpine?.store?.('popup')?.isOpen?.(DRAWINGS_POPUP)) {
+            window.Alpine.store('popup').close(DRAWINGS_POPUP);
         }
 
         if (this.onToolbarResize) {

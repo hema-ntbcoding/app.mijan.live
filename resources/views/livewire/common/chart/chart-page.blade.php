@@ -57,6 +57,12 @@
                         OHLC
                     </button>
 
+                    <button type="button" data-chart-drawings-toggle data-chart-toolbar-item aria-haspopup="dialog" aria-expanded="false" aria-controls="chart-drawings-popup" aria-label="Open drawings list" title="Drawings list"
+                            class="chart-drawings-toggle relative flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-lg border border-slate-200 text-slate-500 transition hover:bg-slate-100 hover:text-slate-800 dark:border-slate-700 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-100">
+                        <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 6h12M8 12h12M8 18h12" /><circle cx="4" cy="6" r="1" /><circle cx="4" cy="12" r="1" /><circle cx="4" cy="18" r="1" /></svg>
+                        <span data-chart-drawings-count hidden class="chart-drawings-count">0</span>
+                    </button>
+
                     <button type="button" data-chart-volume-toggle data-chart-toolbar-item aria-label="Hide volume" title="Hide volume" aria-pressed="true"
                             class="chart-volume-toggle is-active flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-lg border border-slate-200 text-slate-500 transition hover:bg-slate-100 hover:text-slate-800 dark:border-slate-700 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-100">
                         <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20v-6M9 20V9M14 20v-8M19 20V5" /><path d="M3 20h18" /></svg>
@@ -518,6 +524,41 @@
                             </button>
                         </div>
                     </x-slot:footer>
+                </x-popup>
+            </div>
+
+            {{-- Drawings list: right drawer on desktop, bottom sheet on mobile — opened from the toolbar list icon --}}
+            <div id="chart-drawings-popup" data-chart-drawings-popup>
+                <x-popup name="chart-drawings-list" :drawer="true" :mobile-sheet="true" size="sm" :title="false" :closable="false">
+                    <x-slot:header>
+                        <div class="flex items-center gap-2.5 border-b border-slate-100 bg-white px-3.5 pb-2.5 pt-7 sm:pt-2.5 dark:border-slate-800 dark:bg-slate-900">
+                            <span class="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-emerald-500 to-teal-600 text-white shadow-md shadow-emerald-500/25">
+                                <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 6h12M8 12h12M8 18h12" /><circle cx="4" cy="6" r="1" /><circle cx="4" cy="12" r="1" /><circle cx="4" cy="18" r="1" /></svg>
+                            </span>
+                            <div class="min-w-0 flex-1">
+                                <div class="flex items-center gap-2">
+                                    <h3 id="modal-title-chart-drawings-list" class="truncate text-sm font-black tracking-tight text-slate-800 dark:text-white">Drawings</h3>
+                                    <span data-chart-drawings-popup-count class="chart-drawings-header-count">0</span>
+                                </div>
+                                <p class="mt-0.5 truncate text-[10px] font-bold tracking-wide text-slate-400 uppercase dark:text-slate-500">Select or delete drawings</p>
+                            </div>
+                            <button type="button" @click="$store.popup.close('chart-drawings-list')" aria-label="Close drawings list"
+                                    class="flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-full text-slate-400 transition hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200">
+                                <x-heroicon-o-x-mark class="h-4 w-4" />
+                            </button>
+                        </div>
+                    </x-slot:header>
+
+                    <div class="chart-drawings-panel">
+                        <div data-chart-drawings-empty class="chart-drawings-empty">
+                            <span class="chart-drawings-empty-icon" aria-hidden="true">
+                                <svg class="h-6 w-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h4L19 9l-4-4L4 16v4Z" /><path d="M13.5 6.5l4 4" /><path d="M4 20l3.2-.8" /></svg>
+                            </span>
+                            <p class="chart-drawings-empty-title">No drawings yet</p>
+                            <p class="chart-drawings-empty-text">Chart pe abhi koi drawing nahi hai. Tools dock se draw karo ya Trader Bot se mark karwao.</p>
+                        </div>
+                        <div data-chart-drawings-list class="chart-drawings-list" role="list" aria-label="Chart drawings" hidden></div>
+                    </div>
                 </x-popup>
             </div>
 
