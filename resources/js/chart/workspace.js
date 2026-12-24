@@ -12,6 +12,7 @@ import { drawingColor } from './drawings/painter';
 import { distanceFromValue, formatMoney, normalizePositionSettings, positionMetrics, stopPriceFor, targetPriceFor, valueFromDistance } from './drawings/position';
 import { COLOR_PALETTE, DEFAULT_FONT_SIZE, FIB_LEVEL_LIMIT, FIB_MAX_LEVELS, FIB_MIN_LEVELS, clamp, coordinateRows, fibLevelsFor, isPositionTool, styleCapabilities, toolDef } from './drawings/tools';
 import { InstrumentPicker } from './instrument-picker';
+import { MagicPromptBox } from './magic-prompt';
 import { QuoteLayer, QUOTE_PILL_EDGE } from './quote-layer';
 import { TimeframePicker } from './timeframe-picker';
 import { isDark, palette } from './theme';
@@ -280,6 +281,7 @@ export class ChartWorkspace {
         this.bindDrawingToolbar();
         this.initFavorites();
         this.initViewControls();
+        this.magicPrompt = new MagicPromptBox(this);
         this.initToolbar();
         this.syncToolbar();
 
@@ -763,6 +765,7 @@ export class ChartWorkspace {
 
     syncToolbar() {
         this.timeframePicker?.setValue(this.timeframe);
+        this.magicPrompt?.syncContext();
         window.requestAnimationFrame(() => this.updateToolbarScroll());
     }
 
@@ -4168,6 +4171,8 @@ export class ChartWorkspace {
             window.Alpine?.store?.('popup')?.close?.(DRAW_PROPS_POPUP);
         }
 
+        this.magicPrompt?.destroy();
+        this.magicPrompt = null;
         this.instrumentPicker?.destroy();
         this.instrumentPicker = null;
         this.timeframePicker?.destroy();

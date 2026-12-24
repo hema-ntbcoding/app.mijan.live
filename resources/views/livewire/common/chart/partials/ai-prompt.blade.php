@@ -1,0 +1,172 @@
+{{-- Mijan AI — floating mascot + Magic Prompt Box (UI shell; model gateway attaches in the next step) --}}
+<div data-ai-layer class="ai-layer">
+
+    {{-- Floating brand mascot: eyes follow the cursor, click opens the prompt box --}}
+    <button type="button" data-ai-mascot class="ai-mascot" aria-label="Ask Mijan AI" aria-expanded="false" aria-controls="mijan-ai-prompt" title="Ask Mijan AI · Alt+A" data-state="idle">
+        <span class="ai-mascot__halo" aria-hidden="true"></span>
+        <span class="ai-mascot__face" aria-hidden="true">
+            <svg viewBox="0 0 48 48" fill="none" class="ai-mascot__svg">
+                <circle class="ai-mascot__antenna-dot" cx="24" cy="4.6" r="2.35" />
+                <path class="ai-mascot__antenna" d="M24 7.1v3.4" />
+                <rect class="ai-mascot__ear" x="3.6" y="20.2" width="3.7" height="9" rx="1.85" />
+                <rect class="ai-mascot__ear" x="40.7" y="20.2" width="3.7" height="9" rx="1.85" />
+                <rect class="ai-mascot__visor" x="7" y="11.4" width="34" height="27.6" rx="10" />
+                <g class="ai-mascot__eyes">
+                    <g class="ai-mascot__eye">
+                        <ellipse class="ai-mascot__eye-white" cx="17.2" cy="23.3" rx="3.7" ry="4.4" />
+                        <circle class="ai-mascot__pupil" cx="17.2" cy="23.3" r="1.95" />
+                    </g>
+                    <g class="ai-mascot__eye">
+                        <ellipse class="ai-mascot__eye-white" cx="30.8" cy="23.3" rx="3.7" ry="4.4" />
+                        <circle class="ai-mascot__pupil" cx="30.8" cy="23.3" r="1.95" />
+                    </g>
+                </g>
+                <path class="ai-mascot__mouth ai-mascot__mouth--idle" d="M18.8 31.7c1.7 2 3.4 2.9 5.2 2.9s3.5-.9 5.2-2.9" />
+                <circle class="ai-mascot__mouth ai-mascot__mouth--listening" cx="24" cy="33" r="1.85" />
+                <path class="ai-mascot__mouth ai-mascot__mouth--thinking" d="M20 33h8" />
+                <path class="ai-mascot__mouth ai-mascot__mouth--success" d="M17.8 30.8c1.8 2.7 3.9 4 6.2 4s4.4-1.3 6.2-4" />
+                <path class="ai-mascot__mouth ai-mascot__mouth--error" d="M19.5 34c1.5-1.8 3-2.6 4.5-2.6s3 .8 4.5 2.6" />
+            </svg>
+        </span>
+        <span class="ai-mascot__spark" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.7 5.3L19 10l-5.3 1.7L12 17l-1.7-5.3L5 10l5.3-1.7L12 3z" /></svg>
+        </span>
+        <span class="ai-mascot__pill" aria-hidden="true">
+            <span>Ask AI</span>
+            <kbd>Alt A</kbd>
+        </span>
+    </button>
+
+    <section id="mijan-ai-prompt" data-ai-prompt class="ai-prompt" role="dialog" aria-modal="false" aria-labelledby="mijan-ai-title" hidden>
+        <header class="ai-prompt__header" data-ai-drag>
+            <span class="ai-prompt__grip" aria-hidden="true"><span></span><span></span><span></span><span></span><span></span><span></span></span>
+            <span class="ai-avatar" data-ai-avatar data-state="idle" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none">
+                    <circle cx="12" cy="2.8" r="1.5" fill="currentColor" />
+                    <path d="M12 4.5v1.2" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" />
+                    <rect x="2.4" y="10.2" width="1.9" height="4.6" rx="0.95" fill="currentColor" fill-opacity=".85" />
+                    <rect x="19.7" y="10.2" width="1.9" height="4.6" rx="0.95" fill="currentColor" fill-opacity=".85" />
+                    <rect x="4.3" y="5.5" width="15.4" height="13.9" rx="4.7" fill="currentColor" fill-opacity=".2" stroke="currentColor" stroke-width="1.7" />
+                    <circle cx="9.1" cy="11.9" r="1.45" fill="currentColor" />
+                    <circle cx="14.9" cy="11.9" r="1.45" fill="currentColor" />
+                    <path d="M9.5 16h5" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" />
+                </svg>
+            </span>
+            <div class="ai-prompt__heading">
+                <h3 id="mijan-ai-title" class="ai-prompt__title">Mijan AI <span class="ai-prompt__badge">Magic</span></h3>
+                <p class="ai-prompt__subtitle" data-ai-status>Chart copilot · built-in tools</p>
+            </div>
+            <div class="ai-prompt__actions">
+                <div class="ai-model" data-ai-model>
+                    <button type="button" data-ai-model-trigger class="ai-model__trigger" aria-haspopup="listbox" aria-expanded="false" aria-label="AI model: Auto">
+                        <span class="ai-model__spark" aria-hidden="true">✦</span>
+                        <span data-ai-model-label>Auto</span>
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6" /></svg>
+                    </button>
+                    <div data-ai-model-menu class="ai-model__menu" role="listbox" aria-label="Choose AI model" hidden>
+                        <button type="button" role="option" class="ai-model__option" data-ai-model-option="auto" data-model-label="Auto" aria-selected="true">
+                            <span class="ai-model__option-icon ai-model__option-icon--auto" aria-hidden="true">✦</span>
+                            <span class="ai-model__option-copy"><strong>Auto <em>Smart route</em></strong><small>Best model for every chart task</small></span>
+                            <svg class="ai-model__check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.2 4.2L19 7" /></svg>
+                        </button>
+                        <button type="button" role="option" class="ai-model__option" data-ai-model-option="deepseek" data-model-label="DeepSeek" aria-selected="false">
+                            <span class="ai-model__option-icon ai-model__option-icon--deepseek" aria-hidden="true">D</span>
+                            <span class="ai-model__option-copy"><strong>DeepSeek <em>Reasoning</em></strong><small>Fast analysis &amp; tool planning</small></span>
+                            <svg class="ai-model__check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.2 4.2L19 7" /></svg>
+                        </button>
+                        <button type="button" role="option" class="ai-model__option" data-ai-model-option="gemini" data-model-label="Gemini" aria-selected="false">
+                            <span class="ai-model__option-icon ai-model__option-icon--gemini" aria-hidden="true">G</span>
+                            <span class="ai-model__option-copy"><strong>Gemini <em>Vision</em></strong><small>Chart images &amp; pattern understanding</small></span>
+                            <svg class="ai-model__check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.2 4.2L19 7" /></svg>
+                        </button>
+                        <button type="button" role="option" class="ai-model__option" data-ai-model-option="chatgpt" data-model-label="ChatGPT" aria-selected="false">
+                            <span class="ai-model__option-icon ai-model__option-icon--chatgpt" aria-hidden="true">C</span>
+                            <span class="ai-model__option-copy"><strong>ChatGPT <em>All-round</em></strong><small>Clear explanations &amp; actions</small></span>
+                            <svg class="ai-model__check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.2 4.2L19 7" /></svg>
+                        </button>
+                        <button type="button" role="option" class="ai-model__option" data-ai-model-option="claude" data-model-label="Claude" aria-selected="false">
+                            <span class="ai-model__option-icon ai-model__option-icon--claude" aria-hidden="true">C</span>
+                            <span class="ai-model__option-copy"><strong>Claude <em>Precise</em></strong><small>Careful chart reasoning</small></span>
+                            <svg class="ai-model__check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.2 4.2L19 7" /></svg>
+                        </button>
+                    </div>
+                </div>
+                <button type="button" data-ai-reset class="ai-icon-btn" aria-label="Start new chat" title="New chat">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12a8 8 0 1 0 2.3-5.6L4 8.6" /><path d="M4 4v4.6h4.6" /></svg>
+                </button>
+                <button type="button" data-ai-close class="ai-icon-btn" aria-label="Minimize AI prompt" title="Minimize (Esc)">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 12h12" /></svg>
+                </button>
+            </div>
+        </header>
+
+        <div class="ai-prompt__context">
+            <span class="ai-context-label">Context</span>
+            <span class="ai-context-chip" data-ai-context-symbol title="Current chart instrument">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h10" /></svg>
+                <span data-ai-context-symbol-label>—</span>
+            </span>
+            <span class="ai-context-chip ai-context-chip--tf" data-ai-context-timeframe title="Current timeframe">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8.2" /><path d="M12 7.6V12l3 1.8" /></svg>
+                <span data-ai-context-timeframe-label>—</span>
+            </span>
+            <span class="ai-context-chip ai-context-chip--tools" title="AI uses built-in chart tools first">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l1.7 5.3L19 10l-5.3 1.7L12 17l-1.7-5.3L5 10l5.3-1.7L12 3z" /></svg>
+                Built-in tools
+            </span>
+        </div>
+
+        <div class="ai-prompt__messages" data-ai-messages role="log" aria-live="polite">
+            <div class="ai-welcome" data-ai-welcome>
+                <div class="ai-welcome__orb" aria-hidden="true">
+                    <span class="ai-welcome__orb-ring"></span>
+                    <span class="ai-welcome__orb-core">✦</span>
+                </div>
+                <p class="ai-welcome__title">What should I mark on this chart?</p>
+                <p class="ai-welcome__text">I can scan price action, find zones and place markings using your built-in chart tools.</p>
+                <div class="ai-suggestions" data-ai-suggestions>
+                    <button type="button" class="ai-suggestion" data-ai-suggestion="Mark FVG zones on the visible chart">
+                        <span class="ai-suggestion__icon ai-suggestion__icon--emerald" aria-hidden="true">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="6" width="16" height="5" rx="1.6" /><rect x="4" y="13" width="16" height="5" rx="1.6" /></svg>
+                        </span>
+                        <span class="ai-suggestion__copy"><strong>Mark FVG zones</strong><small>Visible price imbalance</small></span>
+                    </button>
+                    <button type="button" class="ai-suggestion" data-ai-suggestion="Find bullish engulfing candles on the visible chart">
+                        <span class="ai-suggestion__icon ai-suggestion__icon--amber" aria-hidden="true">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M7 8v10M7 6v2M4.6 10h4.8v6H4.6zM17 4v12M17 18v-2M14.6 8h4.8v8h-4.8z" /></svg>
+                        </span>
+                        <span class="ai-suggestion__copy"><strong>Find bullish engulfing</strong><small>Highlight candle patterns</small></span>
+                    </button>
+                    <button type="button" class="ai-suggestion" data-ai-suggestion="Highlight key support and resistance levels on this chart">
+                        <span class="ai-suggestion__icon ai-suggestion__icon--sky" aria-hidden="true">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8h16M4 16h16" /><path d="M8 8v8M16 16V8" /></svg>
+                        </span>
+                        <span class="ai-suggestion__copy"><strong>Key support &amp; resistance</strong><small>Map important levels</small></span>
+                    </button>
+                    <button type="button" class="ai-suggestion" data-ai-suggestion="Explain the current price structure and what to watch next">
+                        <span class="ai-suggestion__icon ai-suggestion__icon--violet" aria-hidden="true">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 18l5-5 3.5 3.5L20 8" /><path d="M15 8h5v5" /></svg>
+                        </span>
+                        <span class="ai-suggestion__copy"><strong>Explain structure</strong><small>Read the current setup</small></span>
+                    </button>
+                </div>
+            </div>
+        </div>
+
+        <form class="ai-composer" data-ai-form autocomplete="off">
+            <div class="ai-composer__box">
+                <textarea data-ai-input rows="1" maxlength="600" placeholder="Ask Mijan AI to mark, scan or explain…" aria-label="Ask Mijan AI"></textarea>
+                <button type="button" data-ai-stop class="ai-composer__stop" aria-label="Stop generating" title="Stop" hidden>
+                    <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="7" y="7" width="10" height="10" rx="2.2" /></svg>
+                </button>
+                <button type="submit" data-ai-send class="ai-composer__send" aria-label="Send prompt" title="Send" disabled>
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5" /><path d="M6 11l6-6 6 6" /></svg>
+                </button>
+            </div>
+            <div class="ai-composer__meta">
+                <span>Enter to send · Shift+Enter for a new line</span>
+                <span class="ai-composer__disclaimer">AI can make mistakes</span>
+            </div>
+        </form>
+    </section>
+</div>

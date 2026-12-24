@@ -231,6 +231,8 @@
                     <svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 8h9M16.5 8H21M3 16h4.5M12 16h9" /><circle cx="14.25" cy="8" r="2.1" /><circle cx="9.75" cy="16" r="2.1" /></svg>
                     <span>Edit</span>
                 </button>
+
+                @include('livewire.common.chart.partials.ai-prompt')
             </div>
 
             {{-- Drawing properties: side drawer on desktop, bottom sheet on mobile --}}
