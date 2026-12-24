@@ -19,6 +19,10 @@ class DrawingService
 
     private const MAX_PRICE = 1000000000;
 
+    private const MAX_FIB_LEVELS = 24;
+
+    private const FIB_LEVEL_LIMIT = 100.0;
+
     /**
      * @return array<int, array<string, mixed>>
      */
@@ -280,6 +284,48 @@ class DrawingService
             }
 
             $clean['text'] = $text;
+        }
+
+        if ($tool === DrawingTool::FibRetracement && array_key_exists('fibLevels', $settings)) {
+            $levels = $settings['fibLevels'];
+
+            if (! is_array($levels) || ! array_is_list($levels)) {
+                throw ValidationException::withMessages(['settings.fibLevels' => 'Fibonacci levels must be a list of numbers.']);
+            }
+
+            if (count($levels) < 1 || count($levels) > self::MAX_FIB_LEVELS) {
+                throw ValidationException::withMessages(['settings.fibLevels' => 'Fibonacci levels must contain between 1 and '.self::MAX_FIB_LEVELS.' values.']);
+            }
+
+            $cleanLevels = [];
+
+            foreach ($levels as $index => $level) {
+                if (! is_numeric($level) || ! is_finite((float) $level)) {
+                    throw ValidationException::withMessages(['settings.fibLevels' => 'Fibonacci level #'.($index + 1).' must be a number.']);
+                }
+
+                $value = round((float) $level, 6);
+
+                if ($value < -self::FIB_LEVEL_LIMIT || $value > self::FIB_LEVEL_LIMIT) {
+                    throw ValidationException::withMessages(['settings.fibLevels' => 'Fibonacci levels must be between -'.self::FIB_LEVEL_LIMIT.' and '.self::FIB_LEVEL_LIMIT.'.']);
+                }
+
+                $exists = false;
+
+                foreach ($cleanLevels as $existing) {
+                    if (abs($existing - $value) < 1e-6) {
+                        $exists = true;
+                        break;
+                    }
+                }
+
+                if (! $exists) {
+                    $cleanLevels[] = $value;
+                }
+            }
+
+            sort($cleanLevels, SORT_NUMERIC);
+            $clean['fibLevels'] = $cleanLevels;
         }
 
         return $clean;

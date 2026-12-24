@@ -10,7 +10,7 @@ import { fetchCandles } from './api';
 import { DrawingEngine } from './drawings/engine';
 import { drawingColor } from './drawings/painter';
 import { distanceFromValue, formatMoney, normalizePositionSettings, positionMetrics, stopPriceFor, targetPriceFor, valueFromDistance } from './drawings/position';
-import { COLOR_PALETTE, DEFAULT_FONT_SIZE, clamp, coordinateRows, isPositionTool, styleCapabilities, toolDef } from './drawings/tools';
+import { COLOR_PALETTE, DEFAULT_FONT_SIZE, FIB_LEVEL_LIMIT, FIB_MAX_LEVELS, FIB_MIN_LEVELS, clamp, coordinateRows, fibLevelsFor, isPositionTool, styleCapabilities, toolDef } from './drawings/tools';
 import { InstrumentPicker } from './instrument-picker';
 import { QuoteLayer, QUOTE_PILL_EDGE } from './quote-layer';
 import { TimeframePicker } from './timeframe-picker';
@@ -1851,6 +1851,11 @@ export class ChartWorkspace {
             tpHintEl: popupEl?.querySelector('[data-chart-prop-tp-hint]'),
             showLabelsEl: popupEl?.querySelector('[data-chart-prop-show-labels]'),
             showAxisLabelsEl: popupEl?.querySelector('[data-chart-prop-show-axis-labels]'),
+            fibCountEl: popupEl?.querySelector('[data-chart-prop-fib-count]'),
+            fibLevelsEl: popupEl?.querySelector('[data-chart-prop-fib-levels]'),
+            fibInputEl: popupEl?.querySelector('[data-chart-prop-fib-input]'),
+            fibAddBtn: popupEl?.querySelector('[data-chart-prop-fib-add]'),
+            fibErrorEl: popupEl?.querySelector('[data-chart-prop-fib-error]'),
             resetBtn: popupEl?.querySelector('[data-chart-prop-reset]'),
         };
 
@@ -1900,6 +1905,22 @@ export class ChartWorkspace {
             this.engine?.applySelectedSettings({ fill: event.target.checked });
         });
 
+        els.fibLevelsEl?.addEventListener('click', (event) => {
+            const chip = event.target.closest('[data-chart-prop-fib-remove]');
+
+            if (chip) {
+                this.removeFibLevel(Number(chip.dataset.chartPropFibRemove));
+            }
+        });
+        els.fibAddBtn?.addEventListener('click', () => this.addFibLevelFromInput());
+        els.fibInputEl?.addEventListener('keydown', (event) => {
+            if (event.key === 'Enter') {
+                event.preventDefault();
+                this.addFibLevelFromInput();
+            }
+        });
+        els.fibInputEl?.addEventListener('input', () => this.setFibError(''));
+
         els.showLabelsEl?.addEventListener('change', (event) => {
             this.engine?.applySelectedSettings({ showLabels: event.target.checked });
         });
@@ -1929,7 +1950,10 @@ export class ChartWorkspace {
             this.engine?.applySelectedSettings({ fontSize: Number(event.target.value) });
         });
 
-        els.resetBtn?.addEventListener('click', () => this.engine?.resetSelectedSettings());
+        els.resetBtn?.addEventListener('click', () => {
+            this.setFibError('');
+            this.engine?.resetSelectedSettings();
+        });
 
         els.amountEl?.addEventListener('change', (event) => {
             const drawing = this.engine?.selected;
@@ -2059,6 +2083,7 @@ export class ChartWorkspace {
             return;
         }
 
+        this.fibDrawingId = null;
         this.propsOpen = true;
         this.syncPropsPanel();
         store.open(DRAW_PROPS_POPUP);
@@ -2104,6 +2129,10 @@ export class ChartWorkspace {
 
         if (caps.position) {
             this.syncPositionSection(drawing);
+        }
+
+        if (caps.fib) {
+            this.syncFibSection(drawing);
         }
 
         if (els.emptyEl) {
@@ -2152,6 +2181,146 @@ export class ChartWorkspace {
             els.fontSizeEl.value = String(fontSize);
         }
         this.updateFontSizeReadout(fontSize);
+    }
+
+    formatFibLevel(level) {
+        const rounded = Math.round(Number(level) * 1e6) / 1e6;
+
+        return Number.isFinite(rounded) ? String(rounded) : '';
+    }
+
+    setFibError(message) {
+        const errorEl = this.propEls?.fibErrorEl;
+
+        if (errorEl) {
+            errorEl.textContent = message || '';
+        }
+    }
+
+    syncFibSection(drawing) {
+        const els = this.propEls;
+
+        if (!els?.fibLevelsEl) {
+            return;
+        }
+
+        this.setFibError('');
+
+        if (this.fibDrawingId !== drawing.id) {
+            this.fibDrawingId = drawing.id;
+
+            if (els.fibInputEl) {
+                els.fibInputEl.value = '';
+            }
+        }
+
+        const levels = fibLevelsFor(drawing.settings);
+        els.fibLevelsEl.textContent = '';
+
+        levels.forEach((level) => {
+            const label = this.formatFibLevel(level);
+            const chip = document.createElement('button');
+
+            chip.type = 'button';
+            chip.className = 'chart-prop-fib-chip';
+            chip.dataset.chartPropFibRemove = String(level);
+            chip.title = `Remove level ${label}`;
+            chip.setAttribute('aria-label', `Remove Fibonacci level ${label}`);
+
+            const text = document.createElement('span');
+            text.textContent = label;
+
+            const remove = document.createElement('span');
+            remove.className = 'chart-prop-fib-x';
+            remove.setAttribute('aria-hidden', 'true');
+            remove.textContent = '×';
+
+            chip.append(text, remove);
+            els.fibLevelsEl.appendChild(chip);
+        });
+
+        if (els.fibCountEl) {
+            els.fibCountEl.textContent = `${levels.length} ${levels.length === 1 ? 'level' : 'levels'}`;
+        }
+    }
+
+    addFibLevelFromInput() {
+        const drawing = this.engine?.selected;
+
+        if (!drawing || drawing.tool !== 'fib_retracement') {
+            return;
+        }
+
+        const input = this.propEls?.fibInputEl;
+        const raw = String(input?.value ?? '').trim().replace(',', '.');
+
+        if (raw === '') {
+            this.setFibError('Enter a level first.');
+
+            return;
+        }
+
+        const value = Number(raw);
+
+        if (!Number.isFinite(value)) {
+            this.setFibError('Enter a valid number.');
+
+            return;
+        }
+
+        if (value < -FIB_LEVEL_LIMIT || value > FIB_LEVEL_LIMIT) {
+            this.setFibError(`Level must be between -${FIB_LEVEL_LIMIT} and ${FIB_LEVEL_LIMIT}.`);
+
+            return;
+        }
+
+        const level = Math.round(value * 1e6) / 1e6;
+        const current = fibLevelsFor(drawing.settings);
+
+        if (current.some((existing) => Math.abs(existing - level) < 1e-6)) {
+            this.setFibError(`${this.formatFibLevel(level)} is already in the list.`);
+
+            return;
+        }
+
+        if (current.length >= FIB_MAX_LEVELS) {
+            this.setFibError(`You can add up to ${FIB_MAX_LEVELS} levels.`);
+
+            return;
+        }
+
+        this.setFibError('');
+        this.engine.applySelectedSettings({ fibLevels: [...current, level].sort((a, b) => a - b) });
+
+        if (input) {
+            input.value = '';
+            input.focus();
+        }
+    }
+
+    removeFibLevel(level) {
+        const drawing = this.engine?.selected;
+
+        if (!drawing || drawing.tool !== 'fib_retracement') {
+            return;
+        }
+
+        const current = fibLevelsFor(drawing.settings);
+
+        if (current.length <= FIB_MIN_LEVELS) {
+            this.setFibError('At least one Fibonacci level is required.');
+
+            return;
+        }
+
+        const next = current.filter((existing) => Math.abs(existing - level) >= 1e-6);
+
+        if (next.length === current.length) {
+            return;
+        }
+
+        this.setFibError('');
+        this.engine.applySelectedSettings({ fibLevels: next });
     }
 
     syncPositionSection(drawing) {

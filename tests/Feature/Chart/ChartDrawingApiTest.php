@@ -208,6 +208,67 @@ class ChartDrawingApiTest extends TestCase
             ->assertJsonPath('drawing.settings.color', '#2563eb');
     }
 
+    public function test_fibonacci_levels_can_be_customized_and_persisted(): void
+    {
+        $points = [
+            ['time' => 1766610000, 'price' => 46900],
+            ['time' => 1766613600, 'price' => 47300],
+        ];
+
+        $id = $this->actingAs($this->trader)
+            ->postJson(route('chart.data.drawings.store'), $this->payload([
+                'tool' => 'fib_retracement',
+                'points' => $points,
+                'settings' => ['color' => '#f59e0b', 'fill' => true, 'fibLevels' => [1.618, 0, 0.5, 0.5, '0.618']],
+            ]))
+            ->assertCreated()
+            ->assertJsonPath('drawing.settings.fibLevels', [0, 0.5, 0.618, 1.618])
+            ->json('drawing.id');
+
+        $this->actingAs($this->trader)
+            ->putJson(route('chart.data.drawings.update', $id), ['settings' => ['fibLevels' => [2.618, 0, 1]]])
+            ->assertOk()
+            ->assertJsonPath('drawing.settings.fibLevels', [0, 1, 2.618])
+            ->assertJsonPath('drawing.settings.color', '#f59e0b')
+            ->assertJsonPath('drawing.settings.fill', true);
+
+        $this->actingAs($this->trader)
+            ->getJson(route('chart.data.drawings.index', ['instrument' => 'symbol:2']))
+            ->assertOk()
+            ->assertJsonPath('drawings.0.settings.fibLevels', [0, 1, 2.618]);
+    }
+
+    public function test_fibonacci_levels_are_validated(): void
+    {
+        $points = [
+            ['time' => 1766610000, 'price' => 46900],
+            ['time' => 1766613600, 'price' => 47300],
+        ];
+
+        $badLevels = [
+            [],
+            'not-an-array',
+            [0, 'abc', 1],
+            [0, 101],
+            [-101],
+            ['a' => 0.5],
+            array_fill(0, 25, 0.5),
+        ];
+
+        foreach ($badLevels as $levels) {
+            $this->actingAs($this->trader)
+                ->postJson(route('chart.data.drawings.store'), $this->payload([
+                    'tool' => 'fib_retracement',
+                    'points' => $points,
+                    'settings' => ['fibLevels' => $levels],
+                ]))
+                ->assertStatus(422)
+                ->assertJsonValidationErrors('settings.fibLevels');
+        }
+
+        $this->assertSame(0, ChartDrawing::count());
+    }
+
     public function test_position_size_and_risk_reward_settings_are_validated(): void
     {
         $points = [

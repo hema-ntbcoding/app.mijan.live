@@ -21,6 +21,43 @@ export const DRAWING_TOOLS = {
 };
 
 export const FIB_LEVELS = [0, 0.236, 0.382, 0.5, 0.618, 0.786, 1];
+export const FIB_MIN_LEVELS = 1;
+export const FIB_MAX_LEVELS = 24;
+export const FIB_LEVEL_LIMIT = 100;
+
+/**
+ * Returns a sorted, deduplicated copy of custom Fibonacci levels, or the defaults
+ * when the stored value is missing / invalid (legacy drawings, empty arrays).
+ */
+export function normalizeFibLevels(value, fallback = FIB_LEVELS) {
+    if (!Array.isArray(value)) {
+        return [...fallback];
+    }
+
+    const clean = [];
+
+    for (const raw of value) {
+        const level = Number(raw);
+
+        if (!Number.isFinite(level) || level < -FIB_LEVEL_LIMIT || level > FIB_LEVEL_LIMIT) {
+            continue;
+        }
+
+        const rounded = Math.round(level * 1e6) / 1e6;
+
+        if (!clean.some((existing) => Math.abs(existing - rounded) < 1e-6)) {
+            clean.push(rounded);
+        }
+    }
+
+    clean.sort((a, b) => a - b);
+
+    return clean.length ? clean : [...fallback];
+}
+
+export function fibLevelsFor(settings) {
+    return normalizeFibLevels(settings?.fibLevels);
+}
 
 export const DEFAULT_FONT_SIZE = 12;
 
@@ -39,7 +76,7 @@ export const TOOL_STYLE = {
     price_range: {},
     long_position: { position: true, labels: true },
     short_position: { position: true, labels: true },
-    fib_retracement: { color: true, fill: true },
+    fib_retracement: { color: true, fill: true, fib: true },
     rectangle: { color: true, width: true, fill: true },
     circle: { color: true, width: true, fill: true },
     brush: { color: true, width: true },
@@ -104,6 +141,10 @@ export function defaultSettings(tool) {
 
     if (isPositionToolName(tool)) {
         return { ...base, amount: DEFAULT_POSITION_AMOUNT, slMode: 'percent', tpMode: 'percent', showLabels: true, showAxisLabels: true };
+    }
+
+    if (tool === 'fib_retracement') {
+        return { ...base, fibLevels: [...FIB_LEVELS] };
     }
 
     return base;

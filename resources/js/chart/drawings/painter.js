@@ -1,4 +1,4 @@
-import { FIB_LEVELS, clamp, toolDef } from './tools';
+import { clamp, fibLevelsFor, toolDef } from './tools';
 import { projectPoints } from './mapper';
 import { formatMoney, formatPositionPct, formatPositionQty, formatPositionRatio, formatPositionTicks, positionMetrics } from './position';
 
@@ -547,7 +547,7 @@ function formatRatio(ratio) {
     return String(ratio);
 }
 
-function paintFib(ctx, points, color, env, fill) {
+function paintFib(ctx, points, color, env, fill, levels) {
     const [a, b] = points;
     const left = Math.min(a.x, b.x);
     const right = Math.max(a.x, b.x);
@@ -573,7 +573,7 @@ function paintFib(ctx, points, color, env, fill) {
     ctx.font = `600 10px ${FONT_STACK}`;
     ctx.textBaseline = 'middle';
 
-    for (const ratio of FIB_LEVELS) {
+    for (const ratio of levels) {
         const price = a.price + (b.price - a.price) * ratio;
         const y = env.mapper.priceToY(price);
 
@@ -729,7 +729,7 @@ export function paintDrawing(ctx, drawing, env, state = {}) {
             paintPosition(ctx, drawing, points, env);
             break;
         case 'fib_retracement':
-            paintFib(ctx, points, color, env, fill);
+            paintFib(ctx, points, color, env, fill, fibLevelsFor(drawing.settings));
             break;
         case 'rectangle':
             paintRectangle(ctx, points, color, lineWidth, fill);

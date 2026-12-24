@@ -7,6 +7,7 @@ import { DEFAULT_POSITION_AMOUNT, isPositionToolName, positionMetrics } from './
 import {
     CURSOR_TOOL,
     DEFAULT_FONT_SIZE,
+    FIB_LEVELS,
     clamp,
     cloneDrawing,
     defaultSettings,
@@ -1716,6 +1717,10 @@ export class DrawingEngine {
             patch.tpMode = 'percent';
             patch.showLabels = true;
             patch.showAxisLabels = true;
+        }
+
+        if (drawing.tool === 'fib_retracement') {
+            patch.fibLevels = [...FIB_LEVELS];
         }
 
         this.applySelectedSettings(patch);

@@ -326,6 +326,22 @@
                             </label>
                         </section>
 
+                        <section data-chart-prop-section="fib" hidden>
+                            <div class="mb-1.5 flex items-center justify-between gap-2">
+                                <span class="chart-prop-label">Fibonacci levels</span>
+                                <span data-chart-prop-fib-count class="chart-prop-badge">0</span>
+                            </div>
+                            <div class="chart-prop-fib-box">
+                                <p class="chart-prop-fib-hint">Remove any level with ×, or add your own ratio such as 0.236, 1.618 or 2.618.</p>
+                                <div data-chart-prop-fib-levels class="chart-prop-fib-list" role="list" aria-label="Fibonacci levels"></div>
+                                <div class="chart-prop-fib-add-row">
+                                    <input data-chart-prop-fib-input type="number" min="-100" max="100" step="any" inputmode="decimal" autocomplete="off" placeholder="Add level e.g. 1.618" aria-label="New Fibonacci level" class="chart-prop-input chart-prop-input--compact chart-prop-fib-input" />
+                                    <button type="button" data-chart-prop-fib-add class="chart-prop-fib-add">Add</button>
+                                </div>
+                                <p data-chart-prop-fib-error class="chart-prop-fib-error" role="alert" aria-live="polite"></p>
+                            </div>
+                        </section>
+
                         <section data-chart-prop-section="text" hidden>
                             <label for="chart-prop-text" class="chart-prop-label">Note text</label>
                             <input id="chart-prop-text" type="text" maxlength="200" autocomplete="off" spellcheck="false" data-chart-prop-text placeholder="Type note…" class="chart-prop-input" />
