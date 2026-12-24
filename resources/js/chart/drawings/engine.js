@@ -353,12 +353,16 @@ export class DrawingEngine {
 
     paint(ctx, width, height) {
         const digits = Number(this.host.getDigits?.() ?? 2);
+        const candles = this.host.getCandles?.() || [];
+        const lastCandle = candles[candles.length - 1];
         const env = {
             mapper: this.mapper,
             digits,
             dark: !!this.host.isDark?.(),
             paneWidth: width,
             paneHeight: height,
+            insetLeft: Math.max(0, Number(this.host.getPaneInsetLeft?.() ?? 0)),
+            lastPrice: lastCandle ? Number(lastCandle.close) : null,
             priceLabel: (price) => Number(price).toFixed(digits),
             timeLabel: (time) => this.formatTimeLabel(time),
         };

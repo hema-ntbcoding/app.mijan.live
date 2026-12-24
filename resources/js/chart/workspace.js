@@ -954,6 +954,24 @@ export class ChartWorkspace {
 
     // ---------------------------------------------------------------- drawings (Step 9)
 
+    /**
+     * Horizontal strip of the pane hidden behind the floating tools dock (CSS px from the pane's left edge).
+     */
+    paneInsetLeft() {
+        if (!this.drawDockEl || !this.canvasEl) {
+            return 0;
+        }
+
+        const dock = this.drawDockEl.getBoundingClientRect();
+        const canvas = this.canvasEl.getBoundingClientRect();
+
+        if (dock.width <= 0 || dock.height <= 0) {
+            return 0;
+        }
+
+        return Math.max(0, Math.round(dock.right - canvas.left + 8));
+    }
+
     initDrawingEngine() {
         this.engine = new DrawingEngine({
             canvasEl: this.canvasEl,
@@ -962,6 +980,7 @@ export class ChartWorkspace {
             editorEl: this.textEditorEl,
             getCandles: () => this.candles,
             getDigits: () => this.digits,
+            getPaneInsetLeft: () => this.paneInsetLeft(),
             isDark: () => isDark(),
             getTimeframe: () => this.timeframeToken,
             getTimeframeMinutes: () => this.timeframeMinutes(),

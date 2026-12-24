@@ -1,6 +1,6 @@
 import { FIB_LEVELS, clamp, toolDef } from './tools';
 import { projectPoints } from './mapper';
-import { formatMoney, normalizePositionSettings } from './position';
+import { formatMoney, formatPositionPct, formatPositionQty, formatPositionRatio, formatPositionTicks, positionMetrics } from './position';
 
 const FONT_STACK = "'Instrument Sans', ui-sans-serif, system-ui, sans-serif";
 
@@ -288,20 +288,88 @@ function drawZone(ctx, a, b, tone) {
     ctx.stroke();
 }
 
+const POSITION_PILL = { size: 11, padX: 8, padY: 4, lineGap: 3, radius: 5 };
+const POSITION_GREEN = '#0a9981';
+const POSITION_RED = '#f23545';
+
+function wrapPositionSegments(ctx, segments, maxWidth) {
+    ctx.font = `700 ${POSITION_PILL.size}px ${FONT_STACK}`;
+    const lines = [];
+    let current = '';
+
+    for (const segment of segments) {
+        const candidate = current ? `${current}, ${segment}` : segment;
+
+        if (current && ctx.measureText(candidate).width > maxWidth) {
+            lines.push(current);
+            current = segment;
+        } else {
+            current = candidate;
+        }
+    }
+
+    if (current) {
+        lines.push(current);
+    }
+
+    return lines.length > 0 ? lines : [''];
+}
+
+function positionPillSize(ctx, lines) {
+    ctx.font = `700 ${POSITION_PILL.size}px ${FONT_STACK}`;
+
+    return {
+        width: Math.max(...lines.map((line) => ctx.measureText(line).width)) + POSITION_PILL.padX * 2,
+        height: POSITION_PILL.padY * 2 + POSITION_PILL.size + Math.max(0, lines.length - 1) * (POSITION_PILL.size + POSITION_PILL.lineGap),
+    };
+}
+
+function drawPositionPill(ctx, lines, centerX, top, bg, paneWidth, minLeft = 2) {
+    const { size, padX, padY, lineGap, radius } = POSITION_PILL;
+    const { width, height } = positionPillSize(ctx, lines);
+    let left = centerX - width / 2;
+
+    if (paneWidth > 0) {
+        left = clamp(left, minLeft, Math.max(minLeft, paneWidth - width - 2));
+    }
+
+    roundRectPath(ctx, left, top, width, height, radius);
+    ctx.fillStyle = bg;
+    ctx.fill();
+    ctx.fillStyle = '#ffffff';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+
+    lines.forEach((line, index) => {
+        ctx.fillText(line, left + width / 2, top + padY + size / 2 + index * (size + lineGap) + 0.5);
+    });
+
+    return { left, top, width, height };
+}
+
+function pillsOverlap(a, b) {
+    return !(a.left + a.width + 2 < b.left || b.left + b.width + 2 < a.left || a.top + a.height + 2 < b.top || b.top + b.height + 2 < a.top);
+}
+
 function paintPosition(ctx, drawing, points, env) {
     const tool = drawing.tool;
     const [entry, target, stop] = points;
-    const profitText = env.dark ? '#34d399' : '#047857';
-    const lossText = env.dark ? '#fb7185' : '#be123c';
-    const neutralText = env.dark ? '#cbd5e1' : '#475569';
-    const chipBg = env.dark ? 'rgba(15, 23, 42, 0.72)' : 'rgba(255, 255, 255, 0.86)';
+    const m = positionMetrics(tool, points, drawing.settings || {});
+
+    if (!m) {
+        return;
+    }
 
     drawZone(ctx, entry, target, PROFIT);
     drawZone(ctx, entry, stop, LOSS);
 
     const xs = [entry.x, target.x, stop.x];
+    const ys = [entry.y, target.y, stop.y];
     const left = Math.min(...xs);
     const right = Math.max(...xs);
+    const top = Math.min(...ys);
+    const bottom = Math.max(...ys);
+    const centerX = (left + right) / 2;
 
     ctx.strokeStyle = tool === 'long_position' ? PROFIT.line : LOSS.line;
     ctx.lineWidth = 1.5;
@@ -311,68 +379,97 @@ function paintPosition(ctx, drawing, points, env) {
     ctx.lineTo(right, entry.y);
     ctx.stroke();
 
-    const entryPrice = entry.price;
-    const reward = Math.abs(target.price - entryPrice);
-    const risk = Math.abs(entryPrice - stop.price);
-    const rewardPct = entryPrice ? (reward / entryPrice) * 100 : 0;
-    const riskPct = entryPrice ? (risk / entryPrice) * 100 : 0;
-    const ratio = risk > 0 ? reward / risk : 0;
-    const { amount } = normalizePositionSettings(drawing.settings || {});
-    const qty = entryPrice > 0 ? amount / entryPrice : 0;
+    const digits = Math.max(0, Number(env.digits) || 0);
+    const insetLeft = Math.max(0, Number(env.insetLeft) || 0);
+    const minLeft = insetLeft > 0 ? insetLeft + 2 : 2;
+    const maxTextWidth = Math.max(60, env.paneWidth - insetLeft - POSITION_PILL.padX * 2 - 8);
+    const targetLines = wrapPositionSegments(
+        ctx,
+        [
+            `Target: ${m.reward.toFixed(digits)} (${formatPositionPct(m.rewardPct)}%) ${formatPositionTicks(m.reward, digits)}`,
+            `Amount: ${formatMoney(m.amount + m.rewardAmount)}`,
+            `P&L: ${formatMoney(m.rewardAmount)}`,
+        ],
+        maxTextWidth
+    );
+    const stopLines = wrapPositionSegments(
+        ctx,
+        [
+            `Stop: ${m.risk.toFixed(digits)} (${formatPositionPct(m.riskPct)}%) ${formatPositionTicks(m.risk, digits)}`,
+            `Amount: ${formatMoney(m.amount - m.riskAmount)}`,
+            `P&L: ${formatMoney(-m.riskAmount)}`,
+        ],
+        maxTextWidth
+    );
 
-    if (Math.abs(target.y - entry.y) >= 20 && Math.abs(target.x - entry.x) >= 56) {
-        const suffix = qty > 0 ? ` · +${formatMoney(qty * reward)}` : '';
+    let aboveCursor = top - 4;
+    let belowCursor = bottom + 4;
+    const placeOutside = (above, height) => {
+        if (above) {
+            const y = Math.max(2, aboveCursor - height);
+            aboveCursor = y - 2;
 
-        drawChip(ctx, `+${reward.toFixed(env.digits)} (+${rewardPct.toFixed(2)}%)${suffix}`, (entry.x + target.x) / 2, (entry.y + target.y) / 2 - 8, {
-            bg: chipBg,
-            fg: profitText,
-            align: 'center',
-            size: 10,
-            paneWidth: env.paneWidth,
-        });
-    }
-
-    if (Math.abs(stop.y - entry.y) >= 20 && Math.abs(stop.x - entry.x) >= 56) {
-        const suffix = qty > 0 ? ` · -${formatMoney(qty * risk)}` : '';
-
-        drawChip(ctx, `-${risk.toFixed(env.digits)} (-${riskPct.toFixed(2)}%)${suffix}`, (entry.x + stop.x) / 2, (entry.y + stop.y) / 2 - 8, {
-            bg: chipBg,
-            fg: lossText,
-            align: 'center',
-            size: 10,
-            paneWidth: env.paneWidth,
-        });
-    }
-
-    const rrY = entry.y - 20 < 2 ? entry.y + 5 : entry.y - 20;
-
-    drawChip(ctx, `R:R ${ratio.toFixed(2)}`, right + 4, rrY, {
-        bg: chipBg,
-        fg: tool === 'long_position' ? profitText : lossText,
-        align: 'left',
-        size: 10,
-        paneWidth: env.paneWidth,
-    });
-
-    if (qty > 0) {
-        // Right-aligned to the zone edge (clear of the R:R chip) on the side of the taller zone.
-        const targetTaller = Math.abs(target.y - entry.y) >= Math.abs(stop.y - entry.y);
-        let entryChipY = (targetTaller ? target.y <= entry.y : stop.y <= entry.y) ? entry.y - 20 : entry.y + 5;
-
-        if (entryChipY < 2) {
-            entryChipY = entry.y + 5;
-        } else if (entryChipY + 16 > env.paneHeight) {
-            entryChipY = entry.y - 20;
+            return y;
         }
 
-        drawChip(ctx, `Entry ${entryPrice.toFixed(env.digits)} · Amt ${formatMoney(amount)}`, right, entryChipY, {
-            bg: chipBg,
-            fg: neutralText,
-            align: 'right',
-            size: 10,
-            paneWidth: env.paneWidth,
-        });
+        const y = Math.min(Math.max(2, env.paneHeight - height - 2), belowCursor);
+        belowCursor = y + height + 2;
+
+        return y;
+    };
+
+    const placed = [];
+    placed.push(
+        drawPositionPill(
+            ctx,
+            targetLines,
+            centerX,
+            placeOutside(target.y <= entry.y, positionPillSize(ctx, targetLines).height),
+            POSITION_GREEN,
+            env.paneWidth,
+            minLeft
+        )
+    );
+    placed.push(
+        drawPositionPill(
+            ctx,
+            stopLines,
+            centerX,
+            placeOutside(stop.y <= entry.y, positionPillSize(ctx, stopLines).height),
+            POSITION_RED,
+            env.paneWidth,
+            minLeft
+        )
+    );
+
+    const lastPrice = Number(env.lastPrice);
+    const qty = m.amount / m.entryPrice;
+    const openPnl = Number.isFinite(lastPrice) && lastPrice > 0 ? (lastPrice - m.entryPrice) * m.direction * qty : 0;
+    const midLines = [
+        `Open P&L: ${formatMoney(openPnl)}, Qty: ${formatPositionQty(qty)}`,
+        `Risk/Reward Ratio: ${formatPositionRatio(m.ratio)}`,
+    ];
+    const midSize = positionPillSize(ctx, midLines);
+    const midLeft =
+        env.paneWidth > 0 ? clamp(centerX - midSize.width / 2, minLeft, Math.max(minLeft, env.paneWidth - midSize.width - 2)) : centerX - midSize.width / 2;
+    const maxTop = Math.max(2, env.paneHeight - midSize.height - 2);
+    const midCandidates =
+        m.direction > 0
+            ? [entry.y + 8, entry.y - 8 - midSize.height, top - 8 - midSize.height, bottom + 8]
+            : [entry.y - 8 - midSize.height, entry.y + 8, bottom + 8, top - 8 - midSize.height];
+    let midTop = clamp(midCandidates[0], 2, maxTop);
+
+    for (const candidate of midCandidates) {
+        const y = clamp(candidate, 2, maxTop);
+        const rect = { left: midLeft, top: y, width: midSize.width, height: midSize.height };
+
+        if (!placed.some((pill) => pillsOverlap(pill, rect))) {
+            midTop = y;
+            break;
+        }
     }
+
+    drawPositionPill(ctx, midLines, centerX, midTop, m.direction > 0 ? POSITION_GREEN : POSITION_RED, env.paneWidth, minLeft);
 }
 
 function formatRatio(ratio) {
@@ -532,7 +629,7 @@ function paintText(ctx, drawing, point, color) {
  *
  * @param {CanvasRenderingContext2D} ctx
  * @param {{ tool: string, points: Array, settings?: object }} drawing
- * @param {{ mapper: object, digits: number, dark: boolean, paneWidth: number, paneHeight: number, priceLabel: Function, timeLabel: Function }} env
+ * @param {{ mapper: object, digits: number, dark: boolean, paneWidth: number, paneHeight: number, insetLeft?: number, lastPrice?: number|null, priceLabel: Function, timeLabel: Function }} env
  * @param {{ draft?: boolean, selected?: boolean }} state
  */
 export function paintDrawing(ctx, drawing, env, state = {}) {

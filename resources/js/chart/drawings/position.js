@@ -151,3 +151,35 @@ export function formatMoney(value) {
 
     return n.toFixed(2);
 }
+
+/** 2.358 → "2.358", 2 → "2" (up to 3 decimals, trailing zeros trimmed). */
+export function formatPositionPct(pct) {
+    const value = Number(pct);
+
+    return Number.isFinite(value) ? String(Number(value.toFixed(3))) : '0';
+}
+
+/** Price distance expressed in ticks (instrument tick = 10^-digits), grouped: 891.42 @ 2 digits → "89,142". */
+export function formatPositionTicks(distance, digits) {
+    const value = Number(distance) * Math.pow(10, Math.max(0, Number(digits) || 0));
+
+    return Number.isFinite(value) ? Math.round(value).toLocaleString('en-US') : '0';
+}
+
+/** Position quantity (amount / entry): 39 → "39", 0.0215305 → "0.021531". */
+export function formatPositionQty(qty) {
+    const value = Number(qty);
+
+    if (!Number.isFinite(value) || value <= 0) {
+        return '0';
+    }
+
+    return value.toLocaleString('en-US', { maximumFractionDigits: value >= 1 ? 4 : 6 });
+}
+
+/** Risk/Reward ratio trimmed: 1.5 → "1.5", 2 → "2", 0.5823 → "0.58". */
+export function formatPositionRatio(ratio) {
+    const value = Number(ratio);
+
+    return Number.isFinite(value) && value > 0 ? String(Number(value.toFixed(2))) : '0';
+}
