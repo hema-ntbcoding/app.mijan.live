@@ -207,6 +207,26 @@ class DrawingService
             $clean['color'] = strtolower($color);
         }
 
+        if (array_key_exists('labelBg', $settings)) {
+            $labelBg = $settings['labelBg'];
+
+            if (! is_string($labelBg) || ! preg_match('/^#[0-9a-fA-F]{6}$/', $labelBg)) {
+                throw ValidationException::withMessages(['settings.labelBg' => 'Info box color must be a hex value like #0f172a.']);
+            }
+
+            $clean['labelBg'] = strtolower($labelBg);
+        }
+
+        if (array_key_exists('labelPosition', $settings)) {
+            $labelPosition = $settings['labelPosition'];
+
+            if (! is_string($labelPosition) || ! in_array($labelPosition, ['top', 'right', 'bottom', 'left'], true)) {
+                throw ValidationException::withMessages(['settings.labelPosition' => 'Info box position must be top, right, bottom or left.']);
+            }
+
+            $clean['labelPosition'] = $labelPosition;
+        }
+
         if (array_key_exists('width', $settings) && $settings['width'] !== null) {
             $width = filter_var($settings['width'], FILTER_VALIDATE_INT);
 

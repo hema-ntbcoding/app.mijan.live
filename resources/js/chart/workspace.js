@@ -1854,6 +1854,11 @@ export class ChartWorkspace {
             pinPriceEl: popupEl?.querySelector('[data-chart-prop-pin-price]'),
             pinDateEl: popupEl?.querySelector('[data-chart-prop-pin-date]'),
             pinTimeEl: popupEl?.querySelector('[data-chart-prop-pin-time]'),
+            pinPaletteEl: popupEl?.querySelector('[data-chart-prop-pin-palette]'),
+            pinSwatches: [],
+            pinColorValueEl: popupEl?.querySelector('[data-chart-prop-pin-color-value]'),
+            pinColorCustomEl: popupEl?.querySelector('[data-chart-prop-pin-color-custom]'),
+            pinPositionBtns: popupEl ? Array.from(popupEl.querySelectorAll('[data-chart-prop-pin-position]')) : [],
             fibCountEl: popupEl?.querySelector('[data-chart-prop-fib-count]'),
             fibLevelsEl: popupEl?.querySelector('[data-chart-prop-fib-levels]'),
             fibInputEl: popupEl?.querySelector('[data-chart-prop-fib-input]'),
@@ -1864,23 +1869,31 @@ export class ChartWorkspace {
 
         const els = this.propEls;
 
-        if (paletteEl) {
-            paletteEl.textContent = '';
-            els.swatches = COLOR_PALETTE.map((color) => {
+        const buildSwatches = (container, dataKey, labelPrefix) => {
+            if (!container) {
+                return [];
+            }
+
+            container.textContent = '';
+
+            return COLOR_PALETTE.map((color) => {
                 const btn = document.createElement('button');
 
                 btn.type = 'button';
                 btn.className = 'chart-prop-swatch';
-                btn.dataset.chartPropColor = color;
+                btn.dataset[dataKey] = color;
                 btn.style.setProperty('--swatch', color);
                 btn.title = color.toUpperCase();
-                btn.setAttribute('aria-label', `Color ${color}`);
+                btn.setAttribute('aria-label', `${labelPrefix} ${color}`);
                 btn.setAttribute('aria-pressed', 'false');
-                paletteEl.appendChild(btn);
+                container.appendChild(btn);
 
                 return btn;
             });
-        }
+        };
+
+        els.swatches = buildSwatches(paletteEl, 'chartPropColor', 'Color');
+        els.pinSwatches = buildSwatches(els.pinPaletteEl, 'chartPropPinColor', 'Info box color');
 
         paletteEl?.addEventListener('click', (event) => {
             const btn = event.target.closest('[data-chart-prop-color]');
@@ -1888,6 +1901,28 @@ export class ChartWorkspace {
             if (btn) {
                 this.engine?.applySelectedSettings({ color: btn.dataset.chartPropColor });
             }
+        });
+
+        els.pinPaletteEl?.addEventListener('click', (event) => {
+            const btn = event.target.closest('[data-chart-prop-pin-color]');
+
+            if (btn) {
+                this.engine?.applySelectedSettings({ labelBg: btn.dataset.chartPropPinColor });
+            }
+        });
+
+        els.pinColorCustomEl?.addEventListener('input', (event) => {
+            this.updatePinColorReadout(event.target.value);
+            this.engine?.previewSelectedSettings({ labelBg: event.target.value });
+        });
+        els.pinColorCustomEl?.addEventListener('change', (event) => {
+            this.engine?.applySelectedSettings({ labelBg: event.target.value });
+        });
+
+        els.pinPositionBtns.forEach((btn) => {
+            btn.addEventListener('click', () => {
+                this.engine?.applySelectedSettings({ labelPosition: btn.dataset.chartPropPinPosition });
+            });
         });
 
         els.colorCustomEl?.addEventListener('input', (event) => {
@@ -2195,6 +2230,24 @@ export class ChartWorkspace {
         if (els.pinTimeEl) {
             els.pinTimeEl.checked = drawing.settings?.showTime !== false;
         }
+
+        const pinBg = /^#[0-9a-fA-F]{6}$/.test(drawing.settings?.labelBg || '') ? drawing.settings.labelBg.toLowerCase() : '#0f172a';
+
+        els.pinSwatches.forEach((btn) => {
+            btn.setAttribute('aria-pressed', btn.dataset.chartPropPinColor.toLowerCase() === pinBg ? 'true' : 'false');
+        });
+
+        if (els.pinColorCustomEl && els.pinColorCustomEl.value.toLowerCase() !== pinBg) {
+            els.pinColorCustomEl.value = pinBg;
+        }
+
+        this.updatePinColorReadout(pinBg);
+
+        const pinPosition = ['top', 'right', 'bottom', 'left'].includes(drawing.settings?.labelPosition) ? drawing.settings.labelPosition : 'top';
+
+        els.pinPositionBtns.forEach((btn) => {
+            btn.setAttribute('aria-pressed', btn.dataset.chartPropPinPosition === pinPosition ? 'true' : 'false');
+        });
 
         if (els.textEl && document.activeElement !== els.textEl) {
             els.textEl.value = drawing.settings?.text || '';
@@ -2636,6 +2689,12 @@ export class ChartWorkspace {
     updateColorReadout(color) {
         if (this.propEls?.colorValueEl) {
             this.propEls.colorValueEl.textContent = String(color || '').toUpperCase();
+        }
+    }
+
+    updatePinColorReadout(color) {
+        if (this.propEls?.pinColorValueEl) {
+            this.propEls.pinColorValueEl.textContent = String(color || '').toUpperCase();
         }
     }
 

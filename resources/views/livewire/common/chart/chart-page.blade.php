@@ -312,6 +312,27 @@
                                 </label>
                             </div>
                             <p class="mt-1.5 text-[10px] font-medium text-slate-400 dark:text-slate-500">Choose what the pin badge shows — the label resizes automatically.</p>
+
+                            <div class="mt-3">
+                                <div class="mb-1.5 flex items-center justify-between">
+                                    <span class="chart-prop-label">Info box color</span>
+                                    <span data-chart-prop-pin-color-value class="font-mono text-[10px] font-bold tracking-wide text-slate-400 tabular-nums dark:text-slate-500">—</span>
+                                </div>
+                                <div data-chart-prop-pin-palette class="grid grid-cols-10 gap-1 sm:gap-1.5"></div>
+                                <label class="mt-2 flex w-fit cursor-pointer items-center gap-2 rounded-lg border border-slate-200 bg-slate-50 py-1 pr-2.5 pl-1 text-[11px] font-bold text-slate-500 transition hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800/60 dark:text-slate-400 dark:hover:bg-slate-800">
+                                    <input type="color" data-chart-prop-pin-color-custom aria-label="Custom info box color" class="h-5 w-6 cursor-pointer rounded border-0 bg-transparent p-0" />
+                                    <span>Custom color</span>
+                                </label>
+                            </div>
+
+                            <div class="mt-3">
+                                <span class="chart-prop-label">Info box position</span>
+                                <div class="mt-1.5 grid grid-cols-4 gap-1.5" role="group" aria-label="Info box position around pin">
+                                    @foreach (['top' => 'Top', 'right' => 'Right', 'bottom' => 'Bottom', 'left' => 'Left'] as $position => $positionLabel)
+                                        <button type="button" data-chart-prop-pin-position="{{ $position }}" aria-pressed="{{ $position === 'top' ? 'true' : 'false' }}" title="Place info box {{ strtolower($positionLabel) }} of pin" class="chart-prop-rr">{{ $positionLabel }}</button>
+                                    @endforeach
+                                </div>
+                            </div>
                         </section>
 
                         <section data-chart-prop-section="color" hidden>

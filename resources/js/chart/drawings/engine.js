@@ -1842,6 +1842,8 @@ export class DrawingEngine {
             patch.showPrice = true;
             patch.showDate = true;
             patch.showTime = true;
+            patch.labelBg = '#0f172a';
+            patch.labelPosition = 'top';
         }
 
         this.applySelectedSettings(patch);

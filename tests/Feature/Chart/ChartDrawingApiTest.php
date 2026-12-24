@@ -279,26 +279,32 @@ class ChartDrawingApiTest extends TestCase
             ->postJson(route('chart.data.drawings.store'), $this->payload([
                 'tool' => 'pin_point',
                 'points' => $point,
-                'settings' => ['color' => '#0891b2', 'width' => 1, 'showPrice' => false, 'showDate' => true, 'showTime' => false],
+                'settings' => ['color' => '#0891b2', 'width' => 1, 'showPrice' => false, 'showDate' => true, 'showTime' => false, 'labelBg' => '#F8FAFC', 'labelPosition' => 'bottom'],
             ]))
             ->assertCreated()
             ->assertJsonPath('drawing.settings.showPrice', false)
             ->assertJsonPath('drawing.settings.showDate', true)
             ->assertJsonPath('drawing.settings.showTime', false)
+            ->assertJsonPath('drawing.settings.labelBg', '#f8fafc')
+            ->assertJsonPath('drawing.settings.labelPosition', 'bottom')
             ->json('drawing.id');
 
         $this->actingAs($this->trader)
-            ->putJson(route('chart.data.drawings.update', $id), ['settings' => ['showPrice' => true, 'showTime' => true]])
+            ->putJson(route('chart.data.drawings.update', $id), ['settings' => ['showPrice' => true, 'showTime' => true, 'labelPosition' => 'left']])
             ->assertOk()
             ->assertJsonPath('drawing.settings.showPrice', true)
             ->assertJsonPath('drawing.settings.showDate', true)
             ->assertJsonPath('drawing.settings.showTime', true)
+            ->assertJsonPath('drawing.settings.labelBg', '#f8fafc')
+            ->assertJsonPath('drawing.settings.labelPosition', 'left')
             ->assertJsonPath('drawing.settings.color', '#0891b2');
 
-        $this->actingAs($this->trader)
-            ->putJson(route('chart.data.drawings.update', $id), ['settings' => ['showDate' => 'maybe']])
-            ->assertStatus(422)
-            ->assertJsonValidationErrors('settings.showDate');
+        foreach ([['showDate' => 'maybe'], ['labelBg' => 'blue'], ['labelPosition' => 'center']] as $bad) {
+            $this->actingAs($this->trader)
+                ->putJson(route('chart.data.drawings.update', $id), ['settings' => $bad])
+                ->assertStatus(422)
+                ->assertJsonValidationErrors('settings.'.array_key_first($bad));
+        }
     }
 
     public function test_position_size_and_risk_reward_settings_are_validated(): void

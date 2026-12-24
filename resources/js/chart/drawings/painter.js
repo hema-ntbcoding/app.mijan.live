@@ -705,24 +705,42 @@ export function formatPinDateTime(time, showDate = true, showTime = true) {
     return [showDate ? formatPinDate(time) : '', showTime ? formatPinTime(time) : ''].filter(Boolean).join(' · ');
 }
 
+function isLightHex(hex) {
+    const match = /^#?([0-9a-f]{6})$/i.exec(String(hex || ''));
+
+    if (!match) {
+        return false;
+    }
+
+    const value = parseInt(match[1], 16);
+    const r = (value >> 16) & 255;
+    const g = (value >> 8) & 255;
+    const b = value & 255;
+
+    return (0.299 * r + 0.587 * g + 0.114 * b) / 255 > 0.62;
+}
+
 /**
- * Adaptive compact label for a pin point: price (optional) + date/time (optional).
+ * Adaptive compact label for a pin point: price (optional) + date/time (optional),
+ * placed on the requested side of the pin (top by default).
  * Returns null when all three details are hidden (only the pin marker remains).
  */
 export function pinPointLayout(ctx, point, env, settings = {}) {
     const showPrice = settings?.showPrice !== false;
     const showDate = settings?.showDate !== false;
     const showTime = settings?.showTime !== false;
+    const labelBg = /^#[0-9a-fA-F]{6}$/.test(settings?.labelBg || '') ? settings.labelBg : '#0f172a';
+    const light = isLightHex(labelBg);
     const priceText = showPrice ? env.priceLabel(point.price) : '';
     const dateTimeText = formatPinDateTime(point.time, showDate, showTime);
     const lines = [];
 
     if (priceText) {
-        lines.push({ text: priceText, font: `700 10px ${FONT_STACK}`, color: '#ffffff', height: 11 });
+        lines.push({ text: priceText, font: `700 10px ${FONT_STACK}`, color: light ? '#0f172a' : '#ffffff', height: 11 });
     }
 
     if (dateTimeText) {
-        lines.push({ text: dateTimeText, font: `600 9px ${FONT_STACK}`, color: '#cbd5e1', height: 10 });
+        lines.push({ text: dateTimeText, font: `600 9px ${FONT_STACK}`, color: light ? 'rgba(15, 23, 42, 0.68)' : '#cbd5e1', height: 10 });
     }
 
     if (lines.length === 0) {
@@ -745,22 +763,34 @@ export function pinPointLayout(ctx, point, env, settings = {}) {
 
     const w = Math.ceil(maxWidth + padX * 2);
     const h = padY * 2 + lines.reduce((sum, line) => sum + line.height, 0) + gap * (lines.length - 1);
-    let left = point.x + 10;
+    const position = ['top', 'right', 'bottom', 'left'].includes(settings?.labelPosition) ? settings.labelPosition : 'top';
+    let left;
+    let top;
 
-    if (env.paneWidth > 0 && left + w > env.paneWidth - 2) {
+    if (position === 'top') {
+        left = point.x - w / 2;
+        top = point.y - 25 - h;
+    } else if (position === 'bottom') {
+        left = point.x - w / 2;
+        top = point.y + 9;
+    } else if (position === 'left') {
         left = point.x - 10 - w;
+        top = point.y - 9 - h / 2;
+    } else {
+        left = point.x + 10;
+        top = point.y - 9 - h / 2;
     }
 
     const minLeft = Math.max(2, (Number(env.insetLeft) || 0) + 2);
 
     if (env.paneWidth > 0) {
-        left = clamp(left, minLeft, Math.max(minLeft, env.paneWidth - w - 2));
+        left = clamp(Math.round(left), minLeft, Math.max(minLeft, env.paneWidth - w - 2));
     }
 
     const maxTop = env.paneHeight > 0 ? Math.max(2, env.paneHeight - h - 2) : 2;
-    const top = clamp(Math.round(point.y - 9 - h / 2), 2, maxTop);
+    top = clamp(Math.round(top), 2, maxTop);
 
-    return { x: left, y: top, w, h, padX, padY, gap, lines };
+    return { x: left, y: top, w, h, padX, padY, gap, lines, bg: labelBg, light, position };
 }
 
 function paintPinPoint(ctx, drawing, point, color, env) {
@@ -802,7 +832,7 @@ function paintPinPoint(ctx, drawing, point, color, env) {
     }
 
     roundRectPath(ctx, box.x, box.y, box.w, box.h, 6);
-    ctx.fillStyle = 'rgba(15, 23, 42, 0.94)';
+    ctx.fillStyle = box.bg;
     ctx.fill();
     ctx.strokeStyle = hexToRgba(color, 0.85);
     ctx.lineWidth = 1;
