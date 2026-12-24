@@ -2,6 +2,7 @@
 
 namespace App\Services\UserManagement;
 
+use App\Enums\MarketType;
 use App\Models\User;
 use App\Services\Geo\TimezoneService;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
@@ -233,6 +234,35 @@ class UserService
         $target->save();
 
         return (int) $target->ai_prompt_limit;
+    }
+
+    /**
+     * Replace the market types a trader is allowed to access. An empty list denies every market.
+     *
+     * @param  array<int, mixed>  $marketTypes
+     * @return array<int, string>
+     */
+    public function updateMarketAccess(User $target, array $marketTypes, User $actor): array
+    {
+        Gate::forUser($actor)->authorize('update', $target);
+
+        $allowed = MarketType::values();
+        $submitted = [];
+
+        foreach ($marketTypes as $marketType) {
+            if (! is_string($marketType) || ! in_array($marketType, $allowed, true)) {
+                throw ValidationException::withMessages(['market_access' => 'Invalid market type selected.']);
+            }
+
+            $submitted[] = $marketType;
+        }
+
+        $selected = array_values(array_intersect($allowed, array_unique($submitted)));
+
+        $target->market_access = $selected;
+        $target->save();
+
+        return $selected;
     }
 
     /**

@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Enums\MarketType;
 use App\Traits\HasPublicId;
 use Database\Factories\UserFactory;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -31,6 +32,7 @@ class User extends Authenticatable
         'ai_access_enabled',
         'ai_prompt_limit',
         'ai_prompts_used',
+        'market_access',
         'first_name',
         'last_name',
         'username',
@@ -61,6 +63,7 @@ class User extends Authenticatable
             'ai_access_enabled' => 'boolean',
             'ai_prompt_limit' => 'integer',
             'ai_prompts_used' => 'integer',
+            'market_access' => 'array',
         ];
     }
 
@@ -119,6 +122,43 @@ class User extends Authenticatable
     public function isTrader(): bool
     {
         return $this->role === 'trader';
+    }
+
+    /**
+     * Market types a user can see, chart and search. Null means unrestricted (legacy/default).
+     *
+     * @return array<int, string>
+     */
+    public function allowedMarketTypes(): array
+    {
+        $all = MarketType::values();
+
+        if ($this->isAdmin()) {
+            return $all;
+        }
+
+        $stored = $this->market_access;
+
+        if ($stored === null) {
+            return $all;
+        }
+
+        if (! is_array($stored)) {
+            return [];
+        }
+
+        $values = array_map('strval', array_filter($stored, 'is_scalar'));
+
+        return array_values(array_intersect($all, $values));
+    }
+
+    public function canAccessMarketType(?string $marketType): bool
+    {
+        if ($marketType === null || $marketType === '') {
+            return true;
+        }
+
+        return in_array($marketType, $this->allowedMarketTypes(), true);
     }
 
     public function creator(): BelongsTo

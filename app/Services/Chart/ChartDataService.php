@@ -3,6 +3,7 @@
 namespace App\Services\Chart;
 
 use App\Enums\DatasetVisibility;
+use App\Enums\MarketType;
 use App\Models\ChartDataset;
 use App\Models\ChartDatasetCandle;
 use App\Models\DataSource;
@@ -40,8 +41,11 @@ class ChartDataService
     {
         // Legacy/list endpoint: bounded so a large synced catalog (100k+ Fyers symbols) never
         // gets hydrated into memory. The chart uses chartConfig() + searchInstruments() instead.
+        $allowedTypes = $this->allowedMarketTypes($user);
+
         $symbols = Symbol::with('source')
             ->active()
+            ->whereIn('market_type', $allowedTypes)
             ->whereHas('source', fn (Builder $query) => $query->where('is_active', true))
             ->orderBy('id')
             ->limit(max(1, (int) config('market.chart.instruments_list_limit', 500)))
@@ -77,6 +81,8 @@ class ChartDataService
      */
     public function chartConfig(?User $user = null): array
     {
+        $allowedTypes = $this->allowedMarketTypes($user);
+
         $datasets = $this->accessibleDatasets($user)
             ->orderByDesc('id')
             ->limit(50)
@@ -84,9 +90,10 @@ class ChartDataService
             ->map(fn (ChartDataset $dataset) => $this->datasetPayload($dataset))
             ->values();
 
-        $defaultSymbol = $this->resolveDefaultSymbol();
+        $defaultSymbol = $this->resolveDefaultSymbol($allowedTypes);
         $symbols = Symbol::with('source')
             ->active()
+            ->whereIn('market_type', $allowedTypes)
             ->whereHas('source', fn (Builder $query) => $query->where('is_active', true))
             ->orderBy('id')
             ->limit(12)
@@ -109,6 +116,7 @@ class ChartDataService
         return [
             'symbols' => $symbols->values()->all(),
             'datasets' => $datasets->all(),
+            'market_types' => $allowedTypes,
             'timeframes' => array_keys((array) config('market.timeframes', [])),
             'default_instrument' => $defaultInstrument,
             'default_timeframe' => (string) config('market.chart.default_timeframe', '1m'),
@@ -120,10 +128,18 @@ class ChartDataService
         ];
     }
 
-    protected function resolveDefaultSymbol(): ?Symbol
+    /**
+     * @param  array<int, string>  $allowedTypes
+     */
+    protected function resolveDefaultSymbol(array $allowedTypes): ?Symbol
     {
+        if ($allowedTypes === []) {
+            return null;
+        }
+
         $activeSymbols = fn () => Symbol::with('source')
             ->active()
+            ->whereIn('market_type', $allowedTypes)
             ->whereHas('source', fn (Builder $query) => $query->where('is_active', true));
 
         $preferred = strtoupper((string) config('market.default_symbol', ''));
@@ -168,11 +184,33 @@ class ChartDataService
         $source = ($source === '' || $source === 'all') ? null : $source;
         $type = strtolower(trim((string) $type));
         $type = ($type === '' || $type === 'all') ? null : $type;
+        $allowedTypes = $this->allowedMarketTypes($user);
+
+        $emptyResponse = [
+            'items' => [],
+            'total' => 0,
+            'total_instruments' => 0,
+            'limit' => $limit,
+            'offset' => $offset,
+            'next_offset' => $offset,
+            'has_more' => false,
+            'facets' => [],
+            'types' => [],
+        ];
+
+        if ($allowedTypes === []) {
+            return $emptyResponse;
+        }
+
+        if ($type !== null && ! in_array($type, $allowedTypes, true)) {
+            return $emptyResponse;
+        }
 
         $symbolsBase = fn () => DB::table('symbols')
             ->join('data_sources', 'data_sources.id', '=', 'symbols.data_source_id')
             ->where('symbols.is_active', true)
-            ->where('data_sources.is_active', true);
+            ->where('data_sources.is_active', true)
+            ->whereIn('symbols.market_type', $allowedTypes);
 
         $applyTokens = function ($builder) use ($tokens) {
             foreach ($tokens as $token) {
@@ -222,8 +260,11 @@ class ChartDataService
             ->all();
 
         $allDatasets = $this->accessibleDatasets($user)->orderByDesc('id')->get();
-        $matchingDatasets = $type === null
-            ? $allDatasets->filter(fn (ChartDataset $dataset) => $this->datasetMatchesQuery($dataset, $tokens))->values()
+        $queryMatchedDatasets = $allDatasets
+            ->filter(fn (ChartDataset $dataset) => $this->datasetMatchesQuery($dataset, $tokens))
+            ->values();
+        $matchingDatasets = ($type === null || $type === MarketType::Synthetic->value)
+            ? $queryMatchedDatasets
             : collect();
 
         if ($allDatasets->isNotEmpty()) {
@@ -233,17 +274,7 @@ class ChartDataService
         usort($facets, fn (array $a, array $b) => ($b['count'] <=> $a['count']) ?: strcmp($a['label'], $b['label']));
         $totalInstruments = array_sum(array_column($facets, 'count'));
 
-        $typeLabels = [
-            'options' => 'Options',
-            'futures' => 'Futures',
-            'equity' => 'Equity',
-            'index' => 'Index',
-            'commodity' => 'Commodity',
-            'currency' => 'Currency',
-            'forex' => 'Forex',
-            'crypto' => 'Crypto',
-            'metal' => 'Metal',
-        ];
+        $typeLabels = MarketType::labels();
         $typeCounts = [];
 
         foreach ($matrix as $sourceCode => $counts) {
@@ -256,9 +287,19 @@ class ChartDataService
             }
         }
 
+        $datasetTypeCount = ($source === null || $source === 'custom') ? $queryMatchedDatasets->count() : 0;
+
+        if ($datasetTypeCount > 0) {
+            $typeCounts[MarketType::Synthetic->value] = ($typeCounts[MarketType::Synthetic->value] ?? 0) + $datasetTypeCount;
+        }
+
         $typeFacets = [];
 
         foreach ($typeLabels as $key => $label) {
+            if (! in_array($key, $allowedTypes, true)) {
+                continue;
+            }
+
             $count = (int) ($typeCounts[$key] ?? 0);
 
             if ($count > 0 || $key === $type) {
@@ -267,7 +308,7 @@ class ChartDataService
         }
 
         foreach ($typeCounts as $key => $count) {
-            if (! isset($typeLabels[$key]) && $count > 0) {
+            if (! isset($typeLabels[$key]) && in_array($key, $allowedTypes, true) && $count > 0) {
                 $typeFacets[] = ['key' => $key, 'label' => ucfirst((string) $key), 'count' => (int) $count];
             }
         }
@@ -569,6 +610,37 @@ class ChartDataService
     }
 
     /**
+     * @return array<int, string>
+     */
+    public function allowedMarketTypes(?User $user = null): array
+    {
+        return $user ? $user->allowedMarketTypes() : MarketType::values();
+    }
+
+    public function canAccessInstrument(string $instrumentKey, ?User $user = null): bool
+    {
+        try {
+            [$type, $id] = $this->parseKey($instrumentKey);
+        } catch (InvalidArgumentException) {
+            return false;
+        }
+
+        $allowedTypes = $this->allowedMarketTypes($user);
+
+        if ($type === 'symbol') {
+            $symbol = Symbol::query()->find($id);
+
+            if (! $symbol) {
+                return false;
+            }
+
+            return ! $symbol->market_type || in_array($symbol->market_type->value, $allowedTypes, true);
+        }
+
+        return $this->accessibleDatasets($user)->whereKey($id)->exists();
+    }
+
+    /**
      * Chart candles payload for a symbol or dataset instrument, newest window of $limit buckets.
      *
      * @return array<string, mixed>
@@ -601,6 +673,10 @@ class ChartDataService
 
             if (! $symbol) {
                 throw new InvalidArgumentException("Unknown instrument [{$instrumentKey}].");
+            }
+
+            if ($symbol->market_type && ! in_array($symbol->market_type->value, $this->allowedMarketTypes($user), true)) {
+                throw new InvalidArgumentException("Unknown or inaccessible instrument [{$instrumentKey}].");
             }
 
             $native = $this->onDemand->usesNativeTimeframe($symbol, $tf->token);
@@ -769,7 +845,7 @@ class ChartDataService
      */
     protected function accessibleDatasets(?User $user): Builder
     {
-        return ChartDataset::query()
+        $query = ChartDataset::query()
             ->ready()
             ->where(function (Builder $query) use ($user) {
                 $query->where('visibility', DatasetVisibility::Public)->orWhereNull('user_id');
@@ -782,6 +858,12 @@ class ChartDataService
                     }
                 }
             });
+
+        if (! in_array(MarketType::Synthetic->value, $this->allowedMarketTypes($user), true)) {
+            $query->whereRaw('1 = 0');
+        }
+
+        return $query;
     }
 
     /**

@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Enums\MarketType;
 use App\Livewire\Common\Profile\PasswordDrawer;
 use App\Livewire\Common\Profile\ProfileInfoDrawer;
 use App\Livewire\Panels\Admin\Traders\Widgets\TraderFormDrawer;
@@ -115,6 +116,79 @@ class TraderManagementTest extends TestCase
 
         $trader->update(['ai_prompts_used' => 24]);
         $component->call('refreshTableAndGlow', $trader->id)->assertSee('24/25')->assertSeeHtml('data-prompt-percent="96"');
+    }
+
+    public function test_admin_can_update_market_access_from_traders_table(): void
+    {
+        $admin = User::factory()->admin()->create();
+        $trader = User::factory()->create();
+
+        $this->assertNull($trader->fresh()->market_access);
+        $this->assertSame(MarketType::values(), $trader->fresh()->allowedMarketTypes());
+
+        $component = Livewire::actingAs($admin)
+            ->test(TradersTableWidget::class)
+            ->assertSee('Markets')
+            ->assertSee('All markets')
+            ->assertSeeHtml('data-trader-markets="'.$trader->id.'"')
+            ->assertSeeHtml('data-market-type="forex"')
+            ->call('openMarketAccess', $trader->id)
+            ->assertSet('marketTraderId', $trader->id)
+            ->assertSet('marketAccessSelection', MarketType::values())
+            ->call('clearAllMarkets')
+            ->assertSet('marketAccessSelection', [])
+            ->set('marketAccessSelection', ['forex', 'metal'])
+            ->call('saveMarketAccess')
+            ->assertDispatched('notify-toast');
+
+        $fresh = $trader->fresh();
+        $this->assertSame(['forex', 'metal'], $fresh->market_access);
+        $this->assertSame(['forex', 'metal'], $fresh->allowedMarketTypes());
+        $this->assertTrue($fresh->canAccessMarketType('forex'));
+        $this->assertFalse($fresh->canAccessMarketType('crypto'));
+
+        $component->assertSee('2 of 10')->assertSeeHtml('data-market-count="2"');
+
+        $component->call('openMarketAccess', $trader->id)
+            ->set('marketAccessSelection', ['forex', 'not-a-market'])
+            ->call('saveMarketAccess')
+            ->assertDispatched('notify-toast');
+        $this->assertSame(['forex', 'metal'], $trader->fresh()->market_access);
+
+        $component->call('openMarketAccess', $trader->id)
+            ->call('allowAllMarkets')
+            ->call('saveMarketAccess')
+            ->assertDispatched('notify-toast');
+        $this->assertSame(MarketType::values(), $trader->fresh()->allowedMarketTypes());
+
+        $component->call('openMarketAccess', $trader->id)
+            ->call('clearAllMarkets')
+            ->call('saveMarketAccess')
+            ->assertDispatched('notify-toast');
+        $this->assertSame([], $trader->fresh()->market_access);
+        $this->assertSame([], $trader->fresh()->allowedMarketTypes());
+        $component->assertSee('No markets');
+    }
+
+    public function test_non_admin_cannot_open_or_update_market_access(): void
+    {
+        $otherTrader = User::factory()->create();
+        $target = User::factory()->create(['market_access' => ['forex']]);
+
+        Livewire::actingAs($otherTrader)
+            ->test(TradersTableWidget::class)
+            ->call('openMarketAccess', $target->id)
+            ->assertSet('marketTraderId', null)
+            ->assertDispatched('notify-toast');
+
+        Livewire::actingAs($otherTrader)
+            ->test(TradersTableWidget::class)
+            ->set('marketTraderId', $target->id)
+            ->set('marketAccessSelection', ['crypto'])
+            ->call('saveMarketAccess')
+            ->assertDispatched('notify-toast');
+
+        $this->assertSame(['forex'], $target->fresh()->market_access);
     }
 
     public function test_non_admin_cannot_toggle_bot_access_or_update_prompt_limit(): void

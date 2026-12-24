@@ -79,6 +79,10 @@ class ChartDataController extends Controller
         ]);
 
         try {
+            if (! $service->canAccessInstrument($data['instrument'], $request->user())) {
+                throw new InvalidArgumentException("Unknown or inaccessible instrument [{$data['instrument']}].");
+            }
+
             $onDemand->refreshLiveForInstrument($data['instrument'], $data['timeframe']);
 
             $payload = $service->candles(

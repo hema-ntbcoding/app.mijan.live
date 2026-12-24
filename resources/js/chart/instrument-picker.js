@@ -6,7 +6,7 @@
  * bottom sheet on mobile. Inside: live search, grouped results and keyboard navigation.
  */
 export class InstrumentPicker {
-    constructor({ root, instruments, onSelect, searchUrl = null }) {
+    constructor({ root, instruments, allowedTypes = null, onSelect, searchUrl = null }) {
         this.popupEl = root.querySelector('[data-chart-instrument-popup]');
         this.triggerEl = root.querySelector('[data-chart-instrument-trigger]');
         this.labelEl = root.querySelector('[data-chart-instrument-label]');
@@ -28,6 +28,7 @@ export class InstrumentPicker {
         this.resetEl = this.popupEl?.querySelector('[data-chart-instrument-reset]');
 
         this.instruments = instruments || [];
+        this.allowedTypes = Array.isArray(allowedTypes) ? allowedTypes.map(String) : null;
         this.searchUrl = searchUrl;
         this.onSelect = onSelect;
         this.isOpen = false;
@@ -183,6 +184,11 @@ export class InstrumentPicker {
                 return [];
             }
 
+            const allowedKeys = new Set(this.instruments.map((item) => item.key));
+            const allowedTypes = new Set(
+                this.allowedTypes ?? this.instruments.map((item) => item.market_type).filter((type) => Boolean(type)),
+            );
+
             return parsed
                 .filter((item) => item && typeof item === 'object' && item.key && item.code)
                 .map((item) => ({
@@ -195,6 +201,11 @@ export class InstrumentPicker {
                     source_name: String(item.source_name || ''),
                     digits: Number(item.digits) || 2,
                 }))
+                .filter(
+                    (item) =>
+                        allowedKeys.has(item.key) ||
+                        (item.market_type !== null && allowedTypes.has(item.market_type)),
+                )
                 .slice(0, 6);
         } catch {
             return [];

@@ -471,6 +471,7 @@ export class ChartWorkspace {
         this.instrumentPicker = new InstrumentPicker({
             root: this.root,
             instruments,
+            allowedTypes: this.config.market_types || null,
             searchUrl: this.config.searchUrl || '/chart/data/search',
             onSelect: (key) => {
                 if (this.instrument === key) {

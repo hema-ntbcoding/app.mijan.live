@@ -2,6 +2,7 @@
 
 namespace App\Livewire\Panels\Admin\Traders\Widgets;
 
+use App\Enums\MarketType;
 use App\Models\User;
 use App\Services\UserManagement\UserService;
 use App\Traits\WithDataTable;
@@ -18,12 +19,20 @@ class TradersTableWidget extends Component
 
     public string $filterStatus = '';
 
+    public ?int $marketTraderId = null;
+
+    public string $marketTraderName = '';
+
+    /** @var array<int, string> */
+    public array $marketAccessSelection = [];
+
     public array $tableColumns = [
         ['label' => 'Trader', 'align' => 'left'],
         ['label' => 'Status', 'align' => 'left'],
         ['label' => 'Login Access', 'align' => 'center'],
         ['label' => 'Bot Access', 'align' => 'center'],
         ['label' => 'AI Prompts', 'align' => 'left'],
+        ['label' => 'Markets', 'align' => 'left'],
         ['label' => 'Login', 'align' => 'center'],
         ['label' => 'Joined', 'align' => 'left'],
         ['label' => 'Actions', 'align' => 'right'],
@@ -119,6 +128,100 @@ class TradersTableWidget extends Component
         }
     }
 
+    public function openMarketAccess(int $userId): void
+    {
+        $target = User::findOrFail($userId);
+        $actor = auth()->user();
+
+        if (! $actor || ! $actor->can('update', $target)) {
+            $this->dispatch('notify-toast', title: 'Denied', message: 'You are not allowed to modify market access for this account.', type: 'danger');
+
+            return;
+        }
+
+        $this->resetValidation();
+        $this->marketTraderId = $target->id;
+        $this->marketTraderName = $target->full_name;
+        $this->marketAccessSelection = $target->allowedMarketTypes();
+
+        $this->js("\$store.popup.open('trader-market-access')");
+    }
+
+    public function allowAllMarkets(): void
+    {
+        $this->marketAccessSelection = MarketType::values();
+    }
+
+    public function clearAllMarkets(): void
+    {
+        $this->marketAccessSelection = [];
+    }
+
+    public function saveMarketAccess(): void
+    {
+        if (! $this->marketTraderId) {
+            return;
+        }
+
+        $target = User::find($this->marketTraderId);
+
+        if (! $target) {
+            $this->dispatch('notify-toast', title: 'Not Found', message: 'Trader account could not be found.', type: 'danger');
+
+            return;
+        }
+
+        try {
+            $selected = app(UserService::class)->updateMarketAccess($target, array_values($this->marketAccessSelection), auth()->user());
+            $total = count(MarketType::cases());
+            $count = count($selected);
+
+            $message = match (true) {
+                $count === $total => "All {$total} market types are now available for {$target->full_name}.",
+                $count === 0 => "All market types are now blocked for {$target->full_name}.",
+                default => "{$count} of {$total} market types enabled for {$target->full_name}.",
+            };
+
+            $this->dispatch('notify-toast', title: 'Market Access Updated', message: $message, type: 'success');
+            $this->marketTraderId = null;
+            $this->marketTraderName = '';
+            $this->marketAccessSelection = [];
+            $this->js("\$store.popup.close('trader-market-access')");
+        } catch (AuthorizationException) {
+            $this->dispatch('notify-toast', title: 'Denied', message: 'You are not allowed to modify this account.', type: 'danger');
+        } catch (ValidationException $e) {
+            $this->dispatch('notify-toast', title: 'Invalid Selection', message: $e->validator->errors()->first(), type: 'danger');
+        }
+    }
+
+    /**
+     * @return array<int, array{value: string, label: string, hint: string}>
+     */
+    protected function marketTypeOptions(): array
+    {
+        $hints = [
+            MarketType::Forex->value => 'Currency pairs like EURUSD, GBPUSD',
+            MarketType::Metal->value => 'Gold, silver and other metals',
+            MarketType::Crypto->value => 'Bitcoin, Ethereum and crypto pairs',
+            MarketType::Index->value => 'NIFTY, SENSEX and global indices',
+            MarketType::Synthetic->value => 'Custom / generated chart datasets',
+            MarketType::Equity->value => 'Stocks and ETFs',
+            MarketType::Futures->value => 'Index and commodity futures',
+            MarketType::Options->value => 'CE / PE option contracts',
+            MarketType::Commodity->value => 'MCX commodities',
+            MarketType::Currency->value => 'Currency derivatives',
+        ];
+
+        return array_map(
+            fn (MarketType $type): array => [
+                'value' => $type->value,
+                'label' => $type->label(),
+                'hint' => $hints[$type->value] ?? '',
+            ],
+            MarketType::cases(),
+        );
+    }
+
     public function selectAllAcrossPages(): void
     {
         $ids = app(UserService::class)->matchingIds($this->filters());
@@ -168,6 +271,9 @@ class TradersTableWidget extends Component
         return view('livewire.panels.admin.traders._widgets.traders-table-widget', [
             'records' => $service->paginate($this->filters(), $this->recordsPerPage, 'page_'.$this->tableInstanceId),
             'columns' => $this->tableColumns,
+            'marketTypeOptions' => $this->marketTypeOptions(),
+            'marketTypesTotal' => count(MarketType::cases()),
+            'selectedMarketCount' => count(array_intersect(MarketType::values(), array_map('strval', array_filter($this->marketAccessSelection, 'is_scalar')))),
             'statuses' => [
                 ['value' => '', 'label' => 'All Statuses'],
                 ['value' => 'active', 'label' => 'Active'],

@@ -3,11 +3,13 @@
 namespace Tests\Feature\Chart;
 
 use App\Enums\BidAskSource;
+use App\Enums\MarketType;
 use App\Models\ChartDataset;
 use App\Models\MarketCandle;
 use App\Models\MarketQuote;
 use App\Models\Symbol;
 use App\Models\User;
+use App\Services\Chart\ChartDataService;
 use App\Services\Datasets\DatasetService;
 use Carbon\CarbonImmutable;
 use Database\Seeders\MarketDataSeeder;
@@ -297,6 +299,90 @@ class ChartDataApiTest extends TestCase
         $this->assertCount(10, $base->json('candles'));
         $this->assertTrue($base->json('has_more'));
         $this->assertEqualsWithDelta(1000.0 * 0 + 400.0, $base->json('candles')[0]['open'], 10.0);
+    }
+
+    public function test_market_access_filters_chart_config_instruments_and_candles(): void
+    {
+        $btc = $this->btc();
+        $xau = Symbol::where('code', 'XAUUSD')->firstOrFail();
+        $trader = User::factory()->create(['market_access' => ['crypto']]);
+        $service = app(ChartDataService::class);
+
+        $config = $service->chartConfig($trader);
+
+        $this->assertSame(['crypto'], $config['market_types']);
+        $this->assertNotEmpty($config['symbols']);
+        $this->assertTrue(collect($config['symbols'])->every(fn (array $symbol) => $symbol['market_type'] === 'crypto'));
+        $this->assertSame('symbol:'.$btc->id, $config['default_instrument']);
+        $this->assertNotContains('symbol:'.$xau->id, collect($config['symbols'])->pluck('key')->all());
+
+        $instruments = $service->instruments($trader);
+        $this->assertTrue(collect($instruments['symbols'])->every(fn (array $symbol) => $symbol['market_type'] === 'crypto'));
+        $this->assertSame('symbol:'.$btc->id, $instruments['default_instrument']);
+
+        $this->assertTrue($service->canAccessInstrument('symbol:'.$btc->id, $trader));
+        $this->assertFalse($service->canAccessInstrument('symbol:'.$xau->id, $trader));
+
+        $this->actingAs($trader)->getJson(route('chart.data.candles', [
+            'instrument' => 'symbol:'.$xau->id,
+            'timeframe' => '1m',
+        ]))->assertStatus(422)->assertJsonValidationErrors('timeframe');
+
+        $this->actingAs($trader)->getJson(route('chart.data.live', [
+            'instrument' => 'symbol:'.$xau->id,
+            'timeframe' => '1m',
+            'limit' => 2,
+        ]))->assertStatus(422)->assertJsonValidationErrors('timeframe');
+    }
+
+    public function test_market_access_with_no_allowed_types_returns_empty_chart_config(): void
+    {
+        $trader = User::factory()->create(['market_access' => []]);
+        $config = app(ChartDataService::class)->chartConfig($trader);
+
+        $this->assertSame([], $config['symbols']);
+        $this->assertSame([], $config['datasets']);
+        $this->assertSame([], $config['market_types']);
+        $this->assertNull($config['default_instrument']);
+    }
+
+    public function test_synthetic_datasets_require_synthetic_market_access(): void
+    {
+        $dataset = $this->dataset();
+        $trader = User::factory()->create(['market_access' => ['crypto']]);
+        $service = app(ChartDataService::class);
+
+        $this->assertSame([], $service->chartConfig($trader)['datasets']);
+        $this->assertSame([], $service->instruments($trader)['datasets']);
+        $this->assertFalse($service->canAccessInstrument('dataset:'.$dataset->id, $trader));
+
+        $this->actingAs($trader)->getJson(route('chart.data.candles', [
+            'instrument' => 'dataset:'.$dataset->id,
+            'timeframe' => '1m',
+        ]))->assertStatus(422)->assertJsonValidationErrors('timeframe');
+
+        $syntheticTrader = User::factory()->create(['market_access' => ['synthetic']]);
+        $config = $service->chartConfig($syntheticTrader);
+        $this->assertSame(['synthetic'], $config['market_types']);
+        $this->assertSame([], $config['symbols']);
+        $this->assertSame('dataset:'.$dataset->id, $config['default_instrument']);
+        $this->assertTrue($service->canAccessInstrument('dataset:'.$dataset->id, $syntheticTrader));
+
+        $this->actingAs($syntheticTrader)->getJson(route('chart.data.candles', [
+            'instrument' => 'dataset:'.$dataset->id,
+            'timeframe' => '1m',
+        ]))->assertOk();
+    }
+
+    public function test_admin_market_access_bypasses_restrictions(): void
+    {
+        $dataset = $this->dataset();
+        $admin = User::factory()->admin()->create(['market_access' => []]);
+        $service = app(ChartDataService::class);
+
+        $this->assertSame(MarketType::values(), $admin->allowedMarketTypes());
+        $this->assertTrue($service->canAccessInstrument('dataset:'.$dataset->id, $admin));
+        $this->assertSame(['synthetic'], collect($service->chartConfig($admin)['datasets'])->pluck('market_type')->unique()->values()->all());
     }
 
     public function test_private_dataset_of_another_user_is_not_accessible_but_admin_can_access(): void
