@@ -1,14 +1,15 @@
 /**
  * Chart timeframe picker.
  *
- * Trigger button in the toolbar opens a popover on desktop and a bottom sheet (drawer) on
- * phones (≤640px). Presets are grouped buttons; the custom builder takes a number + unit
- * (Minute / Hour / Day / Week / Month / Year), saves the resulting token to localStorage and
- * applies it immediately. Saved custom timeframes are listed for one-tap reuse and can be removed.
+ * The toolbar Timeframe button opens the shared `<x-popup>` drawer (`chart-timeframe-picker`):
+ * right-side drawer on desktop, draggable bottom sheet on mobile. Presets are grouped buttons;
+ * the custom builder takes a number + unit (Minute / Hour / Day / Week / Month / Year), saves
+ * the resulting token to localStorage and applies it immediately. Saved custom timeframes are
+ * listed for one-tap reuse and can be removed.
  */
 const STORAGE_KEY = 'mijan:chart:custom-timeframes';
 const MAX_SAVED = 24;
-const SHEET_QUERY = '(max-width: 640px)';
+const POPUP_NAME = 'chart-timeframe-picker';
 const TOKEN_RE = /^(\d{1,4})([mMhHdDwWyY])$/;
 
 const UNIT_MINUTES = { m: 1, h: 60, d: 1440, w: 10080, M: 43200, Y: 525600 };
@@ -72,39 +73,31 @@ function tokenSuffix(unit) {
 
 export class TimeframePicker {
     constructor({ root, initial, limits, onSelect }) {
-        this.pickerEl = root.querySelector('[data-chart-timeframe-picker]');
+        this.popupEl = root.querySelector('[data-chart-timeframe-popup]');
         this.triggerEl = root.querySelector('[data-chart-timeframe-trigger]');
         this.labelEl = root.querySelector('[data-chart-timeframe-label]');
-        this.currentEl = root.querySelector('[data-chart-tf-current]');
-        this.panelEl = root.querySelector('[data-chart-tf-panel]');
-        this.backdropEl = root.querySelector('[data-chart-tf-backdrop]');
-        this.closeEl = root.querySelector('[data-chart-tf-close]');
-        this.amountEl = root.querySelector('[data-chart-tf-amount]');
-        this.unitEl = root.querySelector('[data-chart-tf-unit]');
-        this.applyEl = root.querySelector('[data-chart-tf-apply]');
-        this.errorEl = root.querySelector('[data-chart-tf-error]');
-        this.savedWrapEl = root.querySelector('[data-chart-tf-saved-wrap]');
-        this.savedListEl = root.querySelector('[data-chart-tf-saved]');
-        this.savedEmptyEl = root.querySelector('[data-chart-tf-saved-empty]');
-        this.presetEls = Array.from(root.querySelectorAll('[data-chart-tf-preset]'));
+        this.currentEl = this.popupEl?.querySelector('[data-chart-tf-current]') || root.querySelector('[data-chart-tf-current]');
+        this.amountEl = this.popupEl?.querySelector('[data-chart-tf-amount]');
+        this.unitEl = this.popupEl?.querySelector('[data-chart-tf-unit]');
+        this.applyEl = this.popupEl?.querySelector('[data-chart-tf-apply]');
+        this.errorEl = this.popupEl?.querySelector('[data-chart-tf-error]');
+        this.savedWrapEl = this.popupEl?.querySelector('[data-chart-tf-saved-wrap]');
+        this.savedListEl = this.popupEl?.querySelector('[data-chart-tf-saved]');
+        this.savedEmptyEl = this.popupEl?.querySelector('[data-chart-tf-saved-empty]');
+        this.presetEls = this.popupEl ? Array.from(this.popupEl.querySelectorAll('[data-chart-tf-preset]')) : [];
 
         this.onSelect = onSelect;
         this.limits = { m: 9999, h: 8760, d: 365, w: 52, M: 120, Y: 20, ...(limits || {}) };
         this.selected = initial || '15m';
         this.isOpen = false;
+        this.popupName = POPUP_NAME;
         this.saved = this.loadSaved();
-        this.sheetMql = typeof window.matchMedia === 'function' ? window.matchMedia(SHEET_QUERY) : null;
         this.presetMinutes = this.presetEls
             .map((btn) => btn.dataset.chartTfPreset || '')
             .filter((token) => ['m', 'h', 'd', 'w'].includes(tokenUnit(token)))
             .map((token) => ({ token, minutes: tokenMinutes(token) }));
 
         this.onTriggerClick = () => this.toggle();
-        this.onCloseClick = () => this.close({ focusTrigger: true });
-        this.onBackdropClick = (event) => {
-            event.preventDefault();
-            this.close();
-        };
         this.onPresetClick = (event) => this.select(event.currentTarget.dataset.chartTfPreset);
         this.onSavedClick = (event) => {
             const removeBtn = event.target.closest('[data-chart-tf-remove]');
@@ -132,49 +125,28 @@ export class TimeframePicker {
         };
         this.onCustomInput = () => this.clearError();
         this.onCustomChange = () => this.clearError();
-        this.onResize = () => {
-            if (this.isOpen) {
-                this.positionPanel();
-            }
-        };
-        this.onScroll = (event) => {
-            if (!this.isOpen || this.isSheet()) {
+        this.onPopupClosed = (event) => {
+            if (event.detail !== this.popupName) {
                 return;
             }
 
-            if (this.panelEl && event.target instanceof Node && this.panelEl.contains(event.target)) {
-                return;
-            }
-
-            this.positionPanel();
-        };
-        this.onSheetChange = () => {
-            if (this.isOpen) {
-                this.positionPanel();
-            }
+            this.handleClosed();
         };
 
         this.triggerEl?.addEventListener('click', this.onTriggerClick);
-        this.closeEl?.addEventListener('click', this.onCloseClick);
-        this.backdropEl?.addEventListener('click', this.onBackdropClick);
         this.presetEls.forEach((btn) => btn.addEventListener('click', this.onPresetClick));
         this.savedListEl?.addEventListener('click', this.onSavedClick);
         this.applyEl?.addEventListener('click', this.onApplyClick);
         this.amountEl?.addEventListener('keydown', this.onCustomKeydown);
         this.amountEl?.addEventListener('input', this.onCustomInput);
         this.unitEl?.addEventListener('change', this.onCustomChange);
-        window.addEventListener('resize', this.onResize);
-        window.addEventListener('scroll', this.onScroll, true);
-
-        if (this.sheetMql) {
-            if (typeof this.sheetMql.addEventListener === 'function') {
-                this.sheetMql.addEventListener('change', this.onSheetChange);
-            } else if (typeof this.sheetMql.addListener === 'function') {
-                this.sheetMql.addListener(this.onSheetChange);
-            }
-        }
+        window.addEventListener('popup-closed', this.onPopupClosed);
 
         this.sync();
+    }
+
+    popupStore() {
+        return window.Alpine?.store?.('popup');
     }
 
     loadSaved() {
@@ -197,10 +169,6 @@ export class TimeframePicker {
         } catch (error) {
             // Storage unavailable — saved list simply lasts for this session.
         }
-    }
-
-    isSheet() {
-        return this.sheetMql ? this.sheetMql.matches : window.innerWidth <= 640;
     }
 
     setValue(token) {
@@ -242,7 +210,10 @@ export class TimeframePicker {
             this.savedWrapEl.classList.add('hidden');
             this.savedWrapEl.hidden = true;
             this.savedEmptyEl?.classList.remove('hidden');
-            this.savedEmptyEl && (this.savedEmptyEl.hidden = false);
+
+            if (this.savedEmptyEl) {
+                this.savedEmptyEl.hidden = false;
+            }
 
             return;
         }
@@ -250,7 +221,10 @@ export class TimeframePicker {
         this.savedWrapEl.classList.remove('hidden');
         this.savedWrapEl.hidden = false;
         this.savedEmptyEl?.classList.add('hidden');
-        this.savedEmptyEl && (this.savedEmptyEl.hidden = true);
+
+        if (this.savedEmptyEl) {
+            this.savedEmptyEl.hidden = true;
+        }
 
         this.savedListEl.innerHTML = this.saved
             .map((token) => {
@@ -309,92 +283,59 @@ export class TimeframePicker {
     }
 
     openPanel() {
-        if (this.isOpen || !this.panelEl) {
+        if (this.isOpen) {
             return;
         }
 
-        this.isOpen = true;
+        const store = this.popupStore();
+
+        if (!store) {
+            return;
+        }
+
         this.clearError();
-        this.panelEl.hidden = false;
-        this.panelEl.classList.remove('hidden');
-        this.backdropEl && (this.backdropEl.hidden = false);
-        this.backdropEl?.classList.remove('hidden');
+        this.renderSaved();
+        this.sync();
+        store.open(this.popupName);
+        this.isOpen = true;
         this.triggerEl?.setAttribute('aria-expanded', 'true');
         this.triggerEl?.classList.add('is-open');
-        this.renderSaved();
-        this.positionPanel();
 
-        if (!this.isSheet()) {
-            window.requestAnimationFrame(() => {
+        // Desktop right-side drawer: focus the active preset once the slide-in settles.
+        if (window.matchMedia && !window.matchMedia('(max-width: 639px)').matches) {
+            window.setTimeout(() => {
+                if (!this.isOpen) {
+                    return;
+                }
+
                 const active = this.presetEls.find((btn) => btn.classList.contains('is-active'));
 
                 active?.focus({ preventScroll: true });
-            });
+            }, 320);
         }
     }
 
     close({ focusTrigger = false } = {}) {
-        if (!this.isOpen) {
-            return;
+        const store = this.popupStore();
+
+        if (this.isOpen) {
+            this.handleClosed();
+
+            if (store?.isOpen?.(this.popupName)) {
+                store.close(this.popupName);
+            }
         }
-
-        this.isOpen = false;
-
-        if (this.panelEl) {
-            this.panelEl.hidden = true;
-            this.panelEl.classList.add('hidden');
-        }
-
-        if (this.backdropEl) {
-            this.backdropEl.hidden = true;
-            this.backdropEl.classList.add('hidden');
-        }
-
-        this.triggerEl?.setAttribute('aria-expanded', 'false');
-        this.triggerEl?.classList.remove('is-open');
-        this.clearError();
 
         if (focusTrigger) {
             this.triggerEl?.focus({ preventScroll: true });
         }
     }
 
-    positionPanel() {
-        if (!this.panelEl) {
-            return;
-        }
-
-        if (this.isSheet()) {
-            this.panelEl.classList.add('is-sheet');
-            ['left', 'top', 'right', 'bottom', 'width', 'maxHeight'].forEach((prop) => this.panelEl.style.removeProperty(prop));
-
-            return;
-        }
-
-        this.panelEl.classList.remove('is-sheet');
-
-        const rect = this.triggerEl.getBoundingClientRect();
-        const vw = window.innerWidth || document.documentElement.clientWidth;
-        const vh = window.innerHeight || document.documentElement.clientHeight;
-        const width = Math.max(260, Math.min(340, vw - 16));
-        const left = Math.max(8, Math.min(rect.left, vw - width - 8));
-
-        this.panelEl.style.position = 'fixed';
-        this.panelEl.style.marginTop = '0';
-        this.panelEl.style.right = 'auto';
-        this.panelEl.style.bottom = 'auto';
-        this.panelEl.style.maxHeight = `${Math.max(220, vh - 16)}px`;
-        this.panelEl.style.width = `${width}px`;
-        this.panelEl.style.left = `${Math.round(left)}px`;
-
-        const height = this.panelEl.offsetHeight || 360;
-        let top = rect.bottom + 6;
-
-        if (top + height > vh - 8) {
-            top = Math.max(8, vh - height - 8);
-        }
-
-        this.panelEl.style.top = `${Math.round(top)}px`;
+    handleClosed() {
+        this.isOpen = false;
+        this.triggerEl?.setAttribute('aria-expanded', 'false');
+        this.triggerEl?.classList.remove('is-open');
+        this.clearError();
     }
 
     select(token) {
@@ -463,23 +404,16 @@ export class TimeframePicker {
 
     destroy() {
         this.triggerEl?.removeEventListener('click', this.onTriggerClick);
-        this.closeEl?.removeEventListener('click', this.onCloseClick);
-        this.backdropEl?.removeEventListener('click', this.onBackdropClick);
         this.presetEls.forEach((btn) => btn.removeEventListener('click', this.onPresetClick));
         this.savedListEl?.removeEventListener('click', this.onSavedClick);
         this.applyEl?.removeEventListener('click', this.onApplyClick);
         this.amountEl?.removeEventListener('keydown', this.onCustomKeydown);
         this.amountEl?.removeEventListener('input', this.onCustomInput);
         this.unitEl?.removeEventListener('change', this.onCustomChange);
-        window.removeEventListener('resize', this.onResize);
-        window.removeEventListener('scroll', this.onScroll, true);
+        window.removeEventListener('popup-closed', this.onPopupClosed);
 
-        if (this.sheetMql) {
-            if (typeof this.sheetMql.removeEventListener === 'function') {
-                this.sheetMql.removeEventListener('change', this.onSheetChange);
-            } else if (typeof this.sheetMql.removeListener === 'function') {
-                this.sheetMql.removeListener(this.onSheetChange);
-            }
+        if (this.isOpen) {
+            this.popupStore()?.close?.(this.popupName);
         }
 
         this.isOpen = false;
