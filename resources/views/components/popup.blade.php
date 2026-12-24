@@ -158,7 +158,7 @@
             @touchmove="handleTouchMove"
             @touchend="handleTouchEnd"
             :style="swiping ? `transform: translateY(${currentY}px); transition: none;` : ''"
-            class="relative transform text-left transition-all border border-slate-200 dark:border-slate-700/60 {{ $panelBase }}"
+            class="relative transform text-left transition-all border border-slate-200 dark:border-slate-700/60 overflow-hidden {{ $panelBase }}"
         >
             @if($sheetHandle)
                 <div class="pointer-events-none absolute top-2 left-1/2 z-10 h-1.5 w-12 -translate-x-1/2 rounded-full bg-slate-300 sm:hidden dark:bg-slate-600"></div>
