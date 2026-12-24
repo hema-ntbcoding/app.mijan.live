@@ -39,6 +39,9 @@ export class MagicPromptBox {
         this.stopBtn = this.layer?.querySelector('[data-ai-stop]');
         this.closeBtn = this.layer?.querySelector('[data-ai-close]');
         this.resetBtn = this.layer?.querySelector('[data-ai-reset]');
+        this.maximizeBtn = this.layer?.querySelector('[data-ai-maximize]');
+        this.maximizeExpandIcon = this.layer?.querySelector('[data-ai-maximize-expand]');
+        this.maximizeRestoreIcon = this.layer?.querySelector('[data-ai-maximize-restore]');
         this.attachmentsEl = this.layer?.querySelector('[data-ai-attachments]');
         this.attachBtn = this.layer?.querySelector('[data-ai-attach]');
         this.fileInput = this.layer?.querySelector('[data-ai-file-input]');
@@ -48,6 +51,7 @@ export class MagicPromptBox {
         this.timeframeLabelEl = this.layer?.querySelector('[data-ai-context-timeframe-label]');
 
         this.isOpen = false;
+        this.isMaximized = false;
         this.thinking = false;
         this.typingTimer = null;
         this.stateResetTimer = null;
@@ -117,6 +121,8 @@ export class MagicPromptBox {
         this.onPanelResizeStart = (event) => this.startPanelResize(event, event.currentTarget?.dataset.aiResize || 'br');
         this.resizeHandles.forEach((handle) => handle.addEventListener('pointerdown', this.onPanelResizeStart));
         this.closeBtn?.addEventListener('click', () => this.close({ focusMascot: true }));
+        this.onMaximizeClick = () => this.toggleMaximize();
+        this.maximizeBtn?.addEventListener('click', this.onMaximizeClick);
         this.resetBtn?.addEventListener('click', () => this.resetConversation());
 
         this.form?.addEventListener('submit', (event) => this.handleSubmit(event));
@@ -328,6 +334,10 @@ export class MagicPromptBox {
             return;
         }
 
+        if (this.isMaximized) {
+            this.clearMaximized();
+        }
+
         this.panel.hidden = false;
         this.isOpen = true;
         this.mascot.setAttribute('aria-expanded', 'true');
@@ -348,6 +358,9 @@ export class MagicPromptBox {
         }
 
         this.stopThinking({ silent: true });
+        if (this.isMaximized) {
+            this.clearMaximized();
+        }
         this.panel.classList.remove('is-file-over');
         this.hideAttachError();
         this.panel.hidden = true;
@@ -360,6 +373,62 @@ export class MagicPromptBox {
         if (focusMascot) {
             this.mascot.focus({ preventScroll: true });
         }
+    }
+
+    // ---------------------------------------------------------------- maximize within chart area
+
+    syncMaximizeUI() {
+        const on = this.isMaximized;
+
+        if (this.maximizeBtn) {
+            this.maximizeBtn.setAttribute('aria-pressed', on ? 'true' : 'false');
+            this.maximizeBtn.setAttribute('aria-label', on ? 'Restore Mijan AI panel size' : 'Expand Mijan AI panel to chart area');
+            this.maximizeBtn.setAttribute('title', on ? 'Restore panel size' : 'Expand to chart area');
+        }
+
+        this.maximizeExpandIcon?.classList.toggle('hidden', on);
+        this.maximizeRestoreIcon?.classList.toggle('hidden', !on);
+    }
+
+    clearMaximized() {
+        if (!this.isMaximized) {
+            return;
+        }
+
+        this.isMaximized = false;
+        this.layer.classList.remove('is-prompt-maximized');
+        this.panel?.classList.remove('is-maximized');
+        this.syncMaximizeUI();
+    }
+
+    toggleMaximize() {
+        this.setMaximized(!this.isMaximized);
+    }
+
+    setMaximized(on) {
+        if (!this.panel || !this.isOpen || on === this.isMaximized) {
+            return;
+        }
+
+        if (on) {
+            this.isMaximized = true;
+            this.layer.classList.add('is-prompt-maximized');
+            this.panel.classList.add('is-maximized');
+            this.syncMaximizeUI();
+
+            if (this.isMobile()) {
+                this.setFontScale(1);
+            } else {
+                this.updateFontScale();
+            }
+
+            this.scrollMessagesToBottom();
+
+            return;
+        }
+
+        this.clearMaximized();
+        this.applyPromptLayout();
     }
 
     // ---------------------------------------------------------------- context + mascot state
@@ -1192,7 +1261,7 @@ export class MagicPromptBox {
             return;
         }
 
-        if (this.panel && this.isOpen && !this.isMobile()) {
+        if (this.panel && this.isOpen && !this.isMobile() && !this.isMaximized) {
             const width = Number.parseFloat(this.panel.style.width);
             const height = Number.parseFloat(this.panel.style.height);
 
@@ -1238,7 +1307,13 @@ export class MagicPromptBox {
             return;
         }
 
-        if (this.isMobile()) {
+        if (this.isMaximized) {
+            if (this.isMobile()) {
+                this.setFontScale(1);
+            } else {
+                this.updateFontScale();
+            }
+        } else if (this.isMobile()) {
             this.clearPanelSize();
             this.clearPanelInlinePosition();
             this.setFontScale(1);
@@ -1250,7 +1325,7 @@ export class MagicPromptBox {
     }
 
     startPanelResize(event, direction = 'br') {
-        if (this.isMobile() || !this.panel || (event.pointerType === 'mouse' && event.button !== 0)) {
+        if (this.isMobile() || this.isMaximized || !this.panel || (event.pointerType === 'mouse' && event.button !== 0)) {
             return;
         }
 
@@ -1359,7 +1434,7 @@ export class MagicPromptBox {
     }
 
     startPanelDrag(event) {
-        if (this.isMobile() || !this.panel || (event.pointerType === 'mouse' && event.button !== 0)) {
+        if (this.isMobile() || this.isMaximized || !this.panel || (event.pointerType === 'mouse' && event.button !== 0)) {
             return;
         }
 
@@ -1507,6 +1582,7 @@ export class MagicPromptBox {
         }
 
         this.mascot?.removeEventListener('click', this.onMascotClick);
+        this.maximizeBtn?.removeEventListener('click', this.onMaximizeClick);
         this.resizeHandles.forEach((handle) => handle.removeEventListener('pointerdown', this.onPanelResizeStart));
         this.mascot?.removeEventListener('pointerenter', this.onMascotEnter);
         this.mascot?.removeEventListener('pointerleave', this.onMascotLeave);

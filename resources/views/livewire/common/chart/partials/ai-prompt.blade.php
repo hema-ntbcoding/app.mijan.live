@@ -65,6 +65,10 @@
                 <p class="ai-prompt__subtitle" data-ai-status>Chart copilot · built-in tools</p>
             </div>
             <div class="ai-prompt__actions">
+                <button type="button" data-ai-maximize class="ai-icon-btn" aria-label="Expand Mijan AI panel to chart area" aria-pressed="false" title="Expand to chart area">
+                    <svg data-ai-maximize-expand viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8.5 4.5H4.5v4" /><path d="M15.5 4.5h4v4" /><path d="M8.5 19.5H4.5v-4" /><path d="M15.5 19.5h4v-4" /></svg>
+                    <svg data-ai-maximize-restore class="hidden" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 4.5V9H4.5" /><path d="M15 4.5V9h4.5" /><path d="M9 19.5V15H4.5" /><path d="M15 19.5V15h4.5" /></svg>
+                </button>
                 <button type="button" data-ai-reset class="ai-icon-btn" aria-label="Start new chat" title="New chat">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12a8 8 0 1 0 2.3-5.6L4 8.6" /><path d="M4 4v4.6h4.6" /></svg>
                 </button>
