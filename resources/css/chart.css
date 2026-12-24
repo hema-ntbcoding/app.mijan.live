@@ -140,16 +140,35 @@ html.chart-fullscreen-lock body {
     background-color: rgb(51 65 85);
 }
 
-.chart-volume-toggle.is-active {
+.chart-volume-toggle.is-active,
+.chart-legend-toggle.is-active {
     border-color: rgb(16 185 129 / 0.5);
     background-color: rgb(16 185 129 / 0.12);
     color: #047857;
 }
 
-.dark .chart-volume-toggle.is-active {
+.dark .chart-volume-toggle.is-active,
+.dark .chart-legend-toggle.is-active {
     border-color: rgb(16 185 129 / 0.4);
     background-color: rgb(16 185 129 / 0.16);
     color: #6ee7b7;
+}
+
+/* ==========================================================================
+   Chart workspace — toolbar horizontal strip (narrow / responsive screens)
+   ========================================================================== */
+
+.chart-toolbar-scroll {
+    scrollbar-width: none;
+    -ms-overflow-style: none;
+    -webkit-overflow-scrolling: touch;
+    overscroll-behavior-x: contain;
+}
+
+.chart-toolbar-scroll::-webkit-scrollbar {
+    display: none;
+    width: 0;
+    height: 0;
 }
 
 /* ==========================================================================

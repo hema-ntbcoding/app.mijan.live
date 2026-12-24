@@ -29,8 +29,23 @@ export class InstrumentPicker {
 
         this.onWindowResize = () => {
             if (this.open) {
+                this.positionPanel();
                 this.fitPanel();
             }
+        };
+
+        // The toolbar strip scrolls horizontally on narrow screens; keep the fixed panel glued to its trigger.
+        this.onWindowScroll = (event) => {
+            if (!this.open) {
+                return;
+            }
+
+            if (this.panelEl && event.target instanceof Node && this.panelEl.contains(event.target)) {
+                return;
+            }
+
+            this.positionPanel();
+            this.fitPanel();
         };
 
         this.triggerEl?.addEventListener('click', () => this.togglePanel());
@@ -64,6 +79,30 @@ export class InstrumentPicker {
 
         document.addEventListener('pointerdown', this.onDocumentPointerDown, true);
         window.addEventListener('resize', this.onWindowResize);
+        window.addEventListener('scroll', this.onWindowScroll, true);
+    }
+
+    /**
+     * The panel is fixed to the viewport (not absolute inside the toolbar) so it never gets clipped
+     * by the horizontally scrollable toolbar strip; position it right under the trigger.
+     */
+    positionPanel() {
+        if (!this.panelEl || !this.triggerEl) {
+            return;
+        }
+
+        const rect = this.triggerEl.getBoundingClientRect();
+        const viewportWidth = window.innerWidth || document.documentElement.clientWidth;
+        const width = Math.max(200, Math.min(288, viewportWidth - 16));
+        const left = Math.max(8, Math.min(rect.left, viewportWidth - width - 8));
+
+        this.panelEl.style.position = 'fixed';
+        this.panelEl.style.marginTop = '0';
+        this.panelEl.style.width = `${width}px`;
+        this.panelEl.style.left = `${Math.round(left)}px`;
+        this.panelEl.style.top = `${Math.round(rect.bottom + 6)}px`;
+        this.panelEl.style.right = 'auto';
+        this.panelEl.style.zIndex = '80';
     }
 
     /**
@@ -108,6 +147,7 @@ export class InstrumentPicker {
         this.panelEl.hidden = false;
         this.panelEl.classList.remove('hidden');
         this.triggerEl?.setAttribute('aria-expanded', 'true');
+        this.positionPanel();
 
         if (this.searchEl) {
             this.searchEl.value = '';
@@ -343,5 +383,6 @@ export class InstrumentPicker {
     destroy() {
         document.removeEventListener('pointerdown', this.onDocumentPointerDown, true);
         window.removeEventListener('resize', this.onWindowResize);
+        window.removeEventListener('scroll', this.onWindowScroll, true);
     }
 }

@@ -19,10 +19,16 @@
              data-chart-config="{{ json_encode($chartConfig) }}"
              class="chart-workspace relative flex min-h-0 flex-1 flex-col overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-900">
 
-            {{-- Toolbar: instrument picker · timeframe dropdown (+ custom TF when chosen) · fullscreen --}}
-            <div class="flex flex-wrap items-center gap-1.5 border-b border-slate-200/80 px-2 py-1.5 sm:px-2.5 dark:border-slate-800">
-                                {{-- Instrument picker: live search over symbols + datasets --}}
-                <div data-chart-instrument-picker class="relative min-w-0 shrink-0">
+            {{-- Toolbar: single-row strip — scrolls horizontally on narrow screens with prev / next arrows (shown only when it overflows) --}}
+            <div data-chart-toolbar class="flex items-center gap-1 border-b border-slate-200/80 px-1.5 py-1.5 sm:px-2 dark:border-slate-800">
+                <button type="button" data-chart-toolbar-prev aria-label="Previous toolbar item" title="Previous"
+                        class="hidden h-7 w-6 shrink-0 cursor-pointer items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-500 transition hover:bg-slate-100 hover:text-slate-800 disabled:cursor-not-allowed disabled:opacity-40 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-100">
+                    <svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.5 6l-6 6 6 6" /></svg>
+                </button>
+
+                <div data-chart-toolbar-scroll class="chart-toolbar-scroll relative flex min-w-0 flex-1 flex-nowrap items-center gap-1.5 overflow-x-auto">
+                {{-- Instrument picker: live search over symbols + datasets --}}
+                <div data-chart-instrument-picker data-chart-toolbar-item class="relative min-w-0 shrink-0">
                     <button type="button" data-chart-instrument-trigger aria-haspopup="listbox" aria-expanded="false" aria-label="Switch chart instrument"
                             class="flex h-7 w-auto max-w-[240px] cursor-pointer items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-2 text-left text-[11px] font-bold whitespace-nowrap text-slate-700 outline-none transition hover:bg-slate-100 focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:hover:bg-slate-700">
                         <span data-chart-instrument-label class="min-w-0 truncate">{{ $defaultInstrumentLabel }}</span>
@@ -42,7 +48,7 @@
                     </div>
                 </div>
 
-                <select data-chart-timeframe-select aria-label="Chart timeframe" title="Timeframe"
+                <select data-chart-timeframe-select data-chart-toolbar-item aria-label="Chart timeframe" title="Timeframe"
                         class="h-7 w-auto shrink-0 cursor-pointer rounded-lg border border-slate-200 bg-slate-50 py-0 pr-1.5 pl-2 text-[11px] font-bold text-slate-700 outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100">
                     @foreach ($timeframes as $tf)
                         <option value="{{ $tf }}" @selected($tf === ($chartConfig['default_timeframe'] ?? null))>{{ $tf }}</option>
@@ -50,30 +56,41 @@
                     <option value="__custom">Custom…</option>
                 </select>
 
-                <div data-chart-custom-timeframe-group class="hidden items-center gap-1">
-                    <input data-chart-custom-timeframe type="text" inputmode="text" maxlength="8" placeholder="7m · 90m · 3D" aria-label="Custom timeframe"
+                <div data-chart-custom-timeframe-group class="hidden shrink-0 items-center gap-1">
+                    <input data-chart-custom-timeframe data-chart-toolbar-item type="text" inputmode="text" maxlength="8" placeholder="7m · 90m · 3D" aria-label="Custom timeframe"
                            class="h-7 w-24 rounded-lg border border-slate-200 bg-slate-50 px-2 text-[11px] font-bold text-slate-700 outline-none placeholder:font-medium placeholder:text-slate-400 focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100" />
-                    <button type="button" data-chart-apply-custom
+                    <button type="button" data-chart-apply-custom data-chart-toolbar-item
                             class="h-7 shrink-0 cursor-pointer rounded-lg bg-emerald-600 px-2.5 text-[11px] font-bold text-white transition hover:bg-emerald-700">Apply</button>
                 </div>
 
                 <div class="ml-auto flex shrink-0 items-center gap-1.5">
                     {{-- Latest price (the candle-close countdown lives on the chart, attached to the live ASK/BID lines) --}}
-                    <div data-chart-price-bar class="hidden h-7 items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-2 dark:border-slate-700 dark:bg-slate-800">
+                    <div data-chart-price-bar data-chart-toolbar-item class="hidden h-7 items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-2 dark:border-slate-700 dark:bg-slate-800">
                         <span data-chart-live-price class="flex items-center gap-1 text-[11px] font-black text-slate-700 tabular-nums dark:text-slate-100" aria-label="Latest price" title="Latest price"></span>
                     </div>
 
-                    <button type="button" data-chart-volume-toggle aria-label="Hide volume" title="Hide volume" aria-pressed="true"
+                    <button type="button" data-chart-legend-toggle data-chart-toolbar-item aria-label="Hide OHLC legend" title="Show / hide OHLC legend" aria-pressed="true"
+                            class="chart-legend-toggle is-active flex h-7 shrink-0 cursor-pointer items-center justify-center rounded-lg border border-slate-200 px-1.5 text-[10px] leading-none font-black tracking-wide text-slate-500 transition hover:bg-slate-100 hover:text-slate-800 dark:border-slate-700 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-100">
+                        OHLC
+                    </button>
+
+                    <button type="button" data-chart-volume-toggle data-chart-toolbar-item aria-label="Hide volume" title="Hide volume" aria-pressed="true"
                             class="chart-volume-toggle is-active flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-lg border border-slate-200 text-slate-500 transition hover:bg-slate-100 hover:text-slate-800 dark:border-slate-700 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-100">
                         <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20v-6M9 20V9M14 20v-8M19 20V5" /><path d="M3 20h18" /></svg>
                     </button>
 
-                    <button type="button" data-chart-fullscreen aria-label="Toggle fullscreen" title="Toggle fullscreen"
+                    <button type="button" data-chart-fullscreen data-chart-toolbar-item aria-label="Toggle fullscreen" title="Toggle fullscreen"
                             class="flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-lg border border-slate-200 text-slate-500 transition hover:bg-slate-100 hover:text-slate-800 dark:border-slate-700 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-100">
                         <span data-chart-fs-expand class="flex items-center"><x-heroicon-o-arrows-pointing-out class="h-4 w-4" /></span>
                         <span data-chart-fs-collapse class="hidden items-center"><x-heroicon-o-arrows-pointing-in class="h-4 w-4" /></span>
                     </button>
                 </div>
+                </div>
+
+                <button type="button" data-chart-toolbar-next aria-label="Next toolbar item" title="Next"
+                        class="hidden h-7 w-6 shrink-0 cursor-pointer items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-500 transition hover:bg-slate-100 hover:text-slate-800 disabled:cursor-not-allowed disabled:opacity-40 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-100">
+                    <svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9.5 6l6 6-6 6" /></svg>
+                </button>
             </div>
 
             {{-- Chart canvas --}}

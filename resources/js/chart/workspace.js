@@ -22,6 +22,7 @@ const COUNTDOWN_TICK_MS = 250;
 const DRAW_DOCK_STORAGE_KEY = 'mijan:chart:draw-dock';
 const DRAW_PROPS_POPUP = 'chart-drawing-properties';
 const VOLUME_STORAGE_KEY = 'mijan:chart:volume';
+const LEGEND_STORAGE_KEY = 'mijan:chart:legend';
 const VIEW_MODE_STORAGE_KEY = 'mijan:chart:view-mode';
 const QUOTE_BID_COLOR = '#f43f5e';
 const QUOTE_ASK_COLOR = '#10b981';
@@ -70,6 +71,12 @@ export class ChartWorkspace {
         this.fsCollapseIcon = root.querySelector('[data-chart-fs-collapse]');
         this.volumeToggleBtn = root.querySelector('[data-chart-volume-toggle]');
         this.volumeVisible = true;
+        this.legendToggleBtn = root.querySelector('[data-chart-legend-toggle]');
+        this.legendVisible = true;
+        this.toolbarScrollEl = root.querySelector('[data-chart-toolbar-scroll]');
+        this.toolbarPrevBtn = root.querySelector('[data-chart-toolbar-prev]');
+        this.toolbarNextBtn = root.querySelector('[data-chart-toolbar-next]');
+        this.onToolbarResize = null;
         this.viewControlsEl = root.querySelector('[data-chart-view-controls]');
         this.jumpLatestBtn = root.querySelector('[data-chart-jump-latest]');
         this.modeToggleBtn = root.querySelector('[data-chart-view-mode-toggle]');
@@ -127,6 +134,16 @@ export class ChartWorkspace {
             }
         } catch (error) {
             // Storage unavailable — keep the volume histogram on by default.
+        }
+
+        try {
+            const savedLegend = window.localStorage.getItem(LEGEND_STORAGE_KEY);
+
+            if (savedLegend === '0' || savedLegend === '1') {
+                this.legendVisible = savedLegend === '1';
+            }
+        } catch (error) {
+            // Storage unavailable — keep the OHLC legend visible by default.
         }
 
         try {
@@ -189,6 +206,7 @@ export class ChartWorkspace {
         this.bindEvents();
         this.bindDrawingToolbar();
         this.initViewControls();
+        this.initToolbar();
         this.syncToolbar();
 
         if (this.instrument) {
@@ -383,6 +401,12 @@ export class ChartWorkspace {
 
         this.fsButton?.addEventListener('click', () => this.toggleFullscreen());
         this.volumeToggleBtn?.addEventListener('click', () => this.toggleVolume());
+        this.legendToggleBtn?.addEventListener('click', () => this.toggleLegend());
+        this.toolbarPrevBtn?.addEventListener('click', () => this.stepToolbar(-1));
+        this.toolbarNextBtn?.addEventListener('click', () => this.stepToolbar(1));
+        this.toolbarScrollEl?.addEventListener('scroll', () => this.updateToolbarScroll(), { passive: true });
+        this.onToolbarResize = () => this.updateToolbarScroll();
+        window.addEventListener('resize', this.onToolbarResize);
         this.jumpLatestBtn?.addEventListener('click', () => this.jumpToLatest());
         this.modeToggleBtn?.addEventListener('click', () => this.toggleViewMode());
         document.addEventListener('fullscreenchange', this.onFullscreenChange);
@@ -420,6 +444,7 @@ export class ChartWorkspace {
     showCustomTimeframe(show) {
         this.tfCustomGroup?.classList.toggle('hidden', !show);
         this.tfCustomGroup?.classList.toggle('flex', show);
+        window.requestAnimationFrame(() => this.updateToolbarScroll());
     }
 
     syncToolbar() {
@@ -434,6 +459,7 @@ export class ChartWorkspace {
         if (known) {
             stale?.remove();
             this.tfSelect.value = this.timeframe;
+            window.requestAnimationFrame(() => this.updateToolbarScroll());
 
             return;
         }
@@ -453,6 +479,8 @@ export class ChartWorkspace {
         if (this.customInput) {
             this.customInput.value = this.timeframe;
         }
+
+        window.requestAnimationFrame(() => this.updateToolbarScroll());
     }
 
     setLoading(show) {
@@ -888,6 +916,7 @@ export class ChartWorkspace {
             this.priceEl?.replaceChildren();
             this.priceBarEl?.classList.add('hidden');
             this.priceBarEl?.classList.remove('inline-flex');
+            window.requestAnimationFrame(() => this.updateToolbarScroll());
 
             return;
         }
@@ -898,7 +927,10 @@ export class ChartWorkspace {
         this.priceEl.innerHTML = `<span class="${tone}">${rising ? '▲' : '▼'}</span><span>${last.close.toFixed(this.digits)}</span>`;
         this.priceBarEl?.classList.remove('hidden');
         this.priceBarEl?.classList.add('inline-flex');
-        window.requestAnimationFrame(() => this.updateTimezonePosition());
+        window.requestAnimationFrame(() => {
+            this.updateTimezonePosition();
+            this.updateToolbarScroll();
+        });
     }
 
     /**
@@ -2104,6 +2136,118 @@ export class ChartWorkspace {
         }
     }
 
+    // ---------------------------------------------------------------- toolbar strip (arrows on overflow) + OHLC legend toggle
+
+    initToolbar() {
+        this.applyLegendVisibility();
+        window.requestAnimationFrame(() => this.updateToolbarScroll());
+    }
+
+    toolbarItems() {
+        if (!this.toolbarScrollEl) {
+            return [];
+        }
+
+        return Array.from(this.toolbarScrollEl.querySelectorAll('[data-chart-toolbar-item]'))
+            .filter((item) => item.offsetParent !== null && item.offsetWidth > 0)
+            .sort((a, b) => a.offsetLeft - b.offsetLeft);
+    }
+
+    /**
+     * Shows the prev/next arrows only while the toolbar strip overflows (narrow / responsive widths)
+     * and disables them at either end.
+     */
+    updateToolbarScroll() {
+        const el = this.toolbarScrollEl;
+
+        if (!el || !this.toolbarPrevBtn || !this.toolbarNextBtn) {
+            return;
+        }
+
+        const max = Math.max(0, el.scrollWidth - el.clientWidth);
+        const overflowing = max > 1;
+
+        [this.toolbarPrevBtn, this.toolbarNextBtn].forEach((btn) => {
+            btn.classList.toggle('hidden', !overflowing);
+            btn.classList.toggle('inline-flex', overflowing);
+        });
+
+        if (!overflowing) {
+            return;
+        }
+
+        this.toolbarPrevBtn.disabled = el.scrollLeft <= 1;
+        this.toolbarNextBtn.disabled = el.scrollLeft >= max - 1;
+    }
+
+    /**
+     * Moves the strip one control at a time (next = first control not fully visible on the right,
+     * prev = first control cut off on the left).
+     */
+    stepToolbar(direction) {
+        const el = this.toolbarScrollEl;
+
+        if (!el) {
+            return;
+        }
+
+        const items = this.toolbarItems();
+        const max = Math.max(0, el.scrollWidth - el.clientWidth);
+
+        if (items.length === 0 || max <= 1) {
+            return;
+        }
+
+        const left = el.scrollLeft;
+        let target;
+
+        if (direction > 0) {
+            const edge = left + el.clientWidth - 2;
+            const next = items.find((item) => item.offsetLeft + item.offsetWidth > edge);
+
+            target = next ? next.offsetLeft + next.offsetWidth - el.clientWidth + 12 : max;
+        } else {
+            const edge = left + 2;
+            const prev = [...items].reverse().find((item) => item.offsetLeft < edge);
+
+            target = prev ? prev.offsetLeft - 10 : 0;
+        }
+
+        el.scrollTo({ left: Math.round(Math.min(max, Math.max(0, target))), behavior: 'smooth' });
+    }
+
+    toggleLegend() {
+        this.setLegendVisible(!this.legendVisible);
+    }
+
+    setLegendVisible(visible) {
+        this.legendVisible = visible;
+
+        try {
+            window.localStorage.setItem(LEGEND_STORAGE_KEY, visible ? '1' : '0');
+        } catch (error) {
+            // Storage unavailable — preference simply lasts for this session.
+        }
+
+        this.applyLegendVisibility();
+    }
+
+    applyLegendVisibility() {
+        if (this.legendEl) {
+            this.legendEl.classList.toggle('hidden', !this.legendVisible);
+            this.legendEl.classList.toggle('flex', this.legendVisible);
+        }
+
+        if (this.legendToggleBtn) {
+            const label = this.legendVisible ? 'Hide OHLC legend' : 'Show OHLC legend';
+
+            this.legendToggleBtn.classList.toggle('is-active', this.legendVisible);
+            this.legendToggleBtn.setAttribute('aria-pressed', this.legendVisible ? 'true' : 'false');
+            this.legendToggleBtn.setAttribute('aria-label', label);
+            this.legendToggleBtn.title = label;
+        }
+    }
+
     // ---------------------------------------------------------------- volume toggle
 
     toggleVolume() {
@@ -2192,6 +2336,11 @@ export class ChartWorkspace {
         if (this.onPopupClosed) {
             window.removeEventListener('popup-closed', this.onPopupClosed);
             this.onPopupClosed = null;
+        }
+
+        if (this.onToolbarResize) {
+            window.removeEventListener('resize', this.onToolbarResize);
+            this.onToolbarResize = null;
         }
 
         if (this.propsOpen) {
