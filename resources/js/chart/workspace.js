@@ -981,7 +981,9 @@ export class ChartWorkspace {
         }
 
         this.seriesPriceLineVisible = visible;
-        this.candleSeries.applyOptions({ priceLineVisible: visible });
+        // Hide both the series' grey price line and its last-value axis tag while ASK/BID tags own the axis,
+        // so the scale shows exactly two price labels (green ask + red bid).
+        this.candleSeries.applyOptions({ priceLineVisible: visible, lastValueVisible: visible });
     }
 
     /**

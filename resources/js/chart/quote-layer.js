@@ -1,11 +1,10 @@
 /**
  * lightweight-charts v5 series primitive that paints the live quote scene inside the price pane:
  *  - thin green ASK + red BID dotted lines right across the chart
- *  - the live spread pill ("Spread 0.200 · 200 pts") sitting between the two lines
- *  - the candle-close countdown pill ("Closes in 03:21") attached above the pair, so it moves
- *    up/down together with the live price
+ *  - one compact pill between the two lines: [progress ring] time-left │ spread, e.g. "◔ 13:47 │ 0.200"
+ *    (the ring fills as the candle progresses and the whole pill turns amber in the last 10s)
  *
- * Native price lines only carry the coloured axis price tags (no ASK/BID words). Lines keep
+ * Native price lines only carry the two coloured axis price tags (no ASK/BID words). Lines keep
  * their true price position and only fan out to a 5px gap when the spread is narrower than a dot.
  */
 import { isDark } from './theme';
@@ -122,7 +121,7 @@ export class QuoteLayer {
         const digits = Math.max(0, Math.min(8, Number(this.getDigits?.() ?? 2)));
         const spread = Math.max(0, Number(prices.ask) - Number(prices.bid));
 
-        return `${spread.toFixed(digits)} · ${Math.round(spread * Math.pow(10, digits))} pts`;
+        return spread.toFixed(digits);
     }
 
     countdownText(seconds) {
@@ -153,7 +152,7 @@ export class QuoteLayer {
 
     /**
      * One compact, right-aligned pill riding between the ASK/BID lines:
-     *   [progress ring] 13:47 │ 0.200 · 200 pts
+     *   [progress ring] 13:47 │ 0.200
      * Ring fills as the candle progresses; the whole pill turns amber in the last 10 seconds.
      */
     drawQuotePill(ctx, paneWidth, paneHeight, centerY, prices, dark) {
