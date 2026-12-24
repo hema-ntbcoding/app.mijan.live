@@ -88,6 +88,7 @@ class ChartDrawingApiTest extends TestCase
             ['tool' => 'long_position', 'points' => $twoPoints, 'status' => 422],
             ['tool' => 'short_position', 'points' => [$twoPoints[0]], 'status' => 422],
             ['tool' => 'fib_retracement', 'points' => $threePoints, 'status' => 422],
+            ['tool' => 'pin_point', 'points' => $twoPoints, 'status' => 422],
             ['tool' => 'rectangle', 'points' => $threePoints, 'status' => 422],
             ['tool' => 'circle', 'points' => [$twoPoints[0]], 'status' => 422],
             ['tool' => 'brush', 'points' => [$twoPoints[0]], 'status' => 422],
@@ -103,6 +104,7 @@ class ChartDrawingApiTest extends TestCase
         $valid = [
             ['tool' => 'horizontal_line', 'points' => [$twoPoints[0]]],
             ['tool' => 'vertical_line', 'points' => [$twoPoints[0]]],
+            ['tool' => 'pin_point', 'points' => [$twoPoints[0]]],
             ['tool' => 'brush', 'points' => $threePoints],
             ['tool' => 'long_position', 'points' => $threePoints],
             ['tool' => 'short_position', 'points' => $threePoints],

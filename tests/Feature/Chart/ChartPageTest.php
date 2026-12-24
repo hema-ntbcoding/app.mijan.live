@@ -34,6 +34,7 @@ class ChartPageTest extends TestCase
             ->assertOk()
             ->assertSeeLivewire(ChartPage::class)
             ->assertSee('data-chart-workspace', false)
+            ->assertSee('data-chart-tool="pin_point"', false)
             ->assertSee('data-chart-config', false)
             ->assertSee('data-chart-instrument', false)
             ->assertSee('data-chart-instrument-trigger', false)

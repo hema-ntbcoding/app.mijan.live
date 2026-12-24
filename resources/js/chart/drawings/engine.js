@@ -2,7 +2,7 @@ import { createDrawing, deleteDrawing, fetchDrawings, updateDrawing } from '../a
 import { distance, distanceToSegment, pointInEllipse, pointInRect, pointInRectBox, pointToPolyline } from './geometry';
 import { DrawingLayer } from './layer';
 import { TimePriceMapper, projectPoints } from './mapper';
-import { handleIndexes, paintDrawing, paintHandles, textChipRect } from './painter';
+import { handleIndexes, paintDrawing, paintHandles, pinPointLayout, textChipRect } from './painter';
 import { DEFAULT_POSITION_AMOUNT, isPositionToolName, positionMetrics } from './position';
 import {
     CURSOR_TOOL,
@@ -342,6 +342,17 @@ export class DrawingEngine {
         return clamp(digits + 2, 6, 10);
     }
 
+    pinLabelEnv() {
+        const digits = Number(this.host.getDigits?.() ?? 2);
+
+        return {
+            paneWidth: this.paneSize.width,
+            paneHeight: this.paneSize.height,
+            insetLeft: Math.max(0, Number(this.host.getPaneInsetLeft?.() ?? 0)),
+            priceLabel: (price) => Number(price).toFixed(digits),
+        };
+    }
+
     toData(x, y) {
         const price = this.mapper.yToPrice(y);
         const time = this.mapper.xToTime(x);
@@ -552,6 +563,19 @@ export class DrawingEngine {
             return;
         }
 
+        if (drawing.tool === 'pin_point') {
+            const box = pinPointLayout(this.measureCtx, points[0], this.pinLabelEnv());
+
+            this.host.setQuickEditAnchor?.({
+                left: Math.min(points[0].x, box.x),
+                right: Math.max(points[0].x, box.x + box.w),
+                top: Math.min(points[0].y - 20, box.y),
+                bottom: Math.max(points[0].y, box.y + box.h),
+            });
+
+            return;
+        }
+
         const xs = points.map((point) => point.x);
         const ys = points.map((point) => point.y);
 
@@ -668,6 +692,11 @@ export class DrawingEngine {
             }
             case 'brush':
                 return pointToPolyline(x, y, points, tol);
+            case 'pin_point': {
+                const box = pinPointLayout(this.measureCtx, points[0], this.pinLabelEnv());
+
+                return distance(x, y, points[0].x, points[0].y) <= tol + 10 || pointInRectBox(x, y, box, 2);
+            }
             case 'text':
                 return pointInRectBox(x, y, textChipRect(this.measureCtx, drawing, points[0]), 2);
             default:
@@ -708,7 +737,7 @@ export class DrawingEngine {
             return 'ew-resize';
         }
 
-        if (isPositionToolName(drawing.tool) || drawing.tool === 'brush' || drawing.tool === 'text') {
+        if (isPositionToolName(drawing.tool) || drawing.tool === 'brush' || drawing.tool === 'pin_point' || drawing.tool === 'text') {
             return 'move';
         }
 

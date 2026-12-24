@@ -17,6 +17,7 @@ export const DRAWING_TOOLS = {
     rectangle: { label: 'Rectangle', points: 2, color: '#3b82f6', width: 2 },
     circle: { label: 'Ellipse', points: 2, color: '#a855f7', width: 2 },
     brush: { label: 'Pencil', points: 0, minPoints: 2, color: '#0f172a', width: 1 },
+    pin_point: { label: 'Pin point', points: 1, color: '#0891b2', width: 1 },
     text: { label: 'Text note', points: 1, color: '#2563eb' },
 };
 
@@ -80,6 +81,7 @@ export const TOOL_STYLE = {
     rectangle: { color: true, width: true, fill: true },
     circle: { color: true, width: true, fill: true },
     brush: { color: true, width: true },
+    pin_point: { color: true },
     text: { color: true, text: true, fontSize: true },
 };
 
@@ -102,6 +104,7 @@ export const TOOL_COORDS = {
     fib_retracement: [{ label: 'Point 1', price: true, time: true }, { label: 'Point 2', price: true, time: true }],
     rectangle: [{ label: 'Point 1', price: true, time: true }, { label: 'Point 2', price: true, time: true }],
     circle: [{ label: 'Point 1', price: true, time: true }, { label: 'Point 2', price: true, time: true }],
+    pin_point: [{ label: 'Pin', price: true, time: true }],
     text: [{ label: 'Position', price: true, time: true }],
 };
 

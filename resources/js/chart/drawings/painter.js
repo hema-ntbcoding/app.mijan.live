@@ -685,6 +685,111 @@ function paintText(ctx, drawing, point, color) {
     ctx.fillText(drawing.settings?.text || 'Text', rect.x + TEXT_PADDING_X, rect.y + rect.h / 2 + 0.5);
 }
 
+const PIN_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+export function formatPinDateTime(time) {
+    const date = new Date(Number(time) * 1000);
+    const p2 = (value) => String(value).padStart(2, '0');
+    const day = p2(date.getUTCDate());
+    const month = PIN_MONTHS[date.getUTCMonth()];
+    const year = date.getUTCFullYear();
+
+    return `${day} ${month} ${year} · ${p2(date.getUTCHours())}:${p2(date.getUTCMinutes())}`;
+}
+
+/**
+ * Compact two-line label rectangle for a pin point (price on top, date/time below).
+ */
+export function pinPointLayout(ctx, point, env) {
+    const priceText = env.priceLabel(point.price);
+    const timeText = formatPinDateTime(point.time);
+    const padX = 6;
+    const padY = 4;
+    const line1 = 11;
+    const line2 = 10;
+    const gap = 1;
+
+    ctx.save();
+    ctx.font = `700 10px ${FONT_STACK}`;
+    const priceWidth = ctx.measureText(priceText).width;
+    ctx.font = `600 9px ${FONT_STACK}`;
+    const timeWidth = ctx.measureText(timeText).width;
+    ctx.restore();
+
+    const w = Math.ceil(Math.max(priceWidth, timeWidth) + padX * 2);
+    const h = padY * 2 + line1 + gap + line2;
+    let left = point.x + 10;
+
+    if (env.paneWidth > 0 && left + w > env.paneWidth - 2) {
+        left = point.x - 10 - w;
+    }
+
+    const minLeft = Math.max(2, (Number(env.insetLeft) || 0) + 2);
+
+    if (env.paneWidth > 0) {
+        left = clamp(left, minLeft, Math.max(minLeft, env.paneWidth - w - 2));
+    }
+
+    const maxTop = env.paneHeight > 0 ? Math.max(2, env.paneHeight - h - 2) : 2;
+    const top = clamp(point.y - 24, 2, maxTop);
+
+    return { x: left, y: top, w, h, padX, padY, line1, line2, gap, priceText, timeText };
+}
+
+function paintPinPoint(ctx, point, color, env) {
+    const x = point.x;
+    const y = point.y;
+    const cy = y - 13;
+    const r = 6;
+
+    // Map-pin marker whose tip sits exactly on the clicked price/time coordinate.
+    ctx.beginPath();
+    ctx.moveTo(x, y);
+    ctx.bezierCurveTo(x - 2.2, y - 5.5, x - r, y - 8.8, x - r, cy);
+    ctx.arc(x, cy, r, Math.PI, Math.PI * 2, false);
+    ctx.bezierCurveTo(x + r, y - 8.8, x + 2.2, y - 5.5, x, y);
+    ctx.closePath();
+    ctx.fillStyle = color;
+    ctx.fill();
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 1.2;
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.arc(x, cy, 2, 0, Math.PI * 2);
+    ctx.fillStyle = '#ffffff';
+    ctx.fill();
+
+    ctx.beginPath();
+    ctx.arc(x, y, 2.3, 0, Math.PI * 2);
+    ctx.fillStyle = color;
+    ctx.fill();
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 1;
+    ctx.stroke();
+
+    const box = pinPointLayout(ctx, point, env);
+
+    roundRectPath(ctx, box.x, box.y, box.w, box.h, 6);
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.94)';
+    ctx.fill();
+    ctx.strokeStyle = hexToRgba(color, 0.85);
+    ctx.lineWidth = 1;
+    ctx.stroke();
+
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.font = `700 10px ${FONT_STACK}`;
+    ctx.fillStyle = '#ffffff';
+    const priceY = box.y + box.padY + box.line1 / 2;
+    ctx.fillText(box.priceText, box.x + box.padX, priceY + 0.5);
+
+    ctx.font = `600 9px ${FONT_STACK}`;
+    ctx.fillStyle = '#cbd5e1';
+    const timeY = priceY + box.line1 / 2 + box.gap + box.line2 / 2;
+    ctx.fillText(box.timeText, box.x + box.padX, timeY + 0.5);
+}
+
 // ------------------------------------------------------------------ public API
 
 /**
@@ -739,6 +844,9 @@ export function paintDrawing(ctx, drawing, env, state = {}) {
             break;
         case 'brush':
             paintBrush(ctx, points, color, lineWidth);
+            break;
+        case 'pin_point':
+            paintPinPoint(ctx, points[0], color, env);
             break;
         case 'text':
             paintText(ctx, drawing, points[0], color);

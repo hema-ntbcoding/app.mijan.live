@@ -105,6 +105,9 @@
                         <button type="button" data-chart-tool="brush" title="Pencil — freehand drawing" aria-label="Pencil" aria-pressed="false" class="chart-tool-btn">
                             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20l1-4L16.2 4.8a2.1 2.1 0 0 1 3 3L8 19l-4 1z" /><path d="M14.5 6.5l3 3" /></svg>
                         </button>
+                        <button type="button" data-chart-tool="pin_point" title="Pin point — mark price, date & time" aria-label="Pin point" aria-pressed="false" class="chart-tool-btn">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21s6.5-5.6 6.5-11a6.5 6.5 0 1 0-13 0C5.5 15.4 12 21 12 21z" /><circle cx="12" cy="10" r="2.3" /></svg>
+                        </button>
                         <span class="chart-dock-sep"></span>
                         <button type="button" data-chart-tool="trend_line" title="Trend line — Space + L" aria-label="Trend line" aria-pressed="false" class="chart-tool-btn">
                             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 17l6-6 3 3 7-8" /><circle cx="4" cy="17" r="1.4" fill="currentColor" stroke="none" /><circle cx="20" cy="6" r="1.4" fill="currentColor" stroke="none" /></svg>

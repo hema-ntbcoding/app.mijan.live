@@ -16,7 +16,7 @@ return new class extends Migration
             $table->string('instrument_key', 40);
 
             // trend_line | horizontal_line | vertical_line | price_range | long_position |
-            // short_position | fib_retracement | rectangle | circle | brush | text
+            // short_position | fib_retracement | rectangle | circle | brush | pin_point | text
             $table->string('tool', 32);
 
             // Data coordinates ([{time: unix seconds, price: float}, ...]) so drawings stay
