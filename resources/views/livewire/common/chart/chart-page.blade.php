@@ -99,11 +99,11 @@
                     </button>
 
                     <div data-chart-draw-dock-scroll class="chart-dock-scroll flex min-h-0 flex-1 flex-col items-center gap-0.5 overflow-y-auto">
-                        <button type="button" data-chart-tool="brush" title="Pencil — freehand drawing" aria-label="Pencil" aria-pressed="false" class="chart-tool-btn">
-                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20l1-4L16.2 4.8a2.1 2.1 0 0 1 3 3L8 19l-4 1z" /><path d="M14.5 6.5l3 3" /></svg>
-                        </button>
                         <button type="button" data-chart-tool="cursor" title="Cursor — select, move and resize drawings" aria-label="Cursor tool" aria-pressed="false" class="chart-tool-btn">
                             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5.5 4.5l12.5 6.2-5.4 1.6-1.6 5.4z" /></svg>
+                        </button>
+                        <button type="button" data-chart-tool="brush" title="Pencil — freehand drawing" aria-label="Pencil" aria-pressed="false" class="chart-tool-btn">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20l1-4L16.2 4.8a2.1 2.1 0 0 1 3 3L8 19l-4 1z" /><path d="M14.5 6.5l3 3" /></svg>
                         </button>
                         <span class="chart-dock-sep"></span>
                         <button type="button" data-chart-tool="trend_line" title="Trend line — Space + L" aria-label="Trend line" aria-pressed="false" class="chart-tool-btn">
