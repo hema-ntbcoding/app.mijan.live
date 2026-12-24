@@ -1,8 +1,9 @@
 /**
  * lightweight-charts v5 series primitive that paints the live quote scene inside the price pane:
  *  - thin green ASK + red BID dotted lines right across the chart
- *  - one compact pill between the two lines: [progress ring] time-left │ spread, e.g. "◔ 13:47 │ 0.200"
- *    (the ring fills as the candle progresses and the whole pill turns amber in the last 10s)
+ *  - one compact two-line card between the two lines: progress ring on the left, time-left on top
+ *    and live spread below, e.g. "◔ 13:47 / 0.200" stacked — narrower than a single horizontal row
+ *    (the ring fills as the candle progresses and the whole card turns amber in the last 10s)
  *
  * Native price lines only carry the two coloured axis price tags (no ASK/BID words). Lines keep
  * their true price position and only fan out to a 5px gap when the spread is narrower than a dot.
@@ -14,12 +15,15 @@ const BID_COLOR = '#f43f5e';
 const ASK_COLOR = '#10b981';
 const DOT_WIDTH = 1.35;
 const DOT_DASH = [0.1, 4.2];
-const QUOTE_PILL_HEIGHT = 17;
+const QUOTE_PILL_HEIGHT = 28;
+const PILL_LINE_HEIGHT = 11;
 const PILL_PAD_X = 6;
+const PILL_PAD_Y = 3;
 const PILL_EDGE = 8;
 const PILL_FONT = '700 9.5px "Instrument Sans", ui-sans-serif, system-ui, sans-serif';
 const URGENT_SECONDS = 10;
-const RING_RADIUS = 4;
+const RING_RADIUS = 5;
+const RING_GAP = 5;
 
 export class QuoteLayer {
     constructor(series, sources = {}) {
@@ -97,7 +101,7 @@ export class QuoteLayer {
             this.dottedLine(ctx, width, askLineY, ASK_COLOR);
             this.dottedLine(ctx, width, bidLineY, BID_COLOR);
 
-            // One compact pill between the two lines: progress ring + countdown | live spread.
+            // One compact two-line card between the two lines: ring left, timer top, spread bottom.
             this.drawQuotePill(ctx, width, height, (askLineY + bidLineY) / 2, prices, dark);
         });
     }
@@ -151,9 +155,13 @@ export class QuoteLayer {
     }
 
     /**
-     * One compact, right-aligned pill riding between the ASK/BID lines:
-     *   [progress ring] 13:47 │ 0.200
-     * Ring fills as the candle progresses; the whole pill turns amber in the last 10 seconds.
+     * One compact, right-aligned two-line card riding between the ASK/BID lines:
+     *
+     *   ◔  13:47      <- progress ring on the left, vertically centred
+     *      0.200      <- time-left on top, live spread below
+     *
+     * Stacking the two short values halves the horizontal footprint (~52px instead of ~90px).
+     * Ring fills as the candle progresses; the whole card turns amber in the last 10 seconds.
      */
     drawQuotePill(ctx, paneWidth, paneHeight, centerY, prices, dark) {
         const countdown = this.getCountdown?.();
@@ -164,20 +172,21 @@ export class QuoteLayer {
         const theme = this.pillTheme(dark, urgent);
         const timerText = hasCountdown ? this.countdownText(seconds) : '';
         const spreadText = this.spreadText(prices);
-        const height = QUOTE_PILL_HEIGHT;
+        const height = hasCountdown ? QUOTE_PILL_HEIGHT : QUOTE_PILL_HEIGHT - PILL_LINE_HEIGHT;
 
         ctx.save();
         ctx.font = PILL_FONT;
 
         const iconSize = hasCountdown ? RING_RADIUS * 2 : 0;
-        const iconGap = hasCountdown ? 4 : 0;
+        const iconGap = hasCountdown ? RING_GAP : 0;
         const timerWidth = hasCountdown ? ctx.measureText(timerText).width : 0;
-        const dividerWidth = hasCountdown ? 9 : 0;
         const spreadWidth = ctx.measureText(spreadText).width;
-        const width = Math.ceil(PILL_PAD_X * 2 + iconSize + iconGap + timerWidth + dividerWidth + spreadWidth);
+        const columnWidth = hasCountdown ? Math.max(timerWidth, spreadWidth) : spreadWidth;
+        const width = Math.ceil(PILL_PAD_X * 2 + iconSize + iconGap + columnWidth);
         const x = Math.max(4, Math.round(paneWidth - width - PILL_EDGE));
         const y = Math.max(3, Math.min(Math.round(centerY - height / 2), Math.round(paneHeight - height - 3)));
         const midY = y + height / 2;
+        const textX = x + PILL_PAD_X + iconSize + iconGap;
 
         this.roundRect(ctx, x, y, width, height, 6);
         ctx.fillStyle = theme.bg;
@@ -186,34 +195,27 @@ export class QuoteLayer {
         ctx.strokeStyle = theme.border;
         ctx.stroke();
 
-        let cursorX = x + PILL_PAD_X;
-
         ctx.textBaseline = 'middle';
         ctx.textAlign = 'left';
 
         if (hasCountdown) {
             const progress = total > 0 ? Math.min(1, Math.max(0, 1 - seconds / total)) : 0;
 
-            this.progressRing(ctx, cursorX + RING_RADIUS, midY, progress, theme);
-            cursorX += iconSize + iconGap;
+            this.progressRing(ctx, x + PILL_PAD_X + RING_RADIUS, midY, progress, theme);
 
             ctx.fillStyle = theme.timer;
-            ctx.fillText(timerText, cursorX, midY + 0.5);
-            cursorX += timerWidth;
+            ctx.fillText(timerText, textX, y + PILL_PAD_Y + PILL_LINE_HEIGHT / 2 + 0.5);
 
-            const dividerX = Math.round(cursorX + dividerWidth / 2) + 0.5;
+            ctx.fillStyle = theme.text;
+            ctx.fillText(spreadText, textX, y + PILL_PAD_Y + PILL_LINE_HEIGHT * 1.5 + 0.5);
 
-            ctx.strokeStyle = theme.border;
-            ctx.lineWidth = 1;
-            ctx.beginPath();
-            ctx.moveTo(dividerX, y + 4);
-            ctx.lineTo(dividerX, y + height - 4);
-            ctx.stroke();
-            cursorX += dividerWidth;
+            ctx.restore();
+
+            return;
         }
 
         ctx.fillStyle = theme.text;
-        ctx.fillText(spreadText, cursorX, midY + 0.5);
+        ctx.fillText(spreadText, textX, midY + 0.5);
         ctx.restore();
     }
 
