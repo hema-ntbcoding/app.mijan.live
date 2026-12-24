@@ -1859,6 +1859,12 @@ export class ChartWorkspace {
             pinColorValueEl: popupEl?.querySelector('[data-chart-prop-pin-color-value]'),
             pinColorCustomEl: popupEl?.querySelector('[data-chart-prop-pin-color-custom]'),
             pinPositionBtns: popupEl ? Array.from(popupEl.querySelectorAll('[data-chart-prop-pin-position]')) : [],
+            pinHLineEl: popupEl?.querySelector('[data-chart-prop-pin-hline]'),
+            pinVLineEl: popupEl?.querySelector('[data-chart-prop-pin-vline]'),
+            pinHColorEl: popupEl?.querySelector('[data-chart-prop-pin-hcolor]'),
+            pinVColorEl: popupEl?.querySelector('[data-chart-prop-pin-vcolor]'),
+            pinHColorValueEl: popupEl?.querySelector('[data-chart-prop-pin-hcolor-value]'),
+            pinVColorValueEl: popupEl?.querySelector('[data-chart-prop-pin-vcolor-value]'),
             fibCountEl: popupEl?.querySelector('[data-chart-prop-fib-count]'),
             fibLevelsEl: popupEl?.querySelector('[data-chart-prop-fib-levels]'),
             fibInputEl: popupEl?.querySelector('[data-chart-prop-fib-input]'),
@@ -1923,6 +1929,27 @@ export class ChartWorkspace {
             btn.addEventListener('click', () => {
                 this.engine?.applySelectedSettings({ labelPosition: btn.dataset.chartPropPinPosition });
             });
+        });
+
+        els.pinHLineEl?.addEventListener('change', (event) => {
+            this.engine?.applySelectedSettings({ showHLine: event.target.checked });
+        });
+        els.pinVLineEl?.addEventListener('change', (event) => {
+            this.engine?.applySelectedSettings({ showVLine: event.target.checked });
+        });
+        els.pinHColorEl?.addEventListener('input', (event) => {
+            this.updatePinLineColorReadout('h', event.target.value);
+            this.engine?.previewSelectedSettings({ hLineColor: event.target.value });
+        });
+        els.pinHColorEl?.addEventListener('change', (event) => {
+            this.engine?.applySelectedSettings({ hLineColor: event.target.value });
+        });
+        els.pinVColorEl?.addEventListener('input', (event) => {
+            this.updatePinLineColorReadout('v', event.target.value);
+            this.engine?.previewSelectedSettings({ vLineColor: event.target.value });
+        });
+        els.pinVColorEl?.addEventListener('change', (event) => {
+            this.engine?.applySelectedSettings({ vLineColor: event.target.value });
         });
 
         els.colorCustomEl?.addEventListener('input', (event) => {
@@ -2248,6 +2275,28 @@ export class ChartWorkspace {
         els.pinPositionBtns.forEach((btn) => {
             btn.setAttribute('aria-pressed', btn.dataset.chartPropPinPosition === pinPosition ? 'true' : 'false');
         });
+
+        if (els.pinHLineEl) {
+            els.pinHLineEl.checked = drawing.settings?.showHLine === true;
+        }
+
+        if (els.pinVLineEl) {
+            els.pinVLineEl.checked = drawing.settings?.showVLine === true;
+        }
+
+        const hLineColor = /^#[0-9a-fA-F]{6}$/.test(drawing.settings?.hLineColor || '') ? drawing.settings.hLineColor.toLowerCase() : '#64748b';
+        const vLineColor = /^#[0-9a-fA-F]{6}$/.test(drawing.settings?.vLineColor || '') ? drawing.settings.vLineColor.toLowerCase() : '#64748b';
+
+        if (els.pinHColorEl && els.pinHColorEl.value.toLowerCase() !== hLineColor) {
+            els.pinHColorEl.value = hLineColor;
+        }
+
+        if (els.pinVColorEl && els.pinVColorEl.value.toLowerCase() !== vLineColor) {
+            els.pinVColorEl.value = vLineColor;
+        }
+
+        this.updatePinLineColorReadout('h', hLineColor);
+        this.updatePinLineColorReadout('v', vLineColor);
 
         if (els.textEl && document.activeElement !== els.textEl) {
             els.textEl.value = drawing.settings?.text || '';
@@ -2695,6 +2744,14 @@ export class ChartWorkspace {
     updatePinColorReadout(color) {
         if (this.propEls?.pinColorValueEl) {
             this.propEls.pinColorValueEl.textContent = String(color || '').toUpperCase();
+        }
+    }
+
+    updatePinLineColorReadout(which, color) {
+        const el = which === 'h' ? this.propEls?.pinHColorValueEl : this.propEls?.pinVColorValueEl;
+
+        if (el) {
+            el.textContent = String(color || '').toUpperCase();
         }
     }
 

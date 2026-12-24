@@ -151,7 +151,18 @@ export function defaultSettings(tool) {
     }
 
     if (tool === 'pin_point') {
-        return { ...base, showPrice: true, showDate: true, showTime: true, labelBg: '#0f172a', labelPosition: 'top' };
+        return {
+            ...base,
+            showPrice: true,
+            showDate: true,
+            showTime: true,
+            labelBg: '#0f172a',
+            labelPosition: 'top',
+            showHLine: false,
+            showVLine: false,
+            hLineColor: '#64748b',
+            vLineColor: '#64748b',
+        };
     }
 
     return base;

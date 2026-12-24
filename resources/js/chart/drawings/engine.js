@@ -1844,6 +1844,10 @@ export class DrawingEngine {
             patch.showTime = true;
             patch.labelBg = '#0f172a';
             patch.labelPosition = 'top';
+            patch.showHLine = false;
+            patch.showVLine = false;
+            patch.hLineColor = '#64748b';
+            patch.vLineColor = '#64748b';
         }
 
         this.applySelectedSettings(patch);

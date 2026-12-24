@@ -227,6 +227,20 @@ class DrawingService
             $clean['labelPosition'] = $labelPosition;
         }
 
+        foreach (['hLineColor', 'vLineColor'] as $lineColorKey) {
+            if (! array_key_exists($lineColorKey, $settings)) {
+                continue;
+            }
+
+            $lineColor = $settings[$lineColorKey];
+
+            if (! is_string($lineColor) || ! preg_match('/^#[0-9a-fA-F]{6}$/', $lineColor)) {
+                throw ValidationException::withMessages(["settings.{$lineColorKey}" => 'Line color must be a hex value like #64748b.']);
+            }
+
+            $clean[$lineColorKey] = strtolower($lineColor);
+        }
+
         if (array_key_exists('width', $settings) && $settings['width'] !== null) {
             $width = filter_var($settings['width'], FILTER_VALIDATE_INT);
 
@@ -271,7 +285,7 @@ class DrawingService
             $clean[$modeKey] = $mode;
         }
 
-        foreach (['showLabels', 'showAxisLabels', 'showPrice', 'showDate', 'showTime'] as $flagKey) {
+        foreach (['showLabels', 'showAxisLabels', 'showPrice', 'showDate', 'showTime', 'showHLine', 'showVLine'] as $flagKey) {
             if (! array_key_exists($flagKey, $settings)) {
                 continue;
             }

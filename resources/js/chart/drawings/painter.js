@@ -798,6 +798,30 @@ function paintPinPoint(ctx, drawing, point, color, env) {
     const y = point.y;
     const cy = y - 13;
     const r = 6;
+    const settings = drawing.settings || {};
+    const lineColor = (value) => (/^#[0-9a-fA-F]{6}$/.test(value || '') ? value : '#64748b');
+
+    if (settings.showHLine === true) {
+        ctx.save();
+        ctx.strokeStyle = lineColor(settings.hLineColor);
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(0, y);
+        ctx.lineTo(env.paneWidth, y);
+        ctx.stroke();
+        ctx.restore();
+    }
+
+    if (settings.showVLine === true) {
+        ctx.save();
+        ctx.strokeStyle = lineColor(settings.vLineColor);
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(x, 0);
+        ctx.lineTo(x, env.paneHeight);
+        ctx.stroke();
+        ctx.restore();
+    }
 
     // Map-pin marker whose tip sits exactly on the clicked price/time coordinate.
     ctx.beginPath();
@@ -825,7 +849,7 @@ function paintPinPoint(ctx, drawing, point, color, env) {
     ctx.lineWidth = 1;
     ctx.stroke();
 
-    const box = pinPointLayout(ctx, point, env, drawing.settings);
+    const box = pinPointLayout(ctx, point, env, settings);
 
     if (!box) {
         return;

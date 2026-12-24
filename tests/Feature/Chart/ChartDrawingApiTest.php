@@ -279,7 +279,7 @@ class ChartDrawingApiTest extends TestCase
             ->postJson(route('chart.data.drawings.store'), $this->payload([
                 'tool' => 'pin_point',
                 'points' => $point,
-                'settings' => ['color' => '#0891b2', 'width' => 1, 'showPrice' => false, 'showDate' => true, 'showTime' => false, 'labelBg' => '#F8FAFC', 'labelPosition' => 'bottom'],
+                'settings' => ['color' => '#0891b2', 'width' => 1, 'showPrice' => false, 'showDate' => true, 'showTime' => false, 'labelBg' => '#F8FAFC', 'labelPosition' => 'bottom', 'showHLine' => true, 'showVLine' => true, 'hLineColor' => '#FF0000', 'vLineColor' => '#00FF00'],
             ]))
             ->assertCreated()
             ->assertJsonPath('drawing.settings.showPrice', false)
@@ -287,19 +287,27 @@ class ChartDrawingApiTest extends TestCase
             ->assertJsonPath('drawing.settings.showTime', false)
             ->assertJsonPath('drawing.settings.labelBg', '#f8fafc')
             ->assertJsonPath('drawing.settings.labelPosition', 'bottom')
+            ->assertJsonPath('drawing.settings.showHLine', true)
+            ->assertJsonPath('drawing.settings.showVLine', true)
+            ->assertJsonPath('drawing.settings.hLineColor', '#ff0000')
+            ->assertJsonPath('drawing.settings.vLineColor', '#00ff00')
             ->json('drawing.id');
 
         $this->actingAs($this->trader)
-            ->putJson(route('chart.data.drawings.update', $id), ['settings' => ['showPrice' => true, 'showTime' => true, 'labelPosition' => 'left']])
+            ->putJson(route('chart.data.drawings.update', $id), ['settings' => ['showPrice' => true, 'showTime' => true, 'labelPosition' => 'left', 'showHLine' => false, 'vLineColor' => '#0000FF']])
             ->assertOk()
             ->assertJsonPath('drawing.settings.showPrice', true)
             ->assertJsonPath('drawing.settings.showDate', true)
             ->assertJsonPath('drawing.settings.showTime', true)
             ->assertJsonPath('drawing.settings.labelBg', '#f8fafc')
             ->assertJsonPath('drawing.settings.labelPosition', 'left')
+            ->assertJsonPath('drawing.settings.showHLine', false)
+            ->assertJsonPath('drawing.settings.showVLine', true)
+            ->assertJsonPath('drawing.settings.hLineColor', '#ff0000')
+            ->assertJsonPath('drawing.settings.vLineColor', '#0000ff')
             ->assertJsonPath('drawing.settings.color', '#0891b2');
 
-        foreach ([['showDate' => 'maybe'], ['labelBg' => 'blue'], ['labelPosition' => 'center']] as $bad) {
+        foreach ([['showDate' => 'maybe'], ['labelBg' => 'blue'], ['labelPosition' => 'center'], ['showHLine' => 'nope'], ['vLineColor' => 'red']] as $bad) {
             $this->actingAs($this->trader)
                 ->putJson(route('chart.data.drawings.update', $id), ['settings' => $bad])
                 ->assertStatus(422)

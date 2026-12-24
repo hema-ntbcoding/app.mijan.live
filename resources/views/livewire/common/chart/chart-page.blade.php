@@ -333,6 +333,33 @@
                                     @endforeach
                                 </div>
                             </div>
+
+                            <div class="mt-3">
+                                <span class="chart-prop-label">Auto lines at pin</span>
+                                <div class="mt-1.5 space-y-1.5">
+                                    <div class="flex items-center justify-between gap-2 rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-1.5 dark:border-slate-700 dark:bg-slate-800/60">
+                                        <label class="flex min-w-0 flex-1 cursor-pointer items-center justify-between gap-2">
+                                            <span class="text-[11px] font-bold text-slate-700 dark:text-slate-200">Horizontal (HR)</span>
+                                            <input type="checkbox" data-chart-prop-pin-hline class="chart-prop-switch" aria-label="Draw horizontal line at pin" />
+                                        </label>
+                                        <label class="flex shrink-0 cursor-pointer items-center gap-1 rounded-lg border border-slate-200 bg-white px-1.5 py-1 dark:border-slate-700 dark:bg-slate-900" title="HR line color">
+                                            <input type="color" data-chart-prop-pin-hcolor aria-label="Horizontal line color" class="h-5 w-6 cursor-pointer rounded border-0 bg-transparent p-0" />
+                                            <span data-chart-prop-pin-hcolor-value class="font-mono text-[9px] font-bold text-slate-500 tabular-nums dark:text-slate-400">#64748B</span>
+                                        </label>
+                                    </div>
+                                    <div class="flex items-center justify-between gap-2 rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-1.5 dark:border-slate-700 dark:bg-slate-800/60">
+                                        <label class="flex min-w-0 flex-1 cursor-pointer items-center justify-between gap-2">
+                                            <span class="text-[11px] font-bold text-slate-700 dark:text-slate-200">Vertical (VR)</span>
+                                            <input type="checkbox" data-chart-prop-pin-vline class="chart-prop-switch" aria-label="Draw vertical line at pin" />
+                                        </label>
+                                        <label class="flex shrink-0 cursor-pointer items-center gap-1 rounded-lg border border-slate-200 bg-white px-1.5 py-1 dark:border-slate-700 dark:bg-slate-900" title="VR line color">
+                                            <input type="color" data-chart-prop-pin-vcolor aria-label="Vertical line color" class="h-5 w-6 cursor-pointer rounded border-0 bg-transparent p-0" />
+                                            <span data-chart-prop-pin-vcolor-value class="font-mono text-[9px] font-bold text-slate-500 tabular-nums dark:text-slate-400">#64748B</span>
+                                        </label>
+                                    </div>
+                                </div>
+                                <p class="mt-1.5 text-[10px] font-medium text-slate-400 dark:text-slate-500">Toggle HR / VR lines independently; they follow the pin and use their own colors.</p>
+                            </div>
                         </section>
 
                         <section data-chart-prop-section="color" hidden>
