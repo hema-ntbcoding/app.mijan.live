@@ -12,6 +12,7 @@ import { drawingColor } from './drawings/painter';
 import { distanceFromValue, formatMoney, normalizePositionSettings, positionMetrics, stopPriceFor, targetPriceFor, valueFromDistance } from './drawings/position';
 import { COLOR_PALETTE, DEFAULT_FONT_SIZE, clamp, coordinateRows, isPositionTool, styleCapabilities, toolDef } from './drawings/tools';
 import { InstrumentPicker } from './instrument-picker';
+import { QuoteLayer } from './quote-layer';
 import { isDark, palette } from './theme';
 
 const INITIAL_LIMIT = 300;
@@ -21,6 +22,11 @@ const COUNTDOWN_TICK_MS = 250;
 const DRAW_DOCK_STORAGE_KEY = 'mijan:chart:draw-dock';
 const DRAW_PROPS_POPUP = 'chart-drawing-properties';
 const VOLUME_STORAGE_KEY = 'mijan:chart:volume';
+const AUTO_SCROLL_STORAGE_KEY = 'mijan:chart:auto-scroll';
+const FREE_SCALE_STORAGE_KEY = 'mijan:chart:free-scale';
+const QUOTE_BID_COLOR = '#f43f5e';
+const QUOTE_ASK_COLOR = '#10b981';
+const QUOTE_LINE_WIDTH = 2;
 const CUSTOM_TIMEFRAME_VALUE = '__custom';
 
 function escapeHtml(value) {
@@ -67,6 +73,17 @@ export class ChartWorkspace {
         this.fsCollapseIcon = root.querySelector('[data-chart-fs-collapse]');
         this.volumeToggleBtn = root.querySelector('[data-chart-volume-toggle]');
         this.volumeVisible = true;
+        this.viewControlsEl = root.querySelector('[data-chart-view-controls]');
+        this.jumpLatestBtn = root.querySelector('[data-chart-jump-latest]');
+        this.autoToggleBtn = root.querySelector('[data-chart-auto-toggle]');
+        this.freeToggleBtn = root.querySelector('[data-chart-free-toggle]');
+        this.autoScroll = true;
+        this.freeScale = false;
+        this.scrolledBack = false;
+        this.viewAnimFrame = null;
+        this.seriesPriceLineVisible = true;
+        this.quoteLayer = null;
+        this.quotePrices = null;
 
         this.drawingsUrl = this.config.drawingsUrl || '/chart/data/drawings';
         this.toolButtons = Array.from(root.querySelectorAll('[data-chart-tool]'));
@@ -114,6 +131,21 @@ export class ChartWorkspace {
             }
         } catch (error) {
             // Storage unavailable — keep the volume histogram on by default.
+        }
+
+        try {
+            const savedAuto = window.localStorage.getItem(AUTO_SCROLL_STORAGE_KEY);
+            const savedFree = window.localStorage.getItem(FREE_SCALE_STORAGE_KEY);
+
+            if (savedAuto === '0' || savedAuto === '1') {
+                this.autoScroll = savedAuto === '1';
+            }
+
+            if (savedFree === '0' || savedFree === '1') {
+                this.freeScale = savedFree === '1';
+            }
+        } catch (error) {
+            // Storage unavailable — default view modes (auto follow on, free scale off).
         }
 
         this.instrument = this.config.default_instrument || null;
@@ -165,6 +197,7 @@ export class ChartWorkspace {
         this.initInstrumentPicker();
         this.bindEvents();
         this.bindDrawingToolbar();
+        this.initViewControls();
         this.syncToolbar();
 
         if (this.instrument) {
@@ -192,6 +225,7 @@ export class ChartWorkspace {
             },
             rightPriceScale: {
                 borderColor: p.border,
+                autoScale: !this.freeScale,
                 scaleMargins: { top: 0.08, bottom: this.volumeVisible ? 0.26 : 0.08 },
             },
             timeScale: {
@@ -200,13 +234,15 @@ export class ChartWorkspace {
                 secondsVisible: false,
                 rightOffset: 6,
                 minBarSpacing: 1.5,
+                // The workspace owns following the latest bar (Auto toggle), so the library must not shift on its own.
+                shiftVisibleRangeOnNewBar: false,
             },
             crosshair: {
                 mode: CrosshairMode.Normal,
                 vertLine: { color: p.crosshair, width: 1, style: LineStyle.Dashed, labelBackgroundColor: p.label },
                 horzLine: { color: p.crosshair, width: 1, style: LineStyle.Dashed, labelBackgroundColor: p.label },
             },
-            handleScroll: { mouseWheel: true, pressedMouseMove: true, horzTouchDrag: true, vertTouchDrag: false },
+            handleScroll: { mouseWheel: true, pressedMouseMove: true, horzTouchDrag: true, vertTouchDrag: this.freeScale },
             handleScale: { axisPressedMouseMove: { time: true, price: true }, mouseWheel: true, pinch: true },
             localization: { priceFormatter: (price) => price.toFixed(this.digits) },
         });
@@ -219,6 +255,9 @@ export class ChartWorkspace {
             borderVisible: false,
             priceFormat: this.priceFormat(),
         });
+
+        this.quoteLayer = new QuoteLayer(this.candleSeries, () => this.quotePrices);
+        this.candleSeries.attachPrimitive(this.quoteLayer);
 
         this.volumeSeries = this.chart.addSeries(HistogramSeries, {
             priceScaleId: 'volume',
@@ -251,6 +290,11 @@ export class ChartWorkspace {
 
         this.timezoneEl.style.right = `${right}px`;
         this.timezoneEl.style.bottom = `${bottom}px`;
+
+        if (this.viewControlsEl) {
+            this.viewControlsEl.style.right = `${right}px`;
+            this.viewControlsEl.style.bottom = `${bottom + 30}px`;
+        }
     }
 
     priceFormat() {
@@ -338,14 +382,15 @@ export class ChartWorkspace {
 
         this.fsButton?.addEventListener('click', () => this.toggleFullscreen());
         this.volumeToggleBtn?.addEventListener('click', () => this.toggleVolume());
+        this.jumpLatestBtn?.addEventListener('click', () => this.jumpToLatest());
+        this.autoToggleBtn?.addEventListener('click', () => this.toggleAutoScroll());
+        this.freeToggleBtn?.addEventListener('click', () => this.toggleFreeScale());
         document.addEventListener('fullscreenchange', this.onFullscreenChange);
         window.addEventListener('keydown', this.onKeydown);
 
-        this.chart.timeScale().subscribeVisibleLogicalRangeChange((range) => {
-            if (range && range.from < LAZY_LOAD_THRESHOLD) {
-                this.loadOlder();
-            }
-        });
+        this.canvasEl?.addEventListener('pointerdown', () => this.cancelViewAnimation(), { passive: true });
+        this.canvasEl?.addEventListener('wheel', () => this.cancelViewAnimation(), { passive: true });
+        this.chart.timeScale().subscribeVisibleLogicalRangeChange((range) => this.handleVisibleRangeChange(range));
 
         // Crosshair OHLC legend
         this.chart.subscribeCrosshairMove((param) => {
@@ -483,6 +528,7 @@ export class ChartWorkspace {
         this.abortController = new AbortController();
         this.loadingOlder = false;
         this.hoverCandle = null;
+        this.cancelViewAnimation();
         this.stopLiveTimers();
         this.setLoading(true);
         this.hideError();
@@ -511,6 +557,7 @@ export class ChartWorkspace {
             this.updateQuoteLines(payload.quote);
             this.applySeriesData();
             this.focusRecent();
+            this.setScrolledBack(false);
             this.renderLastLegend();
             if (payload.timeframe) {
                 this.timeframe = payload.timeframe;
@@ -531,6 +578,7 @@ export class ChartWorkspace {
             this.hasMore = false;
             this.liveEnabled = false;
             this.applySeriesData();
+            this.setScrolledBack(false);
             this.updateQuoteLines(null);
             this.priceEl?.replaceChildren();
             this.priceBarEl?.classList.add('hidden');
@@ -676,8 +724,11 @@ export class ChartWorkspace {
             this.candleSeries.update(this.toCandlePoint(merged));
             this.volumeSeries.update(this.toVolumePoint(merged));
         } else if (!last || incomingLast.time > last.time) {
-            // New candle started → finalise previous + append the new one (preserve the visible range)
+            // New candle started → finalise previous + append the new one.
+            // Auto follow keeps the view pinned to the latest candle; otherwise the visible range stays put.
             const range = this.chart.timeScale().getVisibleLogicalRange();
+            const wasAtRight = this.isAtRightEdge(range);
+            const previousLength = this.candles.length;
 
             incoming.forEach((candle) => {
                 const index = this.candles.findIndex((existing) => existing.time === candle.time);
@@ -692,9 +743,18 @@ export class ChartWorkspace {
             this.candles.sort((a, b) => a.time - b.time);
             this.applySeriesData();
 
+            const appended = this.candles.length - previousLength;
+
             if (range) {
-                this.chart.timeScale().setVisibleLogicalRange(range);
+                if (this.autoScroll && wasAtRight && appended > 0) {
+                    this.chart.timeScale().setVisibleLogicalRange({ from: range.from + appended, to: range.to + appended });
+                } else {
+                    this.chart.timeScale().setVisibleLogicalRange(range);
+                }
             }
+
+            // The logical range itself may not change (auto follow off) — re-evaluate whether the latest candle is still visible.
+            this.setScrolledBack(!this.isAtRightEdge(this.chart.timeScale().getVisibleLogicalRange()));
         } else {
             // Only older buckets changed → replace data silently
             let touched = false;
@@ -839,40 +899,87 @@ export class ChartWorkspace {
         window.requestAnimationFrame(() => this.updateTimezonePosition());
     }
 
+    /**
+     * Live ASK / BID dotted lines across the chart (green ask, red bid) with matching axis tags.
+     * Lines are updated in place (applyOptions) so they glide with every quote instead of flickering,
+     * and the series' own grey last-price line is hidden while they are on to keep the chart clean.
+     */
     updateQuoteLines(quote) {
-        const apply = (line, price, title, color) => {
-            if (line && Math.abs(line.price - price) < 1e-9) {
-                return line;
-            }
+        const bid = Number(quote?.bid);
+        const ask = Number(quote?.ask);
+        const hasQuote = Number.isFinite(bid) && Number.isFinite(ask) && bid > 0 && ask > 0;
 
-            if (line) {
-                this.candleSeries.removePriceLine(line);
-            }
+        if (hasQuote) {
+            this.bidLine = this.syncQuoteLine(this.bidLine, bid, 'BID', QUOTE_BID_COLOR);
+            this.askLine = this.syncQuoteLine(this.askLine, ask, 'ASK', QUOTE_ASK_COLOR);
+            this.setSeriesPriceLine(false);
+            this.quotePrices = { bid, ask };
+            this.quoteLayer?.redraw();
 
-            return this.candleSeries.createPriceLine({
-                price,
-                color,
-                lineWidth: 1,
-                lineStyle: LineStyle.Dotted,
-                axisLabelVisible: true,
-                title,
-            });
+            return;
+        }
+
+        if (this.bidLine) {
+            this.candleSeries.removePriceLine(this.bidLine);
+            this.bidLine = null;
+        }
+
+        if (this.askLine) {
+            this.candleSeries.removePriceLine(this.askLine);
+            this.askLine = null;
+        }
+
+        this.quotePrices = null;
+        this.quoteLayer?.redraw();
+        this.setSeriesPriceLine(true);
+    }
+
+    /**
+     * Native price line = coloured axis tag only (ASK / BID labels). The visible red/green dotted
+     * lines across the chart are painted by QuoteLayer, which keeps them separated when the
+     * spread is narrower than a pixel.
+     */
+    quoteLineOptions(price, title, color) {
+        return {
+            price,
+            color,
+            lineWidth: QUOTE_LINE_WIDTH,
+            lineStyle: LineStyle.Dotted,
+            lineVisible: false,
+            axisLabelVisible: true,
+            axisLabelColor: color,
+            axisLabelTextColor: '#ffffff',
+            title,
         };
+    }
 
-        if (quote && Number.isFinite(Number(quote.bid)) && Number.isFinite(Number(quote.ask))) {
-            this.bidLine = apply(this.bidLine, Number(quote.bid), 'BID', '#f43f5e');
-            this.askLine = apply(this.askLine, Number(quote.ask), 'ASK', '#10b981');
-        } else {
-            if (this.bidLine) {
-                this.candleSeries.removePriceLine(this.bidLine);
-                this.bidLine = null;
-            }
+    syncQuoteLine(line, price, title, color) {
+        if (!line) {
+            return this.candleSeries.createPriceLine(this.quoteLineOptions(price, title, color));
+        }
 
-            if (this.askLine) {
-                this.candleSeries.removePriceLine(this.askLine);
-                this.askLine = null;
+        const current = typeof line.options === 'function' ? Number(line.options().price) : NaN;
+
+        if (!Number.isFinite(current) || Math.abs(current - price) > 1e-12) {
+            if (typeof line.applyOptions === 'function') {
+                line.applyOptions({ price });
+            } else {
+                this.candleSeries.removePriceLine(line);
+
+                return this.candleSeries.createPriceLine(this.quoteLineOptions(price, title, color));
             }
         }
+
+        return line;
+    }
+
+    setSeriesPriceLine(visible) {
+        if (this.seriesPriceLineVisible === visible) {
+            return;
+        }
+
+        this.seriesPriceLineVisible = visible;
+        this.candleSeries.applyOptions({ priceLineVisible: visible });
     }
 
     /**
@@ -1198,16 +1305,168 @@ export class ChartWorkspace {
         }
 
         if (enabled) {
-            this.chart.applyOptions({
-                handleScroll: { mouseWheel: true, pressedMouseMove: true, horzTouchDrag: true, vertTouchDrag: false },
-                handleScale: { axisPressedMouseMove: { time: true, price: true }, mouseWheel: true, pinch: true },
-            });
+            this.applyInteractionOptions();
         } else {
             this.chart.applyOptions({
                 handleScroll: { mouseWheel: true, pressedMouseMove: false, horzTouchDrag: false, vertTouchDrag: false },
                 handleScale: { axisPressedMouseMove: false, mouseWheel: true, pinch: true },
             });
         }
+    }
+
+    // ---------------------------------------------------------------- view controls (jump to latest · auto follow · free scale)
+
+    initViewControls() {
+        this.syncViewControls();
+        window.requestAnimationFrame(() => this.updateTimezonePosition());
+    }
+
+    syncViewControls() {
+        if (this.autoToggleBtn) {
+            this.autoToggleBtn.classList.toggle('is-active', this.autoScroll);
+            this.autoToggleBtn.setAttribute('aria-pressed', this.autoScroll ? 'true' : 'false');
+            this.autoToggleBtn.title = this.autoScroll
+                ? 'Auto follow ON — chart latest candle pe aligned rehta hai'
+                : 'Auto follow OFF — naya candle aane pe chart khud shift nahi hoga';
+        }
+
+        if (this.freeToggleBtn) {
+            this.freeToggleBtn.classList.toggle('is-active', this.freeScale);
+            this.freeToggleBtn.setAttribute('aria-pressed', this.freeScale ? 'true' : 'false');
+            this.freeToggleBtn.title = this.freeScale
+                ? 'Free mode ON — price scale manual; chart ko upar/niche drag karo'
+                : 'Free mode OFF — price scale auto-fit';
+        }
+
+        if (this.jumpLatestBtn) {
+            this.jumpLatestBtn.hidden = !this.scrolledBack;
+        }
+    }
+
+    storeViewPreference(key, value) {
+        try {
+            window.localStorage.setItem(key, value ? '1' : '0');
+        } catch (error) {
+            // Storage unavailable — preference simply lasts for this session.
+        }
+    }
+
+    toggleAutoScroll() {
+        this.autoScroll = !this.autoScroll;
+        this.storeViewPreference(AUTO_SCROLL_STORAGE_KEY, this.autoScroll);
+        this.syncViewControls();
+
+        if (this.autoScroll && this.scrolledBack) {
+            this.jumpToLatest();
+        }
+    }
+
+    toggleFreeScale() {
+        if (!this.chart) {
+            return;
+        }
+
+        this.freeScale = !this.freeScale;
+        this.storeViewPreference(FREE_SCALE_STORAGE_KEY, this.freeScale);
+        this.chart.priceScale('right').applyOptions({ autoScale: !this.freeScale });
+        this.applyInteractionOptions();
+        this.syncViewControls();
+    }
+
+    applyInteractionOptions() {
+        if (!this.chart) {
+            return;
+        }
+
+        this.chart.applyOptions({
+            handleScroll: { mouseWheel: true, pressedMouseMove: true, horzTouchDrag: true, vertTouchDrag: this.freeScale },
+            handleScale: { axisPressedMouseMove: { time: true, price: true }, mouseWheel: true, pinch: true },
+        });
+    }
+
+    isAtRightEdge(range) {
+        const len = this.candles.length;
+
+        if (!range || len === 0) {
+            return true;
+        }
+
+        // Latest candle (logical index len - 1) is visible when the right edge has reached it.
+        return range.to >= len - 1;
+    }
+
+    handleVisibleRangeChange(range) {
+        if (range && range.from < LAZY_LOAD_THRESHOLD) {
+            this.loadOlder();
+        }
+
+        this.setScrolledBack(!this.isAtRightEdge(range));
+    }
+
+    setScrolledBack(value) {
+        if (this.scrolledBack === value) {
+            return;
+        }
+
+        this.scrolledBack = value;
+
+        if (this.jumpLatestBtn) {
+            this.jumpLatestBtn.hidden = !value;
+        }
+    }
+
+    cancelViewAnimation() {
+        if (this.viewAnimFrame !== null) {
+            window.cancelAnimationFrame(this.viewAnimFrame);
+            this.viewAnimFrame = null;
+        }
+    }
+
+    jumpToLatest() {
+        const len = this.candles.length;
+
+        if (len === 0 || !this.chart) {
+            return;
+        }
+
+        const visible = Math.min(len, 140);
+        this.animateVisibleRange({ from: len - visible, to: len + 4 });
+    }
+
+    animateVisibleRange(target, duration = 220) {
+        const timeScale = this.chart.timeScale();
+        const start = timeScale.getVisibleLogicalRange();
+
+        this.cancelViewAnimation();
+
+        if (!start) {
+            timeScale.setVisibleLogicalRange(target);
+
+            return;
+        }
+
+        if (Math.abs(start.to - target.to) < 0.5 && Math.abs(start.from - target.from) < 0.5) {
+            return;
+        }
+
+        const t0 = performance.now();
+        const step = (now) => {
+            const k = Math.min(1, (now - t0) / duration);
+            const eased = 1 - Math.pow(1 - k, 3);
+
+            timeScale.setVisibleLogicalRange({
+                from: start.from + (target.from - start.from) * eased,
+                to: start.to + (target.to - start.to) * eased,
+            });
+
+            if (k < 1) {
+                this.viewAnimFrame = window.requestAnimationFrame(step);
+            } else {
+                this.viewAnimFrame = null;
+            }
+        };
+
+        this.viewAnimFrame = window.requestAnimationFrame(step);
     }
 
     showDrawToast(message) {
@@ -1445,6 +1704,19 @@ export class ChartWorkspace {
 
             if (left < tzRight + 6 && left + width > tzLeft - 6 && top + height > tzTop - 6) {
                 top = tzTop - height - 6;
+            }
+        }
+
+        // Narrow screens: the bottom-centre Edit pill would sit on top of the view controls — lift it above them.
+        const controlsRect = this.viewControlsEl?.getBoundingClientRect();
+
+        if (controlsRect && controlsRect.width > 0) {
+            const cLeft = controlsRect.left - wrapRect.left;
+            const cRight = controlsRect.right - wrapRect.left;
+            const cTop = controlsRect.top - wrapRect.top;
+
+            if (left < cRight + 6 && left + width > cLeft - 6 && top + height > cTop - 6) {
+                top = cTop - height - 6;
             }
         }
 
@@ -1930,6 +2202,8 @@ export class ChartWorkspace {
             this.axisLabelFrame = null;
         }
 
+        this.cancelViewAnimation();
+
         this.drawingAxisLines = [];
         this.stopLiveTimers();
         this.abortController?.abort();
@@ -1965,5 +2239,6 @@ export class ChartWorkspace {
         }
 
         this.chart?.remove();
+        this.quoteLayer = null;
     }
 }

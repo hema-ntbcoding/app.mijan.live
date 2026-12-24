@@ -167,6 +167,21 @@
                 <div data-chart-timezone aria-label="Candle time (UTC)"
                      class="chart-timezone pointer-events-none absolute right-[74px] bottom-8 z-10 rounded-md bg-white/85 px-2 py-1 text-[10px] leading-4 font-bold whitespace-nowrap text-slate-500 tabular-nums shadow-sm ring-1 ring-slate-200/80 backdrop-blur-sm dark:bg-slate-900/85 dark:text-slate-400 dark:ring-slate-700/80">—</div>
 
+                {{-- Chart view controls: jump to latest (only when scrolled back) · auto follow · free scale --}}
+                <div data-chart-view-controls class="chart-view-controls absolute z-20" role="group" aria-label="Chart view controls">
+                    <button type="button" data-chart-jump-latest hidden aria-label="Jump to latest candle" title="Jump to latest candle" class="chart-view-btn chart-view-btn--jump">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12h11" /><path d="M11 6l6 6-6 6" /><path d="M20 5v14" /></svg>
+                    </button>
+                    <button type="button" data-chart-auto-toggle aria-pressed="true" aria-label="Auto follow latest candle" title="Auto follow — chart latest candle pe aligned rehta hai" class="chart-view-btn">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12a8 8 0 0113.66-5.66L20 8" /><path d="M20 4v4h-4" /><path d="M20 12a8 8 0 01-13.66 5.66L4 16" /><path d="M4 20v-4h4" /></svg>
+                        <span>Auto</span>
+                    </button>
+                    <button type="button" data-chart-free-toggle aria-pressed="false" aria-label="Free mode — manual price scale" title="Free mode — chart ko upar/niche drag karo, price scale manual" class="chart-view-btn">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v18" /><path d="M8 7l4-4 4 4" /><path d="M8 17l4 4 4-4" /></svg>
+                        <span>Free</span>
+                    </button>
+                </div>
+
                 <div data-chart-loading class="pointer-events-none absolute inset-0 z-10 hidden items-center justify-center bg-white/50 backdrop-blur-[1px] dark:bg-slate-900/50">
                     <span class="mijan-pulse-dot h-2.5 w-2.5 rounded-full bg-emerald-500"></span>
                 </div>
