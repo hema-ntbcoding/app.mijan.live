@@ -12,7 +12,7 @@ import { drawingColor } from './drawings/painter';
 import { distanceFromValue, formatMoney, normalizePositionSettings, positionMetrics, stopPriceFor, targetPriceFor, valueFromDistance } from './drawings/position';
 import { COLOR_PALETTE, DEFAULT_FONT_SIZE, clamp, coordinateRows, isPositionTool, styleCapabilities, toolDef } from './drawings/tools';
 import { InstrumentPicker } from './instrument-picker';
-import { QuoteLayer } from './quote-layer';
+import { QuoteLayer, QUOTE_PILL_EDGE } from './quote-layer';
 import { isDark, palette } from './theme';
 
 const INITIAL_LIMIT = 300;
@@ -24,6 +24,9 @@ const DRAW_PROPS_POPUP = 'chart-drawing-properties';
 const VOLUME_STORAGE_KEY = 'mijan:chart:volume';
 const LEGEND_STORAGE_KEY = 'mijan:chart:legend';
 const VIEW_MODE_STORAGE_KEY = 'mijan:chart:view-mode';
+const QUOTE_CARD_GAP = 28;
+const DEFAULT_FOCUS_BARS = 140;
+const DEFAULT_RIGHT_BARS = 5;
 const QUOTE_BID_COLOR = '#f43f5e';
 const QUOTE_ASK_COLOR = '#10b981';
 const QUOTE_LINE_WIDTH = 2;
@@ -616,6 +619,65 @@ export class ChartWorkspace {
         }
     }
 
+    /**
+     * Blank bars reserved to the right of the latest candle so it never ends up underneath the
+     * floating countdown/spread card and a clear gap stays visible between them.
+     */
+    latestRightBars(barSpacing) {
+        const cardWidth = this.quoteLayer?.pillWidth?.() ?? 0;
+
+        if (!(cardWidth > 0) || !(barSpacing > 0)) {
+            return DEFAULT_RIGHT_BARS;
+        }
+
+        return Math.max(1, Math.ceil((QUOTE_PILL_EDGE + cardWidth + QUOTE_CARD_GAP) / barSpacing));
+    }
+
+    /**
+     * Visible logical range that lands on the latest candle with the quote-card gap on the right.
+     * `slots` = total logical slots visible; omit it to keep the chart's current zoom / bar spacing.
+     */
+    latestVisibleRange(slots = null) {
+        const len = this.candles.length;
+        const timeScale = this.chart.timeScale();
+        const width = timeScale.width();
+        const options = timeScale.options();
+        const minSpacing = Math.max(1, Number(options.minBarSpacing) || 1.5);
+        const current = timeScale.getVisibleLogicalRange();
+        let totalSlots = slots;
+
+        if (!(totalSlots > 0)) {
+            totalSlots = current && current.to > current.from ? current.to - current.from + 1 : 0;
+        }
+
+        if (!(totalSlots > 0)) {
+            totalSlots = Math.min(len, DEFAULT_FOCUS_BARS) + DEFAULT_RIGHT_BARS;
+        }
+
+        totalSlots = Math.max(2, totalSlots);
+
+        if (width > 0) {
+            totalSlots = Math.min(totalSlots, Math.max(2, Math.floor(width / minSpacing)));
+        }
+
+        const spacing = width > 0 ? width / totalSlots : 0;
+        let rightBars = this.latestRightBars(spacing);
+        let to = len - 1 + rightBars;
+        let from = to - totalSlots + 1;
+
+        if (from < 0) {
+            from = 0;
+
+            if (width > 0) {
+                const actualSpacing = width / Math.max(1, to - from + 1);
+                rightBars = this.latestRightBars(actualSpacing);
+                to = len - 1 + rightBars;
+            }
+        }
+
+        return { from, to };
+    }
+
     focusRecent() {
         const len = this.candles.length;
 
@@ -623,8 +685,8 @@ export class ChartWorkspace {
             return;
         }
 
-        const visible = Math.min(len, 140);
-        this.chart.timeScale().setVisibleLogicalRange({ from: len - visible, to: len + 4 });
+        const visible = Math.min(len, DEFAULT_FOCUS_BARS);
+        this.chart.timeScale().setVisibleLogicalRange(this.latestVisibleRange(visible + DEFAULT_RIGHT_BARS));
     }
 
     async loadOlder() {
@@ -1367,8 +1429,15 @@ export class ChartWorkspace {
             return true;
         }
 
-        // Latest candle (logical index len - 1) is visible when the right edge has reached it.
-        return range.to >= len - 1;
+        const timeScale = this.chart.timeScale();
+        const width = timeScale.width();
+        const span = range.to - range.from + 1;
+        const spacing = width > 0 && span > 0 ? width / span : 0;
+        const neededRight = this.latestRightBars(spacing);
+
+        // The latest candle counts as settled only when it sits left of the quote card with its gap;
+        // otherwise the Jump-to-latest button is offered to restore the proper view.
+        return range.to >= len - 1 + Math.max(0, neededRight - 1);
     }
 
     handleVisibleRangeChange(range) {
@@ -1405,8 +1474,7 @@ export class ChartWorkspace {
             return;
         }
 
-        const visible = Math.min(len, 140);
-        this.animateVisibleRange({ from: len - visible, to: len + 4 });
+        this.animateVisibleRange(this.latestVisibleRange());
     }
 
     animateVisibleRange(target, duration = 220) {

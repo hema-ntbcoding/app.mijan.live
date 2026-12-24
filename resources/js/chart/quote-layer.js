@@ -19,7 +19,7 @@ const QUOTE_PILL_HEIGHT = 28;
 const PILL_LINE_HEIGHT = 11;
 const PILL_PAD_X = 6;
 const PILL_PAD_Y = 3;
-const PILL_EDGE = 8;
+export const QUOTE_PILL_EDGE = 8;
 const PILL_FONT = '700 9.5px "Instrument Sans", ui-sans-serif, system-ui, sans-serif';
 const URGENT_SECONDS = 10;
 const RING_RADIUS = 5;
@@ -32,6 +32,7 @@ export class QuoteLayer {
         this.getCountdown = sources.countdown || (() => null);
         this.getDigits = sources.digits || (() => 2);
         this.requestUpdate = null;
+        this._measureCtx = null;
 
         this._renderer = {
             draw: (target) => this.draw(target),
@@ -142,6 +143,39 @@ export class QuoteLayer {
         return hours > 0 ? `${hours}:${pad(minutes)}:${pad(secs)}` : `${pad(minutes)}:${pad(secs)}`;
     }
 
+    /**
+     * Width (CSS px) the two-line quote card occupies right now — mirrors drawQuotePill()'s math so
+     * the workspace can reserve enough right-hand whitespace for it when focusing/jumping to the
+     * latest candle. Returns 0 when there is no quote pill (e.g. custom datasets).
+     */
+    pillWidth() {
+        const prices = this.getPrices?.();
+
+        if (!prices) {
+            return 0;
+        }
+
+        if (!this._measureCtx) {
+            this._measureCtx = document.createElement('canvas').getContext('2d');
+        }
+
+        const ctx = this._measureCtx;
+
+        if (!ctx) {
+            return 0;
+        }
+
+        ctx.font = PILL_FONT;
+
+        const countdown = this.getCountdown?.();
+        const hasCountdown = !!(countdown && Number.isFinite(Number(countdown.seconds)));
+        const timerText = hasCountdown ? this.countdownText(Math.max(0, Number(countdown.seconds))) : '00:00';
+        const spreadText = this.spreadText(prices);
+        const columnWidth = Math.max(ctx.measureText(timerText).width, ctx.measureText(spreadText).width);
+
+        return Math.ceil(PILL_PAD_X * 2 + RING_RADIUS * 2 + RING_GAP + columnWidth);
+    }
+
     pillTheme(dark, urgent) {
         if (urgent) {
             return dark
@@ -183,7 +217,7 @@ export class QuoteLayer {
         const spreadWidth = ctx.measureText(spreadText).width;
         const columnWidth = hasCountdown ? Math.max(timerWidth, spreadWidth) : spreadWidth;
         const width = Math.ceil(PILL_PAD_X * 2 + iconSize + iconGap + columnWidth);
-        const x = Math.max(4, Math.round(paneWidth - width - PILL_EDGE));
+        const x = Math.max(4, Math.round(paneWidth - width - QUOTE_PILL_EDGE));
         const y = Math.max(3, Math.min(Math.round(centerY - height / 2), Math.round(paneHeight - height - 3)));
         const midY = y + height / 2;
         const textX = x + PILL_PAD_X + iconSize + iconGap;
