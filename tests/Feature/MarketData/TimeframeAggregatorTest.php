@@ -7,6 +7,7 @@ use App\Models\MarketCandle;
 use App\Models\Symbol;
 use App\Services\MarketData\Exceptions\UnsupportedTimeframeException;
 use App\Services\MarketData\TimeframeAggregator;
+use App\Support\MarketData\Timeframe;
 use Carbon\Carbon;
 use Carbon\CarbonImmutable;
 use Database\Seeders\MarketDataSeeder;
@@ -320,5 +321,59 @@ class TimeframeAggregatorTest extends TestCase
         $this->expectExceptionMessage('smaller than the base timeframe');
 
         $this->aggregator()->aggregate($this->btc(), '1m', $this->at('2026-12-03 10:00:00'), $this->at('2026-12-03 10:05:00'));
+    }
+
+    public function test_aggregates_calendar_month_buckets_across_a_month_boundary(): void
+    {
+        $symbol = $this->btc();
+
+        $this->baseCandle($symbol, $this->at('2026-01-31 23:58:00'), ['open' => 100, 'high' => 101, 'low' => 99, 'close' => 100.5]);
+        $this->baseCandle($symbol, $this->at('2026-01-31 23:59:00'), ['open' => 100.5, 'high' => 102, 'low' => 100, 'close' => 101.5]);
+        $this->baseCandle($symbol, $this->at('2026-02-01 00:00:00'), ['open' => 101.5, 'high' => 103, 'low' => 101, 'close' => 102.5]);
+        $this->baseCandle($symbol, $this->at('2026-02-01 00:01:00'), ['open' => 102.5, 'high' => 104, 'low' => 102, 'close' => 103.5]);
+
+        $candles = $this->aggregator()->aggregate(
+            $symbol,
+            '1M',
+            $this->at('2026-01-31 23:58:00'),
+            $this->at('2026-02-01 00:01:00')
+        );
+
+        $this->assertCount(2, $candles);
+
+        $january = $candles[0];
+        $this->assertSame('2026-01-01 00:00:00', $january->time->format('Y-m-d H:i:s'));
+        $this->assertEqualsWithDelta(100.0, $january->open, 0.000001);
+        $this->assertEqualsWithDelta(102.0, $january->high, 0.000001);
+        $this->assertEqualsWithDelta(99.0, $january->low, 0.000001);
+        $this->assertEqualsWithDelta(101.5, $january->close, 0.000001);
+        $this->assertTrue($january->isFinal);
+        $this->assertSame(2, $january->extra['base_candles']);
+
+        $february = $candles[1];
+        $this->assertSame('2026-02-01 00:00:00', $february->time->format('Y-m-d H:i:s'));
+        $this->assertEqualsWithDelta(101.5, $february->open, 0.000001);
+        $this->assertEqualsWithDelta(104.0, $february->high, 0.000001);
+        $this->assertEqualsWithDelta(101.0, $february->low, 0.000001);
+        $this->assertEqualsWithDelta(103.5, $february->close, 0.000001);
+        $this->assertFalse($february->isFinal);
+    }
+
+    public function test_calendar_month_and_year_bucket_alignment(): void
+    {
+        $aggregator = $this->aggregator();
+        $twoMonths = Timeframe::parse('2M');
+        $twoYears = Timeframe::parse('2Y');
+
+        $febMid = $this->at('2026-02-15 12:00:00');
+        $bucket = $aggregator->bucketStart($febMid, $twoMonths, 'UTC');
+
+        $this->assertSame('2026-01-01 00:00:00', $bucket->format('Y-m-d H:i:s'));
+        $this->assertSame('2026-03-01 00:00:00', $aggregator->nextBucketStart($bucket, $twoMonths, 'UTC')->format('Y-m-d H:i:s'));
+
+        $yearBucket = $aggregator->bucketStart($this->at('2026-12-25 00:00:00'), $twoYears, 'UTC');
+
+        $this->assertSame('2026-01-01 00:00:00', $yearBucket->format('Y-m-d H:i:s'));
+        $this->assertSame('2028-01-01 00:00:00', $aggregator->nextBucketStart($yearBucket, $twoYears, 'UTC')->format('Y-m-d H:i:s'));
     }
 }

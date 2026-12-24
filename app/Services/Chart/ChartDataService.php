@@ -56,7 +56,43 @@ class ChartDataService
                 'default' => (int) config('market.candles.default_limit', 300),
                 'max' => (int) config('market.candles.max_limit', 1500),
             ],
+            'custom_timeframes' => $this->customTimeframeConfig(),
         ];
+    }
+
+    /**
+     * Enabled flag + max amount per custom unit for the timeframe builder (m/h/d/w/M/Y).
+     *
+     * @return array<string, mixed>
+     */
+    protected function customTimeframeConfig(): array
+    {
+        $limits = (array) config('market.custom_timeframes', []);
+        $maxMinutes = (int) ($limits['max_minutes'] ?? 525600);
+
+        return [
+            'enabled' => ! empty($limits['enabled']),
+            'limits' => [
+                'm' => min(9999, max(1, $maxMinutes)),
+                'h' => min(9999, max(1, intdiv($maxMinutes, 60))),
+                'd' => min(9999, max(1, intdiv($maxMinutes, 1440))),
+                'w' => min(9999, max(1, intdiv($maxMinutes, 10080))),
+                'M' => min(9999, max(1, (int) ($limits['max_months'] ?? 120))),
+                'Y' => min(9999, max(1, (int) ($limits['max_years'] ?? 20))),
+            ],
+        ];
+    }
+
+    /**
+     * Start of the candle window for a timeframe (calendar-aware for month / year tokens).
+     */
+    protected function windowStart(CarbonImmutable $to, Timeframe $tf, int $buckets): CarbonImmutable
+    {
+        return match ($tf->unit) {
+            'M' => $to->subMonthsNoOverflow($tf->amount * $buckets),
+            'Y' => $to->subYearsNoOverflow($tf->amount * $buckets),
+            default => $to->subMinutes($tf->minutes * $buckets),
+        };
     }
 
     /**
@@ -87,7 +123,7 @@ class ChartDataService
             }
 
             $to = $beforeUtc ? $beforeUtc->subSecond() : CarbonImmutable::now('UTC');
-            $from = $to->subMinutes($tf->minutes * ($limit + 2));
+            $from = $this->windowStart($to, $tf, $limit + 2);
 
             $all = $this->aggregator->aggregate($symbol, $tf, $from, $to);
             $instrument = $this->instrumentPayload($symbol);
@@ -108,7 +144,7 @@ class ChartDataService
             // Historical synthetic datasets open at their own end time, not "now"
             $datasetEnd = $dataset->end_at ? CarbonImmutable::instance($dataset->end_at)->utc() : CarbonImmutable::now('UTC');
             $to = $beforeUtc ? $beforeUtc->subSecond() : $datasetEnd;
-            $from = $to->subMinutes($tf->minutes * ($limit + 2));
+            $from = $this->windowStart($to, $tf, $limit + 2);
 
             $all = $this->aggregator->aggregateDataset($dataset, $tf, $from, $to);
             $instrument = $this->datasetPayload($dataset);

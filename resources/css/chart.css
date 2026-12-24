@@ -38,15 +38,11 @@ html.chart-fullscreen-lock body {
 /* iOS Safari zooms the page when a text field with font-size < 16px gets focus */
 @media (pointer: coarse) {
     .chart-workspace [data-chart-instrument-search],
-    .chart-workspace [data-chart-custom-timeframe],
+    .chart-workspace [data-chart-tf-amount],
+    .chart-workspace [data-chart-tf-unit],
     .chart-workspace [data-chart-text-editor],
     .chart-props [data-chart-prop-text] {
         font-size: 16px;
-    }
-
-    /* Room for the larger glyphs / placeholder in the custom timeframe field */
-    .chart-workspace [data-chart-custom-timeframe] {
-        width: 7.5rem;
     }
 }
 
@@ -919,4 +915,484 @@ html.chart-fullscreen-lock body {
 
 .dark .chart-prop-hint {
     color: #64748b;
+}
+
+/* ==========================================================================
+   Chart workspace — timeframe picker (desktop popover / mobile bottom sheet)
+   ========================================================================== */
+
+.chart-workspace .chart-tf-trigger.is-open {
+    border-color: rgb(16 185 129 / 0.55);
+    background-color: rgb(16 185 129 / 0.12);
+    color: #047857;
+}
+
+.dark .chart-workspace .chart-tf-trigger.is-open {
+    border-color: rgb(16 185 129 / 0.4);
+    background-color: rgb(16 185 129 / 0.16);
+    color: #6ee7b7;
+}
+
+.chart-tf-backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 85;
+    background-color: transparent;
+}
+
+.chart-tf-backdrop[hidden] {
+    display: none !important;
+}
+
+.chart-tf-panel {
+    position: fixed;
+    z-index: 90;
+    display: flex;
+    flex-direction: column;
+    max-height: min(76vh, 480px);
+    overflow: hidden;
+    border: 1px solid #e2e8f0;
+    border-radius: 0.9rem;
+    background-color: #ffffff;
+    color: #334155;
+    box-shadow: 0 18px 45px -12px rgb(15 23 42 / 0.28), 0 4px 14px rgb(15 23 42 / 0.08);
+}
+
+.chart-tf-panel[hidden] {
+    display: none !important;
+}
+
+.dark .chart-tf-panel {
+    border-color: #334155;
+    background-color: #0f172a;
+    color: #cbd5e1;
+    box-shadow: 0 18px 45px -12px rgb(0 0 0 / 0.6), 0 4px 14px rgb(0 0 0 / 0.35);
+}
+
+.chart-tf-sheet-handle {
+    display: none;
+}
+
+.chart-tf-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    padding: 0.7rem 0.85rem 0.5rem;
+}
+
+.chart-tf-title {
+    font-size: 12px;
+    font-weight: 800;
+    line-height: 1.1;
+    color: #0f172a;
+}
+
+.dark .chart-tf-title {
+    color: #f1f5f9;
+}
+
+.chart-tf-subtitle {
+    margin-top: 0.15rem;
+    font-size: 10px;
+    font-weight: 600;
+    color: #94a3b8;
+}
+
+.chart-tf-subtitle span {
+    font-weight: 800;
+    color: #047857;
+}
+
+.dark .chart-tf-subtitle span {
+    color: #6ee7b7;
+}
+
+.chart-tf-close {
+    display: inline-flex;
+    flex-shrink: 0;
+    width: 1.75rem;
+    height: 1.75rem;
+    align-items: center;
+    justify-content: center;
+    border: 1px solid #e2e8f0;
+    border-radius: 0.55rem;
+    background-color: #ffffff;
+    color: #64748b;
+    cursor: pointer;
+    transition: background-color 0.12s ease, color 0.12s ease;
+}
+
+.chart-tf-close:hover {
+    background-color: #f1f5f9;
+    color: #0f172a;
+}
+
+.dark .chart-tf-close {
+    border-color: #334155;
+    background-color: #1e293b;
+    color: #94a3b8;
+}
+
+.dark .chart-tf-close:hover {
+    background-color: #273549;
+    color: #f1f5f9;
+}
+
+.chart-tf-body {
+    display: flex;
+    flex-direction: column;
+    gap: 0.7rem;
+    padding: 0.15rem 0.85rem 0.9rem;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+}
+
+.chart-tf-section {
+    display: flex;
+    flex-direction: column;
+    gap: 0.35rem;
+}
+
+.chart-tf-label {
+    margin: 0;
+    font-size: 10px;
+    font-weight: 800;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: #94a3b8;
+}
+
+.dark .chart-tf-label {
+    color: #64748b;
+}
+
+.chart-tf-grid {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 0.35rem;
+}
+
+.chart-tf-preset {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    height: 1.95rem;
+    padding: 0 0.25rem;
+    border: 1px solid #e2e8f0;
+    border-radius: 0.55rem;
+    background-color: #f8fafc;
+    color: #475569;
+    font-size: 11px;
+    font-weight: 800;
+    white-space: nowrap;
+    cursor: pointer;
+    transition: background-color 0.12s ease, border-color 0.12s ease, color 0.12s ease;
+}
+
+.chart-tf-preset:hover {
+    border-color: #cbd5e1;
+    background-color: #f1f5f9;
+    color: #0f172a;
+}
+
+.chart-tf-preset.is-active {
+    border-color: rgb(16 185 129 / 0.55);
+    background-color: rgb(16 185 129 / 0.12);
+    color: #047857;
+}
+
+.dark .chart-tf-preset {
+    border-color: #334155;
+    background-color: #1e293b;
+    color: #cbd5e1;
+}
+
+.dark .chart-tf-preset:hover {
+    border-color: #475569;
+    background-color: #273549;
+    color: #f1f5f9;
+}
+
+.dark .chart-tf-preset.is-active {
+    border-color: rgb(16 185 129 / 0.45);
+    background-color: rgb(16 185 129 / 0.16);
+    color: #6ee7b7;
+}
+
+.chart-tf-saved-list {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.35rem;
+}
+
+.chart-tf-chip-wrap {
+    display: inline-flex;
+    align-items: center;
+    overflow: hidden;
+    border: 1px solid #e2e8f0;
+    border-radius: 0.55rem;
+    background-color: #f8fafc;
+}
+
+.chart-tf-chip-wrap.is-active {
+    border-color: rgb(16 185 129 / 0.55);
+    background-color: rgb(16 185 129 / 0.12);
+}
+
+.chart-tf-chip {
+    height: 1.85rem;
+    padding: 0 0.5rem;
+    background-color: transparent;
+    color: #475569;
+    font-size: 11px;
+    font-weight: 800;
+    white-space: nowrap;
+    cursor: pointer;
+}
+
+.chart-tf-chip-wrap.is-active .chart-tf-chip {
+    color: #047857;
+}
+
+.chart-tf-chip-remove {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 1.4rem;
+    height: 1.85rem;
+    border-left: 1px solid #e2e8f0;
+    color: #94a3b8;
+    font-size: 14px;
+    line-height: 1;
+    cursor: pointer;
+}
+
+.chart-tf-chip-remove:hover {
+    background-color: #fff1f2;
+    color: #e11d48;
+}
+
+.dark .chart-tf-chip-wrap {
+    border-color: #334155;
+    background-color: #1e293b;
+}
+
+.dark .chart-tf-chip-wrap.is-active {
+    border-color: rgb(16 185 129 / 0.45);
+    background-color: rgb(16 185 129 / 0.16);
+}
+
+.dark .chart-tf-chip {
+    color: #cbd5e1;
+}
+
+.dark .chart-tf-chip-wrap.is-active .chart-tf-chip {
+    color: #6ee7b7;
+}
+
+.dark .chart-tf-chip-remove {
+    border-left-color: #334155;
+    color: #64748b;
+}
+
+.dark .chart-tf-chip-remove:hover {
+    background-color: rgb(244 63 94 / 0.15);
+    color: #fb7185;
+}
+
+.chart-tf-empty,
+.chart-tf-hint {
+    margin: 0;
+    font-size: 10px;
+    font-weight: 600;
+    line-height: 1.35;
+    color: #94a3b8;
+}
+
+.chart-tf-custom-row {
+    display: flex;
+    align-items: center;
+    gap: 0.35rem;
+}
+
+.chart-tf-input {
+    width: 4.75rem;
+    flex-shrink: 0;
+    height: 2rem;
+    padding: 0 0.5rem;
+    border: 1px solid #e2e8f0;
+    border-radius: 0.55rem;
+    background-color: #f8fafc;
+    color: #0f172a;
+    font-size: 11px;
+    font-weight: 800;
+    outline: none;
+    transition: border-color 0.12s ease, box-shadow 0.12s ease;
+}
+
+.chart-tf-input::placeholder {
+    color: #94a3b8;
+    font-weight: 600;
+}
+
+.chart-tf-select {
+    flex: 1;
+    min-width: 0;
+    height: 2rem;
+    padding: 0 0.4rem;
+    border: 1px solid #e2e8f0;
+    border-radius: 0.55rem;
+    background-color: #f8fafc;
+    color: #334155;
+    font-size: 11px;
+    font-weight: 800;
+    outline: none;
+    cursor: pointer;
+    transition: border-color 0.12s ease, box-shadow 0.12s ease;
+}
+
+.chart-tf-input:focus,
+.chart-tf-select:focus {
+    border-color: #10b981;
+    box-shadow: 0 0 0 2px rgb(16 185 129 / 0.2);
+}
+
+.chart-tf-apply {
+    flex-shrink: 0;
+    height: 2rem;
+    padding: 0 0.8rem;
+    border-radius: 0.55rem;
+    background-color: #059669;
+    color: #ffffff;
+    font-size: 11px;
+    font-weight: 800;
+    cursor: pointer;
+    transition: background-color 0.12s ease;
+}
+
+.chart-tf-apply:hover {
+    background-color: #047857;
+}
+
+.chart-tf-error {
+    display: none;
+    margin: 0;
+    font-size: 10px;
+    font-weight: 700;
+    line-height: 1.3;
+    color: #e11d48;
+}
+
+.chart-tf-error.is-visible {
+    display: block;
+}
+
+.dark .chart-tf-input,
+.dark .chart-tf-select {
+    border-color: #334155;
+    background-color: #1e293b;
+    color: #f1f5f9;
+}
+
+.dark .chart-tf-error {
+    color: #fb7185;
+}
+
+@keyframes chartTfSheetIn {
+    from {
+        opacity: 0.5;
+        transform: translateY(100%);
+    }
+
+    to {
+        opacity: 1;
+        transform: translateY(0);
+    }
+}
+
+/* Phones (≤640px): the popup becomes a bottom drawer sheet with a dark backdrop */
+@media (max-width: 640px) {
+    .chart-tf-backdrop {
+        background-color: rgb(15 23 42 / 0.45);
+        backdrop-filter: blur(2px);
+        -webkit-backdrop-filter: blur(2px);
+    }
+
+    .chart-tf-panel.is-sheet {
+        top: auto !important;
+        left: 0 !important;
+        right: 0 !important;
+        bottom: 0 !important;
+        width: auto !important;
+        max-height: min(84vh, 620px) !important;
+        padding-bottom: env(safe-area-inset-bottom, 0px);
+        border-right: none;
+        border-bottom: none;
+        border-left: none;
+        border-radius: 1.1rem 1.1rem 0 0;
+        animation: chartTfSheetIn 0.22s ease-out;
+    }
+
+    .chart-tf-panel.is-sheet .chart-tf-sheet-handle {
+        display: block;
+        align-self: center;
+        width: 2.25rem;
+        height: 0.25rem;
+        margin-top: 0.5rem;
+        border-radius: 999px;
+        background-color: #cbd5e1;
+    }
+
+    .dark .chart-tf-panel.is-sheet .chart-tf-sheet-handle {
+        background-color: #475569;
+    }
+
+    .chart-tf-panel.is-sheet .chart-tf-head {
+        padding-top: 0.55rem;
+    }
+
+    .chart-tf-panel.is-sheet .chart-tf-preset {
+        height: 2.3rem;
+        font-size: 12px;
+    }
+
+    .chart-tf-panel.is-sheet .chart-tf-chip,
+    .chart-tf-panel.is-sheet .chart-tf-chip-remove {
+        height: 2.15rem;
+        font-size: 12px;
+    }
+
+    .chart-tf-panel.is-sheet .chart-tf-chip-remove {
+        width: 1.75rem;
+    }
+
+    .chart-tf-panel.is-sheet .chart-tf-body {
+        padding-bottom: 1.1rem;
+        scrollbar-width: none;
+        -ms-overflow-style: none;
+    }
+
+    .chart-tf-panel.is-sheet .chart-tf-body::-webkit-scrollbar {
+        display: none;
+        width: 0;
+        height: 0;
+    }
+
+    .chart-tf-panel.is-sheet .chart-tf-input,
+    .chart-tf-panel.is-sheet .chart-tf-select {
+        height: 2.45rem;
+        font-size: 16px;
+    }
+
+    .chart-tf-panel.is-sheet .chart-tf-input {
+        width: 5.5rem;
+    }
+
+    .chart-tf-panel.is-sheet .chart-tf-apply {
+        height: 2.45rem;
+        padding: 0 1.05rem;
+        font-size: 12px;
+    }
 }

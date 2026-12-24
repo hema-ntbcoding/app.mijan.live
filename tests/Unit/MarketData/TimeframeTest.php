@@ -75,6 +75,37 @@ class TimeframeTest extends TestCase
         }
     }
 
+    public function test_parses_calendar_month_and_year_tokens_case_sensitively(): void
+    {
+        $twoMonths = Timeframe::parse('2M');
+        $this->assertSame('2M', $twoMonths->token);
+        $this->assertSame('M', $twoMonths->unit);
+        $this->assertSame(2, $twoMonths->amount);
+        $this->assertSame(86400, $twoMonths->minutes);
+        $this->assertFalse($twoMonths->isIntraday());
+
+        // Lowercase m stays minutes — 2m and 2M are different tokens.
+        $twoMinutes = Timeframe::parse('2m');
+        $this->assertSame('2m', $twoMinutes->token);
+        $this->assertSame('m', $twoMinutes->unit);
+        $this->assertSame(2, $twoMinutes->minutes);
+
+        $oneYear = Timeframe::parse('1Y');
+        $this->assertSame('1Y', $oneYear->token);
+        $this->assertSame('Y', $oneYear->unit);
+        $this->assertSame(525600, $oneYear->minutes);
+        $this->assertSame('2Y', Timeframe::parse('2y')->token);
+
+        foreach (['121M', '21Y'] as $tooBig) {
+            try {
+                Timeframe::parse($tooBig);
+                $this->fail("Calendar timeframe [$tooBig] should have been rejected.");
+            } catch (UnsupportedTimeframeException $e) {
+                $this->assertStringContainsString('outside the allowed range', $e->getMessage());
+            }
+        }
+    }
+
     public function test_rejects_custom_timeframes_outside_limits_or_when_disabled(): void
     {
         try {

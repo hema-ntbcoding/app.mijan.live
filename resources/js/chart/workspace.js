@@ -13,6 +13,7 @@ import { distanceFromValue, formatMoney, normalizePositionSettings, positionMetr
 import { COLOR_PALETTE, DEFAULT_FONT_SIZE, clamp, coordinateRows, isPositionTool, styleCapabilities, toolDef } from './drawings/tools';
 import { InstrumentPicker } from './instrument-picker';
 import { QuoteLayer, QUOTE_PILL_EDGE } from './quote-layer';
+import { TimeframePicker } from './timeframe-picker';
 import { isDark, palette } from './theme';
 
 const INITIAL_LIMIT = 300;
@@ -30,7 +31,6 @@ const DEFAULT_RIGHT_BARS = 5;
 const QUOTE_BID_COLOR = '#f43f5e';
 const QUOTE_ASK_COLOR = '#10b981';
 const QUOTE_LINE_WIDTH = 2;
-const CUSTOM_TIMEFRAME_VALUE = '__custom';
 
 function escapeHtml(value) {
     return String(value ?? '')
@@ -60,10 +60,7 @@ export class ChartWorkspace {
 
         this.canvasEl = root.querySelector('[data-chart-canvas]');
         this.instrumentPicker = null;
-        this.tfSelect = root.querySelector('[data-chart-timeframe-select]');
-        this.tfCustomGroup = root.querySelector('[data-chart-custom-timeframe-group]');
-        this.customInput = root.querySelector('[data-chart-custom-timeframe]');
-        this.customApply = root.querySelector('[data-chart-apply-custom]');
+        this.timeframePicker = null;
         this.legendEl = root.querySelector('[data-chart-legend]');
         this.loadingEl = root.querySelector('[data-chart-loading]');
         this.errorEl = root.querySelector('[data-chart-error]');
@@ -187,6 +184,12 @@ export class ChartWorkspace {
                 return;
             }
 
+            if (this.timeframePicker?.isOpen) {
+                this.timeframePicker.close({ focusTrigger: true });
+
+                return;
+            }
+
             if (this.engine?.handleEscape?.()) {
                 return;
             }
@@ -204,6 +207,7 @@ export class ChartWorkspace {
         this.initDrawingEngine();
         this.initDrawingProperties();
         this.initInstrumentPicker();
+        this.initTimeframePicker();
         this.bindEvents();
         this.bindDrawingToolbar();
         this.initViewControls();
@@ -361,45 +365,28 @@ export class ChartWorkspace {
         }
     }
 
+    initTimeframePicker() {
+        this.timeframePicker = new TimeframePicker({
+            root: this.root,
+            initial: this.timeframe,
+            limits: this.config.custom_timeframes?.limits || {},
+            onSelect: (token) => this.selectTimeframe(token),
+        });
+    }
+
+    selectTimeframe(token) {
+        const next = String(token || '').trim();
+
+        if (!next || next === this.timeframe) {
+            return;
+        }
+
+        this.timeframe = next;
+        this.syncToolbar();
+        this.loadInitial();
+    }
+
     bindEvents() {
-        this.tfSelect?.addEventListener('change', () => {
-            const value = this.tfSelect.value;
-
-            if (value === CUSTOM_TIMEFRAME_VALUE) {
-                this.showCustomTimeframe(true);
-                this.customInput?.focus();
-
-                return;
-            }
-
-            this.showCustomTimeframe(false);
-            this.timeframe = value;
-            this.syncToolbar();
-            this.loadInitial();
-        });
-
-        const applyCustom = () => {
-            const value = (this.customInput?.value || '').trim();
-
-            if (!value) {
-                this.syncToolbar();
-
-                return;
-            }
-
-            this.showCustomTimeframe(false);
-            this.timeframe = value;
-            this.loadInitial();
-        };
-
-        this.customApply?.addEventListener('click', applyCustom);
-        this.customInput?.addEventListener('keydown', (event) => {
-            if (event.key === 'Enter') {
-                event.preventDefault();
-                applyCustom();
-            }
-        });
-
         this.fsButton?.addEventListener('click', () => this.toggleFullscreen());
         this.volumeToggleBtn?.addEventListener('click', () => this.toggleVolume());
         this.legendToggleBtn?.addEventListener('click', () => this.toggleLegend());
@@ -442,45 +429,8 @@ export class ChartWorkspace {
         this.themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['class'] });
     }
 
-    showCustomTimeframe(show) {
-        this.tfCustomGroup?.classList.toggle('hidden', !show);
-        this.tfCustomGroup?.classList.toggle('flex', show);
-        window.requestAnimationFrame(() => this.updateToolbarScroll());
-    }
-
     syncToolbar() {
-        if (!this.tfSelect) {
-            return;
-        }
-
-        const standard = Array.from(this.tfSelect.options).filter((option) => option.value !== CUSTOM_TIMEFRAME_VALUE);
-        const known = standard.some((option) => option.value === this.timeframe);
-        const stale = this.tfSelect.querySelector('option[data-custom-timeframe]');
-
-        if (known) {
-            stale?.remove();
-            this.tfSelect.value = this.timeframe;
-            window.requestAnimationFrame(() => this.updateToolbarScroll());
-
-            return;
-        }
-
-        // Custom timeframe (e.g. 7m, 90m, 3D): keep it selectable in the dropdown.
-        const custom = stale || document.createElement('option');
-
-        if (!stale) {
-            custom.dataset.customTimeframe = '1';
-            this.tfSelect.insertBefore(custom, this.tfSelect.querySelector(`option[value="${CUSTOM_TIMEFRAME_VALUE}"]`) || null);
-        }
-
-        custom.value = this.timeframe;
-        custom.textContent = `${this.timeframe} (custom)`;
-        this.tfSelect.value = this.timeframe;
-
-        if (this.customInput) {
-            this.customInput.value = this.timeframe;
-        }
-
+        this.timeframePicker?.setValue(this.timeframe);
         window.requestAnimationFrame(() => this.updateToolbarScroll());
     }
 
@@ -522,15 +472,39 @@ export class ChartWorkspace {
     // ---------------------------------------------------------------- trading-day helpers
 
     timeframeMinutes() {
-        const match = /^(\d+)([mhdw])$/i.exec(this.timeframe || '');
+        const match = /^(\d+)([mMhHdDwWyY])$/.exec(this.timeframe || '');
 
         if (!match) {
             return 1;
         }
 
-        const multiplier = { m: 1, h: 60, d: 1440, w: 10080 }[match[2].toLowerCase()] || 1;
+        const rawUnit = match[2];
+        const unit = rawUnit === 'M' || rawUnit === 'Y' ? rawUnit : rawUnit.toLowerCase();
+        const multiplier = { m: 1, h: 60, d: 1440, w: 10080, M: 43200, Y: 525600 }[unit] || 1;
 
         return parseInt(match[1], 10) * multiplier;
+    }
+
+    /**
+     * Timestamp of the candle close for a bucket starting at `lastTime`.
+     * Calendar months / years roll to the next UTC month / year start (matches the backend buckets);
+     * intraday / day / week tokens keep the fixed elapsed-minutes step.
+     */
+    timeframeCloseAt(lastTime) {
+        const match = /^(\d+)([mMhHdDwWyY])$/.exec(this.timeframe || '');
+
+        if (match && (match[2] === 'M' || match[2] === 'Y')) {
+            const amount = parseInt(match[1], 10);
+            const date = new Date(lastTime * 1000);
+
+            if (match[2] === 'M') {
+                return Math.floor(Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + amount, 1) / 1000);
+            }
+
+            return Math.floor(Date.UTC(date.getUTCFullYear() + amount, 0, 1) / 1000);
+        }
+
+        return lastTime + this.timeframeMinutes() * 60;
     }
 
     liveDelay() {
@@ -902,11 +876,12 @@ export class ChartWorkspace {
             return;
         }
 
-        const closeAt = last.time + this.timeframeMinutes() * 60;
+        const closeAt = this.timeframeCloseAt(last.time);
+        const candleSeconds = Math.max(1, closeAt - last.time);
         const remaining = closeAt - Date.now() / 1000;
 
         if (remaining <= 0) {
-            this.countdown = { seconds: 0, total: this.timeframeMinutes() * 60 };
+            this.countdown = { seconds: 0, total: candleSeconds };
             this.quoteLayer?.redraw();
 
             if (!this.polling && Date.now() - this.lastZeroPollAt > 3000) {
@@ -918,7 +893,7 @@ export class ChartWorkspace {
             return;
         }
 
-        this.countdown = { seconds: Math.ceil(remaining), total: this.timeframeMinutes() * 60 };
+        this.countdown = { seconds: Math.ceil(remaining), total: candleSeconds };
         this.quoteLayer?.redraw();
     }
 
@@ -2388,6 +2363,8 @@ export class ChartWorkspace {
 
         this.instrumentPicker?.destroy();
         this.instrumentPicker = null;
+        this.timeframePicker?.destroy();
+        this.timeframePicker = null;
         this.engine?.destroy();
         this.engine = null;
         this.themeObserver?.disconnect();

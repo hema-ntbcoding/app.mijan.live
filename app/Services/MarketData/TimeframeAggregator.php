@@ -106,6 +106,10 @@ class TimeframeAggregator
     {
         $utc = CarbonImmutable::instance($time)->utc();
 
+        if ($tf->unit === 'M' || $tf->unit === 'Y') {
+            return $this->calendarBucketStart($utc, $tf, $timezone);
+        }
+
         if ($tf->isIntraday()) {
             $epochMinutes = intdiv($utc->getTimestamp(), 60);
             $bucketMinutes = intdiv($epochMinutes, $tf->minutes) * $tf->minutes;
@@ -156,11 +160,38 @@ class TimeframeAggregator
 
         $local = $bucketStart->setTimezone($timezone);
 
+        if ($tf->unit === 'M') {
+            return $local->startOfMonth()->addMonths($tf->amount)->utc();
+        }
+
+        if ($tf->unit === 'Y') {
+            return $local->startOfYear()->addYears($tf->amount)->utc();
+        }
+
         if ($tf->unit === 'w') {
             return $local->addWeeks(max(1, intdiv($tf->minutes, 10080)))->setTime(0, 0)->utc();
         }
 
         return $local->addDays(max(1, intdiv($tf->minutes, 1440)))->setTime(0, 0)->utc();
+    }
+
+    protected function calendarBucketStart(CarbonImmutable $utc, Timeframe $tf, string $timezone): CarbonImmutable
+    {
+        $local = $utc->setTimezone($timezone);
+
+        if ($tf->unit === 'M') {
+            $months = ($local->year - 1970) * 12 + ($local->month - 1);
+            $bucket = intdiv($months, $tf->amount) * $tf->amount;
+            $year = 1970 + intdiv($bucket, 12);
+            $month = ((($bucket % 12) + 12) % 12) + 1;
+
+            return CarbonImmutable::create($year, $month, 1, 0, 0, 0, $timezone)->utc();
+        }
+
+        $years = $local->year - 1970;
+        $bucketYear = 1970 + intdiv($years, $tf->amount) * $tf->amount;
+
+        return CarbonImmutable::create($bucketYear, 1, 1, 0, 0, 0, $timezone)->utc();
     }
 
     protected function assertNotSmaller(Timeframe $tf, Timeframe $base): void

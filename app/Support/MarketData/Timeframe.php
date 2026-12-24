@@ -5,8 +5,9 @@ namespace App\Support\MarketData;
 use App\Services\MarketData\Exceptions\UnsupportedTimeframeException;
 
 /**
- * Chart timeframe token — standard (1m, 1h, 1D, 1W ...) or custom (7m, 90m, 2D, 2W ...).
- * Minutes/hours are intraday (UTC epoch aligned); days/weeks follow the symbol's trading timezone.
+ * Chart timeframe token — standard (1m, 1h, 1D, 1W ...) or custom (7m, 90m, 2D, 2W, 2M, 1Y ...).
+ * Minutes/hours are intraday (UTC epoch aligned); days/weeks follow the symbol's trading timezone;
+ * months (M) and years (Y) are calendar buckets anchored at 1970-01 (same timezone rules).
  */
 final readonly class Timeframe
 {
@@ -21,14 +22,22 @@ final readonly class Timeframe
     {
         $raw = trim($value);
 
-        if (! preg_match('/^(\d{1,4})\s*([mhdw])$/i', $raw, $parts)) {
+        // Case matters for m (minute) vs M (month); other units are case-insensitive (1d == 1D).
+        if (! preg_match('/^(\d{1,4})\s*([mMhHdDwWyY])$/', $raw, $parts)) {
             throw new UnsupportedTimeframeException(
-                "Invalid timeframe [$value]. Use tokens like 1m, 15m, 1h, 4h, 1D, 1W or custom ones like 7m, 90m, 3D."
+                "Invalid timeframe [$value]. Use tokens like 1m, 15m, 1h, 4h, 1D, 1W or custom ones like 7m, 90m, 3D, 2M, 1Y."
             );
         }
 
         $amount = (int) $parts[1];
-        $unit = strtolower($parts[2]);
+        $unit = match ($parts[2]) {
+            'm' => 'm',
+            'M' => 'M',
+            'h', 'H' => 'h',
+            'd', 'D' => 'd',
+            'w', 'W' => 'w',
+            'y', 'Y' => 'Y',
+        };
 
         if ($amount < 1) {
             throw new UnsupportedTimeframeException("Invalid timeframe [$value]: amount must be at least 1.");
@@ -36,17 +45,21 @@ final readonly class Timeframe
 
         $multiplier = match ($unit) {
             'm' => 1,
+            'M' => 43200,     // nominal 30-day month (real buckets are calendar months)
             'h' => 60,
             'd' => 1440,
             'w' => 10080,
+            'Y' => 525600,    // nominal 365-day year (real buckets are calendar years)
         };
 
         $minutes = $amount * $multiplier;
         $suffix = match ($unit) {
             'm' => 'm',
+            'M' => 'M',
             'h' => 'h',
             'd' => 'D',
             'w' => 'W',
+            'Y' => 'Y',
         };
         $token = $amount.$suffix;
 
@@ -58,7 +71,7 @@ final readonly class Timeframe
 
         // Alias to an existing standard timeframe (e.g. 60m -> 1h, 24h -> 1D, 240m -> 4h)
         $standardByMinutes = array_flip($standard);
-        if (isset($standardByMinutes[$minutes])) {
+        if (in_array($unit, ['m', 'h', 'd', 'w'], true) && isset($standardByMinutes[$minutes])) {
             return self::fromStandardToken((string) $standardByMinutes[$minutes]);
         }
 
@@ -68,8 +81,20 @@ final readonly class Timeframe
             throw new UnsupportedTimeframeException("Timeframe [$value] is not standard and custom timeframes are disabled.");
         }
 
+        if ($unit === 'M' || $unit === 'Y') {
+            $max = $unit === 'M' ? (int) ($limits['max_months'] ?? 120) : (int) ($limits['max_years'] ?? 20);
+
+            if ($amount < 1 || $amount > $max) {
+                $label = $unit === 'M' ? 'months' : 'years';
+
+                throw new UnsupportedTimeframeException("Custom timeframe [$value] is outside the allowed range (1-{$max} {$label}).");
+            }
+
+            return new self($token, $minutes, $unit, $amount);
+        }
+
         $min = (int) ($limits['min_minutes'] ?? 1);
-        $max = (int) ($limits['max_minutes'] ?? 43200);
+        $max = (int) ($limits['max_minutes'] ?? 525600);
 
         if ($minutes < $min || $minutes > $max) {
             throw new UnsupportedTimeframeException("Custom timeframe [$value] is outside the allowed range ({$min}-{$max} minutes).");

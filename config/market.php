@@ -38,7 +38,9 @@ return [
     'custom_timeframes' => [
         'enabled' => true,
         'min_minutes' => 1,
-        'max_minutes' => 43200, // 30 days
+        'max_minutes' => 525600, // 1 year worth of m/h/d/w (e.g. up to 52W / 365D)
+        'max_months' => 120,     // up to 10 years of calendar months (1M, 2M, 3M ...)
+        'max_years' => 20,       // up to 20 calendar years (1Y, 2Y ...)
     ],
 
     /*

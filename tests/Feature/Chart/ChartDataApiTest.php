@@ -88,8 +88,11 @@ class ChartDataApiTest extends TestCase
         $response = $this->actingAs($this->trader)->getJson(route('chart.data.instruments'));
 
         $response->assertOk()
-            ->assertJsonStructure(['symbols', 'datasets', 'timeframes', 'default_instrument', 'default_timeframe', 'limits'])
-            ->assertJsonPath('timeframes', array_keys(config('market.timeframes')));
+            ->assertJsonStructure(['symbols', 'datasets', 'timeframes', 'default_instrument', 'default_timeframe', 'limits', 'custom_timeframes' => ['enabled', 'limits' => ['m', 'h', 'd', 'w', 'M', 'Y']]])
+            ->assertJsonPath('timeframes', array_keys(config('market.timeframes')))
+            ->assertJsonPath('custom_timeframes.enabled', true)
+            ->assertJsonPath('custom_timeframes.limits.M', 120)
+            ->assertJsonPath('custom_timeframes.limits.Y', 20);
 
         $codes = collect($response->json('symbols'))->pluck('code')->all();
         $this->assertContains('BTCUSDT', $codes);

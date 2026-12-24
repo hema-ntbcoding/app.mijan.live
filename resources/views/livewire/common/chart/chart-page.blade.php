@@ -2,6 +2,13 @@
     $symbols = $chartConfig['symbols'] ?? [];
     $datasets = $chartConfig['datasets'] ?? [];
     $timeframes = $chartConfig['timeframes'] ?? [];
+    $defaultTimeframe = $chartConfig['default_timeframe'] ?? '15m';
+    $tfPresetGroups = [
+        'Minutes' => ['1m', '2m', '3m', '5m', '10m', '15m', '30m', '45m'],
+        'Hours' => ['1h', '2h', '3h', '4h', '6h', '8h', '12h'],
+        'Days' => ['1D', '2D', '3D'],
+        'Weeks' => ['1W', '2W'],
+    ];
     $defaultInstrument = $chartConfig['default_instrument'] ?? null;
 
     $instrumentIndex = [];
@@ -48,19 +55,68 @@
                     </div>
                 </div>
 
-                <select data-chart-timeframe-select data-chart-toolbar-item aria-label="Chart timeframe" title="Timeframe"
-                        class="h-7 w-auto shrink-0 cursor-pointer rounded-lg border border-slate-200 bg-slate-50 py-0 pr-1.5 pl-2 text-[11px] font-bold text-slate-700 outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100">
-                    @foreach ($timeframes as $tf)
-                        <option value="{{ $tf }}" @selected($tf === ($chartConfig['default_timeframe'] ?? null))>{{ $tf }}</option>
-                    @endforeach
-                    <option value="__custom">Custom…</option>
-                </select>
+                {{-- Timeframe button (like the OHLC button) → popup on desktop, bottom sheet on mobile --}}
+                <div data-chart-timeframe-picker data-chart-toolbar-item class="relative shrink-0">
+                    <button type="button" data-chart-timeframe-trigger aria-haspopup="dialog" aria-expanded="false" aria-label="Chart timeframe" title="Timeframe"
+                            class="chart-tf-trigger flex h-7 shrink-0 cursor-pointer items-center justify-center gap-1 rounded-lg border border-slate-200 bg-slate-50 px-2 text-[11px] leading-none font-bold whitespace-nowrap text-slate-700 outline-none transition hover:bg-slate-100 focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:hover:bg-slate-700">
+                        <span data-chart-timeframe-label>{{ $defaultTimeframe }}</span>
+                        <svg class="h-3 w-3 shrink-0 text-slate-400 dark:text-slate-500" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6" /></svg>
+                    </button>
 
-                <div data-chart-custom-timeframe-group class="hidden shrink-0 items-center gap-1">
-                    <input data-chart-custom-timeframe data-chart-toolbar-item type="text" inputmode="text" maxlength="8" placeholder="7m · 90m · 3D" aria-label="Custom timeframe"
-                           class="h-7 w-24 rounded-lg border border-slate-200 bg-slate-50 px-2 text-[11px] font-bold text-slate-700 outline-none placeholder:font-medium placeholder:text-slate-400 focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100" />
-                    <button type="button" data-chart-apply-custom data-chart-toolbar-item
-                            class="h-7 shrink-0 cursor-pointer rounded-lg bg-emerald-600 px-2.5 text-[11px] font-bold text-white transition hover:bg-emerald-700">Apply</button>
+                    <div data-chart-tf-backdrop hidden class="chart-tf-backdrop hidden" aria-hidden="true"></div>
+
+                    <div data-chart-tf-panel hidden role="dialog" aria-modal="true" aria-label="Select timeframe" class="chart-tf-panel hidden">
+                        <span class="chart-tf-sheet-handle" aria-hidden="true"></span>
+
+                        <div class="chart-tf-head">
+                            <div class="min-w-0">
+                                <p class="chart-tf-title">Timeframe</p>
+                                <p class="chart-tf-subtitle">Chart candles · currently <span data-chart-tf-current>{{ $defaultTimeframe }}</span></p>
+                            </div>
+                            <button type="button" data-chart-tf-close aria-label="Close timeframe picker" title="Close" class="chart-tf-close">
+                                <svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg>
+                            </button>
+                        </div>
+
+                        <div class="chart-tf-body">
+                            @foreach ($tfPresetGroups as $groupLabel => $tokens)
+                                <section class="chart-tf-section">
+                                    <p class="chart-tf-label">{{ $groupLabel }}</p>
+                                    <div class="chart-tf-grid" role="group" aria-label="{{ $groupLabel }} timeframes">
+                                        @foreach ($tokens as $tf)
+                                            <button type="button" data-chart-tf-preset="{{ $tf }}" aria-pressed="{{ $tf === $defaultTimeframe ? 'true' : 'false' }}" class="chart-tf-preset{{ $tf === $defaultTimeframe ? ' is-active' : '' }}">{{ $tf }}</button>
+                                        @endforeach
+                                    </div>
+                                </section>
+                            @endforeach
+
+                            <section class="chart-tf-section">
+                                <p class="chart-tf-label">Your custom</p>
+                                <div data-chart-tf-saved-wrap class="hidden" hidden>
+                                    <div data-chart-tf-saved class="chart-tf-saved-list"></div>
+                                </div>
+                                <p data-chart-tf-saved-empty class="chart-tf-empty">No saved custom timeframes yet — create one below.</p>
+                            </section>
+
+                            <section class="chart-tf-section chart-tf-custom">
+                                <p class="chart-tf-label">Custom timeframe</p>
+                                <p class="chart-tf-hint">Enter a number and choose Minute / Hour / Day / Week / Month / Year — it is saved here for next time.</p>
+                                <div class="chart-tf-custom-row">
+                                    <input data-chart-tf-amount type="number" inputmode="numeric" min="1" max="9999" step="1" placeholder="e.g. 7" autocomplete="off" aria-label="Custom timeframe amount" class="chart-tf-input" />
+                                    <select data-chart-tf-unit aria-label="Custom timeframe unit" class="chart-tf-select">
+                                        <option value="m">Minute</option>
+                                        <option value="h">Hour</option>
+                                        <option value="D">Day</option>
+                                        <option value="W">Week</option>
+                                        <option value="M">Month</option>
+                                        <option value="Y">Year</option>
+                                    </select>
+                                    <button type="button" data-chart-tf-apply class="chart-tf-apply">Set</button>
+                                </div>
+                                <p data-chart-tf-error class="chart-tf-error" role="alert" aria-live="polite"></p>
+                            </section>
+                        </div>
+                    </div>
                 </div>
 
                 <div class="ml-auto flex shrink-0 items-center gap-1.5">
