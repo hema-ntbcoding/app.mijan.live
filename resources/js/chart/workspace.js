@@ -1851,6 +1851,9 @@ export class ChartWorkspace {
             tpHintEl: popupEl?.querySelector('[data-chart-prop-tp-hint]'),
             showLabelsEl: popupEl?.querySelector('[data-chart-prop-show-labels]'),
             showAxisLabelsEl: popupEl?.querySelector('[data-chart-prop-show-axis-labels]'),
+            pinPriceEl: popupEl?.querySelector('[data-chart-prop-pin-price]'),
+            pinDateEl: popupEl?.querySelector('[data-chart-prop-pin-date]'),
+            pinTimeEl: popupEl?.querySelector('[data-chart-prop-pin-time]'),
             fibCountEl: popupEl?.querySelector('[data-chart-prop-fib-count]'),
             fibLevelsEl: popupEl?.querySelector('[data-chart-prop-fib-levels]'),
             fibInputEl: popupEl?.querySelector('[data-chart-prop-fib-input]'),
@@ -1903,6 +1906,16 @@ export class ChartWorkspace {
 
         els.fillEl?.addEventListener('change', (event) => {
             this.engine?.applySelectedSettings({ fill: event.target.checked });
+        });
+
+        els.pinPriceEl?.addEventListener('change', (event) => {
+            this.engine?.applySelectedSettings({ showPrice: event.target.checked });
+        });
+        els.pinDateEl?.addEventListener('change', (event) => {
+            this.engine?.applySelectedSettings({ showDate: event.target.checked });
+        });
+        els.pinTimeEl?.addEventListener('change', (event) => {
+            this.engine?.applySelectedSettings({ showTime: event.target.checked });
         });
 
         els.fibLevelsEl?.addEventListener('click', (event) => {
@@ -2169,6 +2182,18 @@ export class ChartWorkspace {
 
         if (els.showAxisLabelsEl) {
             els.showAxisLabelsEl.checked = drawing.settings?.showAxisLabels !== false;
+        }
+
+        if (els.pinPriceEl) {
+            els.pinPriceEl.checked = drawing.settings?.showPrice !== false;
+        }
+
+        if (els.pinDateEl) {
+            els.pinDateEl.checked = drawing.settings?.showDate !== false;
+        }
+
+        if (els.pinTimeEl) {
+            els.pinTimeEl.checked = drawing.settings?.showTime !== false;
         }
 
         if (els.textEl && document.activeElement !== els.textEl) {

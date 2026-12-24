@@ -83,6 +83,8 @@ export class DrawingEngine {
         this.editor = null;
         this.editorEl = host.editorEl || null;
         this.pendingCreates = new Map();
+        this.updateQueues = new WeakMap();
+        this.updateVersions = new WeakMap();
         this.settingsPreview = null;
         this.measureCtx = document.createElement('canvas').getContext('2d');
 
@@ -564,14 +566,16 @@ export class DrawingEngine {
         }
 
         if (drawing.tool === 'pin_point') {
-            const box = pinPointLayout(this.measureCtx, points[0], this.pinLabelEnv());
+            const box = pinPointLayout(this.measureCtx, points[0], this.pinLabelEnv(), drawing.settings);
 
-            this.host.setQuickEditAnchor?.({
-                left: Math.min(points[0].x, box.x),
-                right: Math.max(points[0].x, box.x + box.w),
-                top: Math.min(points[0].y - 20, box.y),
-                bottom: Math.max(points[0].y, box.y + box.h),
-            });
+            this.host.setQuickEditAnchor?.(box
+                ? {
+                    left: Math.min(points[0].x, box.x),
+                    right: Math.max(points[0].x, box.x + box.w),
+                    top: Math.min(points[0].y - 20, box.y),
+                    bottom: Math.max(points[0].y, box.y + box.h),
+                }
+                : { left: points[0].x - 8, right: points[0].x + 8, top: points[0].y - 20, bottom: points[0].y + 4 });
 
             return;
         }
@@ -693,9 +697,9 @@ export class DrawingEngine {
             case 'brush':
                 return pointToPolyline(x, y, points, tol);
             case 'pin_point': {
-                const box = pinPointLayout(this.measureCtx, points[0], this.pinLabelEnv());
+                const box = pinPointLayout(this.measureCtx, points[0], this.pinLabelEnv(), drawing.settings);
 
-                return distance(x, y, points[0].x, points[0].y) <= tol + 10 || pointInRectBox(x, y, box, 2);
+                return distance(x, y, points[0].x, points[0].y) <= tol + 10 || (box !== null && pointInRectBox(x, y, box, 2));
             }
             case 'text':
                 return pointInRectBox(x, y, textChipRect(this.measureCtx, drawing, points[0]), 2);
@@ -1834,6 +1838,12 @@ export class DrawingEngine {
             patch.fibLevels = [...FIB_LEVELS];
         }
 
+        if (drawing.tool === 'pin_point') {
+            patch.showPrice = true;
+            patch.showDate = true;
+            patch.showTime = true;
+        }
+
         this.applySelectedSettings(patch);
     }
 
@@ -2003,7 +2013,7 @@ export class DrawingEngine {
         }
     }
 
-    async persistUpdate(drawing) {
+    persistUpdate(drawing) {
         if (drawing.id < 0) {
             const pending = this.pendingCreates.get(drawing.id);
 
@@ -2011,29 +2021,46 @@ export class DrawingEngine {
                 pending.then(() => this.persistUpdate(drawing)).catch(() => {});
             }
 
-            return;
+            return Promise.resolve();
         }
 
-        try {
-            const payload = await updateDrawing(`${this.host.apiUrl}/${drawing.id}`, {
-                points: drawing.points,
-                settings: drawing.settings,
-                timeframe: drawing.timeframe,
-            });
+        const version = (this.updateVersions.get(drawing) || 0) + 1;
+        this.updateVersions.set(drawing, version);
 
-            const saved = payload.drawing;
-
-            if (!saved || !this.drawings.includes(drawing)) {
+        const run = async () => {
+            if (!this.drawings.includes(drawing)) {
                 return;
             }
 
-            drawing.points = saved.points.map((point) => ({ time: Number(point.time), price: Number(point.price) }));
-            drawing.settings = { ...(saved.settings || {}) };
-            drawing.timeframe = saved.timeframe || null;
-            this.redraw();
-        } catch (error) {
-            this.host.notify?.(`Drawing save nahi hua: ${error.message || 'request failed'}`);
-        }
+            try {
+                const payload = await updateDrawing(`${this.host.apiUrl}/${drawing.id}`, {
+                    points: drawing.points,
+                    settings: drawing.settings,
+                    timeframe: drawing.timeframe,
+                });
+
+                const saved = payload.drawing;
+
+                if (!saved || !this.drawings.includes(drawing) || this.updateVersions.get(drawing) !== version) {
+                    return;
+                }
+
+                drawing.points = saved.points.map((point) => ({ time: Number(point.time), price: Number(point.price) }));
+                drawing.settings = { ...(saved.settings || {}) };
+                drawing.timeframe = saved.timeframe || null;
+                this.redraw();
+            } catch (error) {
+                if (this.updateVersions.get(drawing) === version) {
+                    this.host.notify?.(`Drawing save nahi hua: ${error.message || 'request failed'}`);
+                }
+            }
+        };
+
+        const previous = this.updateQueues.get(drawing) || Promise.resolve();
+        const task = previous.catch(() => {}).then(run);
+        this.updateQueues.set(drawing, task);
+
+        return task;
     }
 
     async persistDelete(id) {

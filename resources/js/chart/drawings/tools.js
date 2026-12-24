@@ -81,7 +81,7 @@ export const TOOL_STYLE = {
     rectangle: { color: true, width: true, fill: true },
     circle: { color: true, width: true, fill: true },
     brush: { color: true, width: true },
-    pin_point: { color: true },
+    pin_point: { color: true, pin: true },
     text: { color: true, text: true, fontSize: true },
 };
 
@@ -148,6 +148,10 @@ export function defaultSettings(tool) {
 
     if (tool === 'fib_retracement') {
         return { ...base, fibLevels: [...FIB_LEVELS] };
+    }
+
+    if (tool === 'pin_point') {
+        return { ...base, showPrice: true, showDate: true, showTime: true };
     }
 
     return base;

@@ -271,6 +271,36 @@ class ChartDrawingApiTest extends TestCase
         $this->assertSame(0, ChartDrawing::count());
     }
 
+    public function test_pin_point_visibility_settings_can_be_toggled_and_persisted(): void
+    {
+        $point = [['time' => 1766610000, 'price' => 46900]];
+
+        $id = $this->actingAs($this->trader)
+            ->postJson(route('chart.data.drawings.store'), $this->payload([
+                'tool' => 'pin_point',
+                'points' => $point,
+                'settings' => ['color' => '#0891b2', 'width' => 1, 'showPrice' => false, 'showDate' => true, 'showTime' => false],
+            ]))
+            ->assertCreated()
+            ->assertJsonPath('drawing.settings.showPrice', false)
+            ->assertJsonPath('drawing.settings.showDate', true)
+            ->assertJsonPath('drawing.settings.showTime', false)
+            ->json('drawing.id');
+
+        $this->actingAs($this->trader)
+            ->putJson(route('chart.data.drawings.update', $id), ['settings' => ['showPrice' => true, 'showTime' => true]])
+            ->assertOk()
+            ->assertJsonPath('drawing.settings.showPrice', true)
+            ->assertJsonPath('drawing.settings.showDate', true)
+            ->assertJsonPath('drawing.settings.showTime', true)
+            ->assertJsonPath('drawing.settings.color', '#0891b2');
+
+        $this->actingAs($this->trader)
+            ->putJson(route('chart.data.drawings.update', $id), ['settings' => ['showDate' => 'maybe']])
+            ->assertStatus(422)
+            ->assertJsonValidationErrors('settings.showDate');
+    }
+
     public function test_position_size_and_risk_reward_settings_are_validated(): void
     {
         $points = [

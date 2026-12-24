@@ -687,37 +687,64 @@ function paintText(ctx, drawing, point, color) {
 
 const PIN_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
-export function formatPinDateTime(time) {
+export function formatPinDate(time) {
     const date = new Date(Number(time) * 1000);
     const p2 = (value) => String(value).padStart(2, '0');
-    const day = p2(date.getUTCDate());
-    const month = PIN_MONTHS[date.getUTCMonth()];
-    const year = date.getUTCFullYear();
 
-    return `${day} ${month} ${year} · ${p2(date.getUTCHours())}:${p2(date.getUTCMinutes())}`;
+    return `${p2(date.getUTCDate())} ${PIN_MONTHS[date.getUTCMonth()]} ${date.getUTCFullYear()}`;
+}
+
+export function formatPinTime(time) {
+    const date = new Date(Number(time) * 1000);
+    const p2 = (value) => String(value).padStart(2, '0');
+
+    return `${p2(date.getUTCHours())}:${p2(date.getUTCMinutes())}`;
+}
+
+export function formatPinDateTime(time, showDate = true, showTime = true) {
+    return [showDate ? formatPinDate(time) : '', showTime ? formatPinTime(time) : ''].filter(Boolean).join(' · ');
 }
 
 /**
- * Compact two-line label rectangle for a pin point (price on top, date/time below).
+ * Adaptive compact label for a pin point: price (optional) + date/time (optional).
+ * Returns null when all three details are hidden (only the pin marker remains).
  */
-export function pinPointLayout(ctx, point, env) {
-    const priceText = env.priceLabel(point.price);
-    const timeText = formatPinDateTime(point.time);
+export function pinPointLayout(ctx, point, env, settings = {}) {
+    const showPrice = settings?.showPrice !== false;
+    const showDate = settings?.showDate !== false;
+    const showTime = settings?.showTime !== false;
+    const priceText = showPrice ? env.priceLabel(point.price) : '';
+    const dateTimeText = formatPinDateTime(point.time, showDate, showTime);
+    const lines = [];
+
+    if (priceText) {
+        lines.push({ text: priceText, font: `700 10px ${FONT_STACK}`, color: '#ffffff', height: 11 });
+    }
+
+    if (dateTimeText) {
+        lines.push({ text: dateTimeText, font: `600 9px ${FONT_STACK}`, color: '#cbd5e1', height: 10 });
+    }
+
+    if (lines.length === 0) {
+        return null;
+    }
+
     const padX = 6;
     const padY = 4;
-    const line1 = 11;
-    const line2 = 10;
     const gap = 1;
 
     ctx.save();
-    ctx.font = `700 10px ${FONT_STACK}`;
-    const priceWidth = ctx.measureText(priceText).width;
-    ctx.font = `600 9px ${FONT_STACK}`;
-    const timeWidth = ctx.measureText(timeText).width;
+    let maxWidth = 0;
+
+    for (const line of lines) {
+        ctx.font = line.font;
+        maxWidth = Math.max(maxWidth, ctx.measureText(line.text).width);
+    }
+
     ctx.restore();
 
-    const w = Math.ceil(Math.max(priceWidth, timeWidth) + padX * 2);
-    const h = padY * 2 + line1 + gap + line2;
+    const w = Math.ceil(maxWidth + padX * 2);
+    const h = padY * 2 + lines.reduce((sum, line) => sum + line.height, 0) + gap * (lines.length - 1);
     let left = point.x + 10;
 
     if (env.paneWidth > 0 && left + w > env.paneWidth - 2) {
@@ -731,12 +758,12 @@ export function pinPointLayout(ctx, point, env) {
     }
 
     const maxTop = env.paneHeight > 0 ? Math.max(2, env.paneHeight - h - 2) : 2;
-    const top = clamp(point.y - 24, 2, maxTop);
+    const top = clamp(Math.round(point.y - 9 - h / 2), 2, maxTop);
 
-    return { x: left, y: top, w, h, padX, padY, line1, line2, gap, priceText, timeText };
+    return { x: left, y: top, w, h, padX, padY, gap, lines };
 }
 
-function paintPinPoint(ctx, point, color, env) {
+function paintPinPoint(ctx, drawing, point, color, env) {
     const x = point.x;
     const y = point.y;
     const cy = y - 13;
@@ -768,7 +795,11 @@ function paintPinPoint(ctx, point, color, env) {
     ctx.lineWidth = 1;
     ctx.stroke();
 
-    const box = pinPointLayout(ctx, point, env);
+    const box = pinPointLayout(ctx, point, env, drawing.settings);
+
+    if (!box) {
+        return;
+    }
 
     roundRectPath(ctx, box.x, box.y, box.w, box.h, 6);
     ctx.fillStyle = 'rgba(15, 23, 42, 0.94)';
@@ -779,15 +810,14 @@ function paintPinPoint(ctx, point, color, env) {
 
     ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
-    ctx.font = `700 10px ${FONT_STACK}`;
-    ctx.fillStyle = '#ffffff';
-    const priceY = box.y + box.padY + box.line1 / 2;
-    ctx.fillText(box.priceText, box.x + box.padX, priceY + 0.5);
+    let cursorY = box.y + box.padY;
 
-    ctx.font = `600 9px ${FONT_STACK}`;
-    ctx.fillStyle = '#cbd5e1';
-    const timeY = priceY + box.line1 / 2 + box.gap + box.line2 / 2;
-    ctx.fillText(box.timeText, box.x + box.padX, timeY + 0.5);
+    for (const line of box.lines) {
+        ctx.font = line.font;
+        ctx.fillStyle = line.color;
+        ctx.fillText(line.text, box.x + box.padX, cursorY + line.height / 2 + 0.5);
+        cursorY += line.height + box.gap;
+    }
 }
 
 // ------------------------------------------------------------------ public API
@@ -846,7 +876,7 @@ export function paintDrawing(ctx, drawing, env, state = {}) {
             paintBrush(ctx, points, color, lineWidth);
             break;
         case 'pin_point':
-            paintPinPoint(ctx, points[0], color, env);
+            paintPinPoint(ctx, drawing, points[0], color, env);
             break;
         case 'text':
             paintText(ctx, drawing, points[0], color);
