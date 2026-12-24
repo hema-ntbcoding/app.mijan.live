@@ -14,6 +14,7 @@ class RoleAccessTest extends TestCase
     {
         $this->get(route('admin.dashboard'))->assertRedirect(route('auth.login'));
         $this->get(route('admin.traders'))->assertRedirect(route('auth.login'));
+        $this->get(route('admin.ai-prompts'))->assertRedirect(route('auth.login'));
         $this->get(route('trader.dashboard'))->assertRedirect(route('auth.login'));
     }
 
@@ -21,8 +22,12 @@ class RoleAccessTest extends TestCase
     {
         $admin = User::factory()->admin()->create();
 
-        $this->actingAs($admin)->get(route('admin.dashboard'))->assertOk();
+        $this->actingAs($admin)->get(route('admin.dashboard'))
+            ->assertOk()
+            ->assertSee('AI Prompts')
+            ->assertSee(route('admin.ai-prompts'), false);
         $this->actingAs($admin)->get(route('admin.traders'))->assertOk();
+        $this->actingAs($admin)->get(route('admin.ai-prompts'))->assertOk()->assertSee('AI Prompt History');
         $this->actingAs($admin)->get(route('trader.dashboard'))->assertRedirect(route('admin.dashboard'));
     }
 
@@ -33,6 +38,7 @@ class RoleAccessTest extends TestCase
         $this->actingAs($trader)->get(route('trader.dashboard'))->assertOk();
         $this->actingAs($trader)->get(route('admin.dashboard'))->assertRedirect(route('trader.dashboard'));
         $this->actingAs($trader)->get(route('admin.traders'))->assertRedirect(route('trader.dashboard'));
+        $this->actingAs($trader)->get(route('admin.ai-prompts'))->assertRedirect(route('trader.dashboard'));
     }
 
     public function test_inactive_user_session_is_logged_out(): void

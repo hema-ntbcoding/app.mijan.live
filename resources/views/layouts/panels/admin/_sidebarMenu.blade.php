@@ -63,6 +63,12 @@
                 'accent' => 'emerald',
             ],
             [
+                'label' => 'AI Prompts',
+                'route_suffix' => 'ai-prompts',
+                'icon' => 'chat',
+                'accent' => 'coral',
+            ],
+            [
                 'label' => 'AI Settings',
                 'route_suffix' => 'integrations.ai',
                 'icon' => 'sparkles',
@@ -113,6 +119,9 @@
                                     @break
                                 @case('sparkles')
                                     <x-heroicon-o-sparkles class="h-4.5 w-4.5 shrink-0 transition-colors {{ $isParentActive ? $accent['icon_active'] : $accent['icon_inactive'] }}" />
+                                    @break
+                                @case('chat')
+                                    <x-heroicon-o-chat-bubble-left-ellipsis class="h-4.5 w-4.5 shrink-0 transition-colors {{ $isParentActive ? $accent['icon_active'] : $accent['icon_inactive'] }}" />
                                     @break
                             @endswitch
                         </div>
