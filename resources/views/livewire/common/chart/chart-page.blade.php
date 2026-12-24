@@ -99,37 +99,37 @@
                             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5.5 4.5l12.5 6.2-5.4 1.6-1.6 5.4z" /></svg>
                         </button>
                         <span class="chart-dock-sep"></span>
-                        <button type="button" data-chart-tool="trend_line" title="Trend line" aria-label="Trend line" aria-pressed="false" class="chart-tool-btn">
+                        <button type="button" data-chart-tool="trend_line" title="Trend line — Space + L" aria-label="Trend line" aria-pressed="false" class="chart-tool-btn">
                             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 17l6-6 3 3 7-8" /><circle cx="4" cy="17" r="1.4" fill="currentColor" stroke="none" /><circle cx="20" cy="6" r="1.4" fill="currentColor" stroke="none" /></svg>
                         </button>
-                        <button type="button" data-chart-tool="horizontal_line" title="Horizontal line (support / resistance)" aria-label="Horizontal line" aria-pressed="false" class="chart-tool-btn">
+                        <button type="button" data-chart-tool="horizontal_line" title="Horizontal line (support / resistance) — Space + H" aria-label="Horizontal line" aria-pressed="false" class="chart-tool-btn">
                             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12h18" /><circle cx="12" cy="12" r="1.6" fill="currentColor" stroke="none" /></svg>
                         </button>
-                        <button type="button" data-chart-tool="vertical_line" title="Vertical line (time marker)" aria-label="Vertical line" aria-pressed="false" class="chart-tool-btn">
+                        <button type="button" data-chart-tool="vertical_line" title="Vertical line (time marker) — Space + V" aria-label="Vertical line" aria-pressed="false" class="chart-tool-btn">
                             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v18" /><circle cx="12" cy="12" r="1.6" fill="currentColor" stroke="none" /></svg>
                         </button>
-                        <button type="button" data-chart-tool="price_range" title="Price range / measure" aria-label="Price range measure" aria-pressed="false" class="chart-tool-btn">
+                        <button type="button" data-chart-tool="price_range" title="Price range / measure — Space + M" aria-label="Price range measure" aria-pressed="false" class="chart-tool-btn">
                             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 4v16M5.5 6.5L8 4l2.5 2.5M16 20V4M13.5 17.5L16 20l2.5-2.5" /></svg>
                         </button>
-                        <button type="button" data-chart-tool="long_position" title="Long position (entry → target → stop)" aria-label="Long position" aria-pressed="false" class="chart-tool-btn">
+                        <button type="button" data-chart-tool="long_position" title="Long position (entry → target → stop) — Space + B" aria-label="Long position" aria-pressed="false" class="chart-tool-btn">
                             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 19h14M12 16V5M8 9l4-4 4 4" /></svg>
                         </button>
-                        <button type="button" data-chart-tool="short_position" title="Short position (entry → target → stop)" aria-label="Short position" aria-pressed="false" class="chart-tool-btn">
+                        <button type="button" data-chart-tool="short_position" title="Short position (entry → target → stop) — Space + S" aria-label="Short position" aria-pressed="false" class="chart-tool-btn">
                             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 5h14M12 8v11M8 15l4 4 4-4" /></svg>
                         </button>
-                        <button type="button" data-chart-tool="fib_retracement" title="Fibonacci retracement" aria-label="Fibonacci retracement" aria-pressed="false" class="chart-tool-btn">
+                        <button type="button" data-chart-tool="fib_retracement" title="Fibonacci retracement — Space + F" aria-label="Fibonacci retracement" aria-pressed="false" class="chart-tool-btn">
                             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5h16M4 9.5h10M4 14h16M4 18.5h10" /></svg>
                         </button>
-                        <button type="button" data-chart-tool="rectangle" title="Rectangle" aria-label="Rectangle" aria-pressed="false" class="chart-tool-btn">
+                        <button type="button" data-chart-tool="rectangle" title="Rectangle — Space + R" aria-label="Rectangle" aria-pressed="false" class="chart-tool-btn">
                             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="6" width="16" height="12" rx="1.5" /></svg>
                         </button>
-                        <button type="button" data-chart-tool="circle" title="Ellipse" aria-label="Ellipse" aria-pressed="false" class="chart-tool-btn">
+                        <button type="button" data-chart-tool="circle" title="Ellipse — Space + E" aria-label="Ellipse" aria-pressed="false" class="chart-tool-btn">
                             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><ellipse cx="12" cy="12" rx="8.5" ry="7" /></svg>
                         </button>
                         <button type="button" data-chart-tool="brush" title="Brush — freehand drawing" aria-label="Brush" aria-pressed="false" class="chart-tool-btn">
                             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 16.5c2.5-5.5 5-8 7-5.2s2.6 5.8 5 3.2 3-6.5 5-8" /></svg>
                         </button>
-                        <button type="button" data-chart-tool="text" title="Text note" aria-label="Text note" aria-pressed="false" class="chart-tool-btn">
+                        <button type="button" data-chart-tool="text" title="Text note — Space + T" aria-label="Text note" aria-pressed="false" class="chart-tool-btn">
                             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 6V4.5h14V6M12 4.5v15M9 19.5h6" /></svg>
                         </button>
                         <span class="chart-dock-sep"></span>

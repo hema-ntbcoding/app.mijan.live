@@ -21,6 +21,19 @@ import {
 
 const BRUSH_LIMIT = 400;
 const MAX_ACTIONS = 60;
+/** Space + <key> tool shortcuts — places the drawing right under the cursor. */
+const TOOL_SHORTCUTS = {
+    b: 'long_position',
+    s: 'short_position',
+    h: 'horizontal_line',
+    v: 'vertical_line',
+    r: 'rectangle',
+    t: 'text',
+    l: 'trend_line',
+    f: 'fib_retracement',
+    e: 'circle',
+    m: 'price_range',
+};
 const AXIS_TAG_ENTRY = '#475569';
 const AXIS_TAG_TARGET = '#0a9981';
 const AXIS_TAG_STOP = '#f23545';
@@ -59,6 +72,9 @@ export class DrawingEngine {
         this.draft = null;
         this.drag = null;
         this.pointerDown = null;
+        this.paneSize = { width: 0, height: 0 };
+        this.hoverPoint = null;
+        this.spaceHeld = false;
         this.undoStack = [];
         this.redoStack = [];
         this.tempId = 0;
@@ -169,6 +185,14 @@ export class DrawingEngine {
         this.onDblClick = (event) => this.handleDblClick(event);
         this.onContextMenu = (event) => this.handleContextMenu(event);
         this.onKeyDown = (event) => this.handleKeyDown(event);
+        this.onKeyUp = (event) => {
+            if (event.code === 'Space' || event.key === ' ') {
+                this.spaceHeld = false;
+            }
+        };
+        this.onWindowBlur = () => {
+            this.spaceHeld = false;
+        };
         this.onWindowMove = (event) => this.handleDragMove(event);
         this.onWindowUp = (event) => this.handleDragEnd(event);
         this.onWindowCancel = () => this.cancelDrag();
@@ -181,6 +205,8 @@ export class DrawingEngine {
         el.addEventListener('dblclick', this.onDblClick, true);
         el.addEventListener('contextmenu', this.onContextMenu, true);
         window.addEventListener('keydown', this.onKeyDown);
+        window.addEventListener('keyup', this.onKeyUp);
+        window.addEventListener('blur', this.onWindowBlur);
 
         if (this.editorEl) {
             this.onEditorKeyDown = (event) => {
@@ -215,6 +241,8 @@ export class DrawingEngine {
         el.removeEventListener('dblclick', this.onDblClick, true);
         el.removeEventListener('contextmenu', this.onContextMenu, true);
         window.removeEventListener('keydown', this.onKeyDown);
+        window.removeEventListener('keyup', this.onKeyUp);
+        window.removeEventListener('blur', this.onWindowBlur);
         window.removeEventListener('pointermove', this.onWindowMove, true);
         window.removeEventListener('pointerup', this.onWindowUp, true);
         window.removeEventListener('pointercancel', this.onWindowCancel, true);
@@ -356,6 +384,8 @@ export class DrawingEngine {
     }
 
     paint(ctx, width, height) {
+        this.paneSize = { width, height };
+
         const digits = Number(this.host.getDigits?.() ?? 2);
         const candles = this.host.getCandles?.() || [];
         const lastCandle = candles[candles.length - 1];
@@ -603,6 +633,8 @@ export class DrawingEngine {
             return null;
         }
 
+        this.hoverPoint = { x, y };
+
         if (this.tool !== CURSOR_TOOL) {
             return { cursor: 'crosshair' };
         }
@@ -814,11 +846,17 @@ export class DrawingEngine {
     }
 
     handlePointerMove(event) {
-        if (this.destroyed || this.tool === CURSOR_TOOL) {
+        if (this.destroyed) {
             return;
         }
 
         const point = this.localPoint(event);
+
+        this.hoverPoint = { x: point.x, y: point.y };
+
+        if (this.tool === CURSOR_TOOL) {
+            return;
+        }
 
         if (this.pointerDown && this.pointerDown.pointerId === event.pointerId) {
             if (Math.hypot(point.x - this.pointerDown.x, point.y - this.pointerDown.y) > 6) {
@@ -924,6 +962,8 @@ export class DrawingEngine {
     }
 
     handlePointerLeave() {
+        this.hoverPoint = null;
+
         if (this.tool !== CURSOR_TOOL && this.draft && this.draft.hover) {
             this.draft.hover = null;
             this.redraw();
@@ -1244,6 +1284,23 @@ export class DrawingEngine {
         const mod = event.ctrlKey || event.metaKey;
         const key = String(event.key).toLowerCase();
 
+        if (key === ' ' || event.code === 'Space') {
+            event.preventDefault();
+            this.spaceHeld = true;
+
+            return;
+        }
+
+        if (this.spaceHeld && !mod && TOOL_SHORTCUTS[key]) {
+            event.preventDefault();
+
+            if (!event.repeat) {
+                this.placeToolAtCursor(TOOL_SHORTCUTS[key]);
+            }
+
+            return;
+        }
+
         if (mod && key === 'z' && !event.shiftKey) {
             event.preventDefault();
             this.undo();
@@ -1264,6 +1321,73 @@ export class DrawingEngine {
                 this.deleteSelected();
             }
         }
+    }
+
+    /**
+     * Space + <key> shortcuts drop a ready-to-edit drawing right where the mouse cursor is
+     * (pane centre when the cursor is not over the chart), instead of click-click placement.
+     */
+    placeToolAtCursor(tool) {
+        if (this.destroyed || !isDrawingTool(tool)) {
+            return;
+        }
+
+        const pane = this.paneSize || { width: 0, height: 0 };
+        const hover = this.hoverPoint;
+        const inside = !!hover && hover.x >= 0 && hover.x <= pane.width && hover.y >= 0 && hover.y <= pane.height;
+        const x = inside ? hover.x : pane.width / 2;
+        const y = inside ? hover.y : pane.height / 2;
+        const anchor = this.toData(x, y);
+
+        if (!anchor) {
+            this.setTool(tool);
+
+            return;
+        }
+
+        this.cancelDraft(false);
+        this.closeTextEditor(true);
+
+        if (this.drag) {
+            this.cancelDrag();
+        }
+
+        if (tool === 'text') {
+            this.setTool('text');
+            this.openTextEditor({ x, y, anchor });
+            this.emit();
+
+            return;
+        }
+
+        let points = [anchor];
+
+        if (isPositionTool(tool)) {
+            const dir = tool === 'long_position' ? -1 : 1;
+            const target = this.toData(x + (x + 96 <= pane.width - 6 ? 96 : -96), y + dir * 56);
+
+            if (!target) {
+                this.setTool(tool);
+
+                return;
+            }
+
+            points = [anchor, target, derivedStop(tool, anchor, target)];
+        } else if (maxPoints(tool) >= 2) {
+            const end = this.toData(x + (x + 110 <= pane.width - 6 ? 110 : -110), y - 64);
+
+            if (!end) {
+                this.setTool(tool);
+
+                return;
+            }
+
+            points = [anchor, end];
+        }
+
+        this.tool = CURSOR_TOOL;
+        this.host.setChartInteraction?.(true);
+        this.createDrawing(tool, points, defaultSettings(tool));
     }
 
     /**
