@@ -133,12 +133,15 @@ class ChartPageTest extends TestCase
             ->assertOk()
             ->assertSee('data-ai-user-name="Rahul"', false)
             ->assertSee('ai-welcome__avatar-core">RS</span>', false)
-            ->assertSee('Hi Rahul')
+            ->assertSee('Hello, Rahul')
             ->assertSee('Trader Bot · ready to help')
             ->assertSee('<span class="ai-prompt__badge">Trader Bot</span>', false)
             ->assertSee('Ask Trader Bot, Rahul…')
             ->assertSee('data-ai-welcome-title', false)
-            ->assertSee('data-ai-suggestion-template="Mark FVG zones on the visible {chart}"', false)
+            ->assertSee('Latest 3 STH mark karo')
+            ->assertSee('Latest unused FVG mark karo')
+            ->assertSee('data-ai-suggestion-template="Latest unused FVG mark karo {chart} pe — top ya bottom jo valid ho"', false)
+            ->assertDontSee('Good morning', false)
             ->assertDontSee('copilot', false)
             ->assertDontSee('Trader account');
     }

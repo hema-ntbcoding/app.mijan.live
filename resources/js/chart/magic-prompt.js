@@ -475,34 +475,13 @@ export class MagicPromptBox {
         this.syncWelcome(symbol, timeframe);
     }
 
-    personalGreeting() {
-        const hour = new Date().getHours();
-
-        if (hour >= 5 && hour < 12) {
-            return 'Good morning';
-        }
-
-        if (hour >= 12 && hour < 17) {
-            return 'Good afternoon';
-        }
-
-        if (hour >= 17 && hour < 22) {
-            return 'Good evening';
-        }
-
-        return 'Hello';
-    }
-
     syncWelcome(symbol = '', timeframe = '') {
         if (!this.layer) {
             return;
         }
 
-        const greeting = this.personalGreeting();
-        const title = this.userName ? `${greeting}, ${this.userName}` : greeting;
-
         if (this.welcomeTitleEl) {
-            this.welcomeTitleEl.textContent = title;
+            this.welcomeTitleEl.textContent = this.userName ? `Hello, ${this.userName}` : 'Hello';
         }
 
         const cleanSymbol = String(symbol || '').trim();
@@ -1553,7 +1532,7 @@ export class MagicPromptBox {
         if (hasSavedSize) {
             this.setPanelSize(savedSize.width, savedSize.height);
         } else {
-            this.clearPanelSize();
+            this.applyDefaultPortraitSize();
         }
 
         if (hasSavedPos) {
@@ -1567,6 +1546,30 @@ export class MagicPromptBox {
         }
 
         this.updateFontScale();
+    }
+
+    applyDefaultPortraitSize() {
+        if (!this.panel || !this.layer) {
+            return;
+        }
+
+        // Portrait 9:16 by default; shrink proportionally when the chart area is short.
+        const maxWidth = Math.max(200, this.layer.clientWidth - 8);
+        const maxHeight = Math.max(220, this.layer.clientHeight - 102);
+        let height = Math.min(640, maxHeight);
+        let width = height * 9 / 16;
+
+        if (width > maxWidth) {
+            width = maxWidth;
+            height = width * 16 / 9;
+        }
+
+        if (width < MIN_PROMPT_WIDTH) {
+            width = Math.min(MIN_PROMPT_WIDTH, maxWidth);
+            height = Math.min(maxHeight, width * 16 / 9);
+        }
+
+        this.setPanelSize(width, height);
     }
 
     positionMascot(left, top) {

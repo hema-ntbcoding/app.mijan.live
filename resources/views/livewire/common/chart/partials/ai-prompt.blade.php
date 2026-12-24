@@ -121,17 +121,15 @@
                     </span>
                     <div class="ai-welcome__intro-copy">
                         <p class="ai-welcome__title">
-                            <span data-ai-welcome-title>Hi {{ $aiUserName !== '' ? $aiUserName : 'there' }}</span>
+                            <span data-ai-welcome-title>{{ $aiUserName !== '' ? 'Hello, '.$aiUserName : 'Hello' }}</span>
                             <span class="ai-welcome__title-spark" aria-hidden="true">✦</span>
                         </p>
                         <p class="ai-welcome__sub">Trader Bot · ready to help</p>
                     </div>
                 </div>
                 <div class="ai-welcome__chips" data-ai-suggestions>
-                    <button type="button" class="ai-prompt-chip" data-ai-suggestion="Mark FVG zones on the visible chart" data-ai-suggestion-template="Mark FVG zones on the visible {chart}">Mark FVG zones</button>
-                    <button type="button" class="ai-prompt-chip" data-ai-suggestion="Find bullish engulfing candles on the visible chart" data-ai-suggestion-template="Find bullish engulfing candles on the visible {chart}">Bullish engulfing</button>
-                    <button type="button" class="ai-prompt-chip" data-ai-suggestion="Highlight key support and resistance levels on this chart" data-ai-suggestion-template="Highlight key support and resistance levels on the visible {chart}">Key levels</button>
-                    <button type="button" class="ai-prompt-chip" data-ai-suggestion="Explain the current price structure and what to watch next" data-ai-suggestion-template="Explain the current price structure and what to watch next on the {chart}">Explain structure</button>
+                    <button type="button" class="ai-prompt-chip" data-ai-suggestion="Latest 3 STH mark karo" data-ai-suggestion-template="Latest 3 STH mark karo {chart} pe">Latest 3 STH mark karo</button>
+                    <button type="button" class="ai-prompt-chip" data-ai-suggestion="Latest unused FVG mark karo — top ya bottom jo valid ho" data-ai-suggestion-template="Latest unused FVG mark karo {chart} pe — top ya bottom jo valid ho">Latest unused FVG mark karo</button>
                 </div>
             </div>        </div>
 
