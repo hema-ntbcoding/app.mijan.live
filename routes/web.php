@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\Ai\AiChatController;
 use App\Http\Controllers\Chart\ChartDataController;
 use App\Http\Controllers\Chart\ChartDrawingController;
 use App\Services\Auth\LoginRedirectService;
@@ -27,6 +28,11 @@ Route::middleware('auth')->prefix('chart/data')->name('chart.data.')->group(func
     Route::delete('/drawings/batch', [ChartDrawingController::class, 'batchDestroy'])->name('drawings.batch.destroy');
     Route::put('/drawings/{drawing}', [ChartDrawingController::class, 'update'])->name('drawings.update');
     Route::delete('/drawings/{drawing}', [ChartDrawingController::class, 'destroy'])->name('drawings.destroy');
+});
+
+// Mijan AI chat (server-side gateway — provider keys never reach the browser)
+Route::middleware(['auth', 'throttle:ai-chat'])->prefix('ai')->name('ai.')->group(function () {
+    Route::post('/chat', [AiChatController::class, 'chat'])->name('chat');
 });
 
 require __DIR__.'/auth.php';

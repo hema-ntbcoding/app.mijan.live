@@ -1,3 +1,6 @@
+import { streamChat } from './api';
+import { renderAiMarkdown } from './ai-markdown';
+
 const PROMPT_POSITION_KEY = 'mijan:ai:prompt-position';
 const PROMPT_SIZE_KEY = 'mijan:ai:prompt-size';
 const MASCOT_POSITION_KEY = 'mijan:ai:mascot-position';
@@ -11,14 +14,17 @@ const MAX_TEXTAREA_HEIGHT = 118;
 const MAX_ATTACHMENTS = 4;
 const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
 const ALLOWED_IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/webp', 'image/gif', 'image/avif'];
+const MAX_IMAGE_DIMENSION = 1280;
+const MAX_IMAGE_DATA_URL_CHARS = 1200000;
+const AI_CONTEXT_CANDLES = 140;
 
 /**
- * Mijan AI — floating mascot + Magic Prompt Box shell.
+ * Mijan AI — floating mascot + Magic Prompt Box.
  *
- * Step 1 owns the complete UI/UX (open/close, drag, context chips, suggestions, composer,
- * mascot expressions + cursor tracking). Provider/model routing stays server-side (admin
- * controlled) so the chart only ever feels like the Mijan AI bot; `requestReply()` is the
- * placeholder hook the backend gateway will replace.
+ * Owns the complete UI/UX (open/close, drag, resize, maximize, context chips, suggestions,
+ * composer, attachments, mascot expressions) and streams real replies from the server-side
+ * Mijan AI gateway (`POST /ai/chat`). Provider/model routing stays admin controlled so the
+ * chart only ever feels like the Mijan AI bot.
  */
 export class MagicPromptBox {
     constructor(workspace) {
@@ -71,7 +77,10 @@ export class MagicPromptBox {
         this.attachments = [];
         this.objectUrls = new Set();
         this.attachErrorTimer = null;
-        this.pendingAttachmentCount = 0;
+        this.conversationId = null;
+        this.abortController = null;
+        this.streamingReply = null;
+        this.streamRenderFrame = null;
 
         if (!this.layer || !this.mascot || !this.panel) {
             return;
@@ -357,7 +366,7 @@ export class MagicPromptBox {
             return;
         }
 
-        this.stopThinking({ silent: true });
+        // A streaming reply keeps running while the panel is minimized so the answer is ready on reopen.
         if (this.isMaximized) {
             this.clearMaximized();
         }
@@ -915,32 +924,232 @@ export class MagicPromptBox {
     }
 
     /**
-     * Placeholder responder for the UI shell. Step 2 will replace this with the model gateway
-     * (streaming response + tool/action routing).
+     * Convert attached reference images to size-bounded JPEG data URLs for the vision model.
      */
-    requestReply(prompt, attachments = []) {
-        this.pendingAttachmentCount = attachments.length;
-        const delay = 760 + Math.min(900, prompt.length * 12) + Math.min(320, attachments.length * 90);
+    async prepareImages(attachments) {
+        const prepared = [];
 
-        this.typingTimer = window.setTimeout(() => {
-            this.typingTimer = null;
-            this.finishReply();
-        }, delay);
+        for (const attachment of attachments) {
+            if (!attachment?.file) {
+                continue;
+            }
+
+            try {
+                prepared.push(await this.imageToDataUrl(attachment.file));
+            } catch (error) {
+                throw new Error(`"${attachment.name || 'image'}" ko prepare nahi kar paye. Dusri image try karo.`);
+            }
+        }
+
+        return prepared;
     }
 
-    finishReply() {
-        const attachmentCount = this.pendingAttachmentCount || 0;
-        this.pendingAttachmentCount = 0;
-        this.thinking = false;
-        this.typingEl?.remove();
+    async imageToDataUrl(file) {
+        const objectUrl = URL.createObjectURL(file);
+
+        try {
+            const image = await new Promise((resolve, reject) => {
+                const element = new Image();
+                element.onload = () => resolve(element);
+                element.onerror = () => reject(new Error('Image decode failed.'));
+                element.src = objectUrl;
+            });
+
+            const naturalWidth = image.naturalWidth || 1;
+            const naturalHeight = image.naturalHeight || 1;
+            const scale = Math.min(1, MAX_IMAGE_DIMENSION / Math.max(naturalWidth, naturalHeight));
+            const width = Math.max(1, Math.round(naturalWidth * scale));
+            const height = Math.max(1, Math.round(naturalHeight * scale));
+            const canvas = document.createElement('canvas');
+            canvas.width = width;
+            canvas.height = height;
+            const context = canvas.getContext('2d');
+
+            if (!context) {
+                throw new Error('Canvas unavailable.');
+            }
+
+            context.fillStyle = '#ffffff';
+            context.fillRect(0, 0, width, height);
+            context.drawImage(image, 0, 0, width, height);
+
+            let quality = 0.86;
+            let dataUrl = canvas.toDataURL('image/jpeg', quality);
+
+            while (dataUrl.length > MAX_IMAGE_DATA_URL_CHARS && quality > 0.5) {
+                quality -= 0.08;
+                dataUrl = canvas.toDataURL('image/jpeg', quality);
+            }
+
+            return dataUrl;
+        } finally {
+            URL.revokeObjectURL(objectUrl);
+        }
+    }
+
+    /**
+     * Send the prompt + chart snapshot + reference images to the server-side Mijan AI gateway
+     * and consume the SSE stream.
+     */
+    requestReply(prompt, attachments = []) {
+        const controller = new AbortController();
+        this.abortController = controller;
+
+        const run = async () => {
+            try {
+                const images = attachments.length > 0 ? await this.prepareImages(attachments) : [];
+
+                if (controller.signal.aborted) {
+                    return;
+                }
+
+                const context = this.workspace?.getChartContext ? this.workspace.getChartContext({ includeDrawings: true }) : {};
+                const candles = this.workspace?.getCandlesForAi ? this.workspace.getCandlesForAi(AI_CONTEXT_CANDLES) : [];
+                const chatUrl = this.workspace?.aiChatUrl || '/ai/chat';
+                const payload = {
+                    message: prompt,
+                    conversation_id: this.conversationId || undefined,
+                    images,
+                    context,
+                    candles,
+                };
+
+                await streamChat(chatUrl, payload, {
+                    signal: controller.signal,
+                    onEvent: (event, data) => this.handleStreamEvent(event, data),
+                });
+
+                if (this.thinking && !this.streamingReply?.finished) {
+                    this.finishReply();
+                }
+            } catch (error) {
+                if (error?.name === 'AbortError' || controller.signal.aborted) {
+                    return;
+                }
+
+                this.failReply(error?.message || 'Mijan AI se connect nahi ho paya. Thodi der baad try karo.');
+            } finally {
+                if (this.abortController === controller) {
+                    this.abortController = null;
+                }
+            }
+        };
+
+        run();
+    }
+
+    handleStreamEvent(event, data) {
+        switch (event) {
+            case 'meta':
+                if (data?.conversation_id) {
+                    this.conversationId = data.conversation_id;
+                }
+                break;
+            case 'reasoning':
+                if (this.thinking) {
+                    this.setStatus('Thinking deeply…');
+                }
+                break;
+            case 'delta':
+                this.appendStreamText(String(data?.text || ''));
+                break;
+            case 'done':
+                if (data?.conversation_id) {
+                    this.conversationId = data.conversation_id;
+                }
+                this.finishReply(data || {});
+                break;
+            case 'error':
+                this.failReply(data?.message || 'Mijan AI se reply nahi aa paya. Thodi der baad try karo.');
+                break;
+            default:
+                break;
+        }
+    }
+
+    appendStreamText(text) {
+        if (!text || !this.typingEl) {
+            return;
+        }
+
+        if (!this.streamingReply) {
+            const bubble = this.typingEl.querySelector('.ai-msg__bubble');
+
+            if (!bubble) {
+                return;
+            }
+
+            bubble.innerHTML = '';
+            const textEl = document.createElement('span');
+            textEl.className = 'ai-msg__text ai-msg__text--markdown';
+            bubble.append(textEl);
+            this.streamingReply = { row: this.typingEl, bubble, textEl, rawText: '' };
+            this.setStatus('Writing…');
+        }
+
+        this.streamingReply.rawText += text;
+        this.scheduleStreamRender();
+    }
+
+    scheduleStreamRender() {
+        if (this.streamRenderFrame !== null) {
+            return;
+        }
+
+        this.streamRenderFrame = window.requestAnimationFrame(() => {
+            this.streamRenderFrame = null;
+            const reply = this.streamingReply;
+
+            if (!reply?.textEl) {
+                return;
+            }
+
+            const stickToBottom = this.isNearMessagesBottom();
+            reply.textEl.innerHTML = renderAiMarkdown(reply.rawText);
+
+            if (stickToBottom) {
+                this.scrollMessagesToBottom();
+            }
+        });
+    }
+
+    cancelStreamRender() {
+        if (this.streamRenderFrame !== null) {
+            window.cancelAnimationFrame(this.streamRenderFrame);
+            this.streamRenderFrame = null;
+        }
+    }
+
+    isNearMessagesBottom() {
+        if (!this.messagesEl) {
+            return true;
+        }
+
+        return this.messagesEl.scrollHeight - this.messagesEl.scrollTop - this.messagesEl.clientHeight < 90;
+    }
+
+    finishReply(data = {}) {
+        this.cancelStreamRender();
+        const reply = this.streamingReply;
+        const raw = reply ? reply.rawText.trim() : '';
+
+        if (reply) {
+            if (reply.textEl) {
+                reply.textEl.innerHTML = renderAiMarkdown(raw !== '' ? raw : 'Mujhe koi readable reply nahi mila. Dobara try karo.');
+            }
+
+            reply.row?.classList.remove('ai-msg--typing');
+        } else {
+            this.typingEl?.remove();
+        }
+
         this.typingEl = null;
-        const reply = attachmentCount > 0
-            ? `${attachmentCount} reference image${attachmentCount > 1 ? 's' : ''} attached ✨ AI gateway next step me connect hoga — phir main in images ko chart context ke saath samajhkar FVG zones, candle patterns aur markings built-in tools se directly place kar paunga.`
-            : 'Magic Prompt Box is ready ✨ AI gateway next step me connect hoga — phir main FVG zones, candle patterns aur chart markings aapke built-in tools se directly place kar paunga.';
-        this.appendMessage('assistant', reply);
+        this.streamingReply = null;
+        this.thinking = false;
         this.setMascotState('success');
-        this.setStatus('Ready for the next command');
+        this.setStatus(data?.model ? `Mijan AI · ${data.model}` : 'Mijan AI · response ready');
         this.syncComposer();
+        this.scrollMessagesToBottom();
         clearTimeout(this.stateResetTimer);
         this.stateResetTimer = window.setTimeout(() => {
             this.stateResetTimer = null;
@@ -951,11 +1160,34 @@ export class MagicPromptBox {
         }, 1800);
     }
 
+    failReply(message) {
+        this.cancelStreamRender();
+        clearTimeout(this.typingTimer);
+        this.typingTimer = null;
+        this.typingEl?.remove();
+        this.typingEl = null;
+        this.streamingReply = null;
+        this.thinking = false;
+        this.appendMessage('assistant', message, [], { variant: 'error' });
+        this.setMascotState('error');
+        this.setStatus('Mijan AI unavailable');
+        this.syncComposer();
+        clearTimeout(this.stateResetTimer);
+        this.stateResetTimer = window.setTimeout(() => {
+            this.stateResetTimer = null;
+
+            if (!this.thinking) {
+                this.restoreBaseState();
+            }
+        }, 4200);
+    }
+
     beginThinking() {
         clearTimeout(this.typingTimer);
         clearTimeout(this.stateResetTimer);
         this.stopThinking({ silent: true });
         this.thinking = true;
+        this.streamingReply = null;
         this.setMascotState('thinking');
         this.setStatus('Thinking…');
         this.typingEl = document.createElement('div');
@@ -966,20 +1198,48 @@ export class MagicPromptBox {
     }
 
     stopThinking({ silent = false } = {}) {
-        if (this.typingTimer) {
-            clearTimeout(this.typingTimer);
-            this.typingTimer = null;
+        clearTimeout(this.typingTimer);
+        this.typingTimer = null;
+        this.cancelStreamRender();
+
+        if (this.abortController) {
+            const controller = this.abortController;
+            this.abortController = null;
+            controller.abort();
         }
 
-        this.typingEl?.remove();
-        this.typingEl = null;
         const wasThinking = this.thinking;
+        const reply = this.streamingReply;
         this.thinking = false;
 
         if (!silent && wasThinking) {
-            this.appendMessage('assistant', 'Stopped.');
+            if (reply) {
+                const raw = reply.rawText.trim();
+
+                if (raw !== '') {
+                    if (reply.textEl) {
+                        reply.textEl.innerHTML = renderAiMarkdown(raw);
+                    }
+
+                    reply.row?.classList.remove('ai-msg--typing');
+                } else {
+                    reply.row?.remove();
+                    this.appendMessage('assistant', 'Stopped.');
+                }
+            } else {
+                this.typingEl?.remove();
+                this.appendMessage('assistant', 'Stopped.');
+            }
+
+            this.typingEl = null;
+            this.streamingReply = null;
             this.setMascotState(this.isOpen ? 'listening' : 'idle');
-            this.setStatus('Chart copilot · ready');
+            this.setStatus('Stopped · Chart copilot ready');
+            this.scrollMessagesToBottom();
+        } else if (silent) {
+            this.typingEl?.remove();
+            this.typingEl = null;
+            this.streamingReply = null;
         }
 
         this.syncComposer();
@@ -991,13 +1251,14 @@ export class MagicPromptBox {
         }
     }
 
-    appendMessage(role, text, attachments = []) {
+    appendMessage(role, text, attachments = [], options = {}) {
         if (!this.messagesEl) {
             return;
         }
 
+        const variant = options.variant || '';
         const row = document.createElement('div');
-        row.className = `ai-msg ai-msg--${role}`;
+        row.className = `ai-msg ai-msg--${role}${variant ? ` is-${variant}` : ''}`;
 
         if (role === 'assistant') {
             const avatar = document.createElement('span');
@@ -1029,8 +1290,15 @@ export class MagicPromptBox {
 
         if (text) {
             const textEl = document.createElement('span');
-            textEl.className = 'ai-msg__text';
-            textEl.textContent = text;
+
+            if (role === 'assistant' && variant !== 'error') {
+                textEl.className = 'ai-msg__text ai-msg__text--markdown';
+                textEl.innerHTML = renderAiMarkdown(text);
+            } else {
+                textEl.className = 'ai-msg__text';
+                textEl.textContent = text;
+            }
+
             bubble.append(textEl);
         }
 
@@ -1055,7 +1323,7 @@ export class MagicPromptBox {
         this.stopThinking({ silent: true });
         clearTimeout(this.stateResetTimer);
         this.stateResetTimer = null;
-        this.pendingAttachmentCount = 0;
+        this.conversationId = null;
         this.messagesEl?.querySelectorAll('.ai-msg').forEach((el) => el.remove());
         this.clearAttachments({ revoke: true });
         this.revokeAllObjectUrls();
@@ -1566,10 +1834,19 @@ export class MagicPromptBox {
         clearTimeout(this.stateResetTimer);
         clearTimeout(this.attachErrorTimer);
         this.clearReactTimer();
+        this.cancelStreamRender();
+
+        if (this.abortController) {
+            this.abortController.abort();
+            this.abortController = null;
+        }
+
         this.revokeAllObjectUrls();
         this.typingTimer = null;
         this.stateResetTimer = null;
         this.attachErrorTimer = null;
+        this.typingEl = null;
+        this.streamingReply = null;
 
         if (this.lookFrame !== null) {
             window.cancelAnimationFrame(this.lookFrame);

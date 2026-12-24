@@ -14,6 +14,7 @@ class ChartPage extends CorePanelComponent
         $config['liveUrl'] = route('chart.data.live');
         $config['searchUrl'] = route('chart.data.search');
         $config['drawingsUrl'] = route('chart.data.drawings.index');
+        $config['aiChatUrl'] = route('ai.chat');
 
         return view('livewire.common.chart.chart-page', [
             'chartConfig' => $config,

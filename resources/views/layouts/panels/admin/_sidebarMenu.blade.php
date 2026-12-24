@@ -62,6 +62,12 @@
                 'icon' => 'users',
                 'accent' => 'emerald',
             ],
+            [
+                'label' => 'AI Settings',
+                'route_suffix' => 'integrations.ai',
+                'icon' => 'sparkles',
+                'accent' => 'amethyst',
+            ],
         ],
     ];
 @endphp
@@ -104,6 +110,9 @@
                                     @break
                                 @case('shield')
                                     <x-heroicon-o-shield-check class="h-4.5 w-4.5 shrink-0 transition-colors {{ $isParentActive ? $accent['icon_active'] : $accent['icon_inactive'] }}" />
+                                    @break
+                                @case('sparkles')
+                                    <x-heroicon-o-sparkles class="h-4.5 w-4.5 shrink-0 transition-colors {{ $isParentActive ? $accent['icon_active'] : $accent['icon_inactive'] }}" />
                                     @break
                             @endswitch
                         </div>

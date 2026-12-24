@@ -1,0 +1,115 @@
+<?php
+
+namespace App\Http\Controllers\Ai;
+
+use App\Http\Controllers\Controller;
+use App\Http\Requests\Ai\AiChatRequest;
+use App\Models\AiConversation;
+use App\Models\AiMessage;
+use App\Services\Ai\AiChatService;
+use App\Services\Ai\AiSettingsService;
+use App\Services\Ai\Data\AiConfig;
+use App\Services\Ai\Exceptions\AiException;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Str;
+use Symfony\Component\HttpFoundation\StreamedResponse;
+use Throwable;
+
+class AiChatController extends Controller
+{
+    public function chat(AiChatRequest $request, AiSettingsService $settings, AiChatService $chat): JsonResponse|StreamedResponse
+    {
+        $config = $settings->config();
+
+        if (! $config->configured()) {
+            $message = $config->enabled
+                ? 'Mijan AI abhi configure nahi hua. Admin → AI Settings me DeepSeek API key add karo.'
+                : 'Mijan AI admin se abhi disabled hai.';
+
+            return response()->json(['message' => $message], 503);
+        }
+
+        $prompt = trim((string) $request->input('message', ''));
+        $images = array_values((array) $request->input('images', []));
+        $context = (array) $request->input('context', []);
+        $candles = array_values((array) $request->input('candles', []));
+
+        // Validates data URLs / file signatures; throws 422 on invalid attachments.
+        $normalizedImages = $chat->normalizeImages($images);
+
+        $conversation = $chat->resolveConversation($request->user(), $request->integer('conversation_id') ?: null);
+        $messages = $chat->buildMessages($conversation, $prompt, $normalizedImages, $context, $candles);
+        $userMessage = $chat->recordUserMessage($conversation, $prompt, $normalizedImages);
+
+        return $this->streamResponse($config, $conversation, $userMessage, $messages, $chat);
+    }
+
+    /**
+     * @param  array<int, array<string, mixed>>  $messages
+     */
+    protected function streamResponse(
+        AiConfig $config,
+        AiConversation $conversation,
+        AiMessage $userMessage,
+        array $messages,
+        AiChatService $chat,
+    ): StreamedResponse {
+        return response()->stream(function () use ($config, $conversation, $userMessage, $messages, $chat) {
+            ignore_user_abort(true);
+            @ini_set('zlib.output_compression', '0');
+
+            $emit = function (string $event, array $data): bool {
+                $encoded = json_encode($data, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE) ?: '{}';
+
+                echo 'event: '.$event."\n";
+                echo 'data: '.$encoded."\n\n";
+
+                if (! app()->runningUnitTests()) {
+                    if (ob_get_level() > 0) {
+                        @ob_flush();
+                    }
+
+                    flush();
+                }
+
+                return ! connection_aborted();
+            };
+
+            $emit('meta', [
+                'conversation_id' => $conversation->id,
+                'user_message_id' => $userMessage->id,
+                'model' => $config->model,
+            ]);
+
+            try {
+                $result = $chat->streamReply($conversation, $config, $messages, $emit);
+                $assistant = $chat->completeAssistantMessage($conversation, $result);
+
+                $emit('done', [
+                    'conversation_id' => $conversation->id,
+                    'message_id' => $assistant->id,
+                    'model' => $result['model'] ?? $config->model,
+                    'finish_reason' => $result['finish_reason'] ?? null,
+                    'usage' => $result['usage'] ?? [],
+                ]);
+            } catch (Throwable $e) {
+                $message = $e instanceof AiException
+                    ? $e->getMessage()
+                    : 'Mijan AI se reply nahi aa paya. Thodi der baad try karo.';
+
+                Log::error('Mijan AI chat failed', [
+                    'conversation_id' => $conversation->id,
+                    'error' => Str::limit($e->getMessage(), 500),
+                ]);
+
+                $emit('error', ['message' => $message]);
+            }
+        }, 200, [
+            'Content-Type' => 'text/event-stream; charset=UTF-8',
+            'Cache-Control' => 'no-cache, no-transform',
+            'X-Accel-Buffering' => 'no',
+            'Connection' => 'keep-alive',
+        ]);
+    }
+}

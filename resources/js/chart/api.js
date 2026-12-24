@@ -45,7 +45,7 @@ export async function fetchCandles(dataUrl, { instrument, timeframe, limit = 300
     return payload;
 }
 
-function csrfHeaders(method) {
+export function csrfHeaders(method) {
     const headers = { Accept: 'application/json', 'X-Requested-With': 'XMLHttpRequest' };
 
     if (method === 'GET') {
@@ -105,6 +105,117 @@ async function requestJson(url, { method = 'GET', body = null, signal } = {}) {
     }
 
     return payload;
+}
+
+/**
+ * POST a JSON payload and consume a Server-Sent Events response (Mijan AI chat).
+ * Calls onEvent(eventName, data) for every parsed SSE block.
+ */
+export async function streamChat(url, payload, { signal, onEvent } = {}) {
+    const response = await fetch(url, {
+        method: 'POST',
+        headers: { ...csrfHeaders('POST'), Accept: 'text/event-stream, application/json' },
+        credentials: 'same-origin',
+        body: JSON.stringify(payload),
+        signal,
+    });
+
+    if (!response.ok) {
+        let message = `Request failed (${response.status})`;
+        let errorPayload = null;
+
+        try {
+            errorPayload = await response.json();
+        } catch (error) {
+            errorPayload = null;
+        }
+
+        if (errorPayload && errorPayload.errors) {
+            message = Object.values(errorPayload.errors).flat().join(' ');
+        } else if (errorPayload && errorPayload.message) {
+            message = errorPayload.message;
+        }
+
+        if (response.status === 401) {
+            message = 'Session expire ho gaya. Page refresh karke dobara login karo.';
+        } else if (response.status === 419) {
+            message = 'Page session expire ho gaya. Page refresh karke dobara try karo.';
+        }
+
+        const failure = new Error(message);
+        failure.status = response.status;
+
+        throw failure;
+    }
+
+    if (!response.body) {
+        throw new Error('Streaming is not supported by this browser.');
+    }
+
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder('utf-8');
+    let buffer = '';
+
+    const parseBlock = (block) => {
+        let event = 'message';
+        const dataLines = [];
+
+        for (const rawLine of String(block).split(/\r?\n/)) {
+            if (rawLine.startsWith('event:')) {
+                event = rawLine.slice(6).trim();
+            } else if (rawLine.startsWith('data:')) {
+                dataLines.push(rawLine.slice(5).trim());
+            }
+        }
+
+        if (dataLines.length === 0) {
+            return;
+        }
+
+        const raw = dataLines.join('\n');
+        let data = raw;
+
+        try {
+            data = JSON.parse(raw);
+        } catch (error) {
+            data = raw;
+        }
+
+        onEvent?.(event, data);
+    };
+
+    try {
+        while (true) {
+            const { value, done } = await reader.read();
+
+            if (done) {
+                break;
+            }
+
+            buffer += decoder.decode(value, { stream: true }).replace(/\r\n/g, '\n');
+
+            let index;
+
+            while ((index = buffer.indexOf('\n\n')) !== -1) {
+                parseBlock(buffer.slice(0, index));
+                buffer = buffer.slice(index + 2);
+            }
+        }
+
+        buffer += decoder.decode();
+
+        if (buffer.trim() !== '') {
+            parseBlock(buffer);
+        }
+    } catch (error) {
+        try {
+            await reader.cancel();
+        } catch (cancelError) {
+            // Reader already closed.
+        }
+
+        throw error;
+    }
 }
 
 /**

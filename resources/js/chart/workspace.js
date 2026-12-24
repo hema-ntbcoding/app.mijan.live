@@ -95,6 +95,7 @@ export class ChartWorkspace {
         this.config = JSON.parse(root.dataset.chartConfig || '{}');
         this.dataUrl = this.config.dataUrl || '/chart/data/candles';
         this.liveUrl = this.config.liveUrl || '/chart/data/live';
+        this.aiChatUrl = this.config.aiChatUrl || '/ai/chat';
         this.digits = 2;
 
         this.canvasEl = root.querySelector('[data-chart-canvas]');

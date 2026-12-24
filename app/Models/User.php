@@ -111,6 +111,11 @@ class User extends Authenticatable
         return $this->hasMany(ChartDrawing::class);
     }
 
+    public function aiConversations(): HasMany
+    {
+        return $this->hasMany(AiConversation::class);
+    }
+
     public function getFullNameAttribute(): string
     {
         return ucwords(strtolower(trim("{$this->first_name} {$this->last_name}")));
