@@ -286,7 +286,7 @@ export class DrawingEngine {
         }
 
         if (isFreehandTool(this.tool)) {
-            return 'Brush — drag to draw · Esc to cancel';
+            return `${def.label} — drag to draw · Esc to cancel`;
         }
 
         if (isPositionTool(this.tool)) {

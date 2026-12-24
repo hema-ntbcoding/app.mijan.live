@@ -16,7 +16,7 @@ export const DRAWING_TOOLS = {
     fib_retracement: { label: 'Fib retracement', points: 2, color: '#f59e0b', width: 1 },
     rectangle: { label: 'Rectangle', points: 2, color: '#3b82f6', width: 2 },
     circle: { label: 'Ellipse', points: 2, color: '#a855f7', width: 2 },
-    brush: { label: 'Brush', points: 0, minPoints: 2, color: '#ec4899', width: 2 },
+    brush: { label: 'Pencil', points: 0, minPoints: 2, color: '#0f172a', width: 1 },
     text: { label: 'Text note', points: 1, color: '#2563eb' },
 };
 

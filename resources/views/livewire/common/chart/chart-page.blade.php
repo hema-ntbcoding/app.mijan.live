@@ -130,8 +130,8 @@
                         <button type="button" data-chart-tool="circle" title="Ellipse — Space + E" aria-label="Ellipse" aria-pressed="false" class="chart-tool-btn">
                             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><ellipse cx="12" cy="12" rx="8.5" ry="7" /></svg>
                         </button>
-                        <button type="button" data-chart-tool="brush" title="Brush — freehand drawing" aria-label="Brush" aria-pressed="false" class="chart-tool-btn">
-                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 16.5c2.5-5.5 5-8 7-5.2s2.6 5.8 5 3.2 3-6.5 5-8" /></svg>
+                        <button type="button" data-chart-tool="brush" title="Pencil — freehand drawing" aria-label="Pencil" aria-pressed="false" class="chart-tool-btn">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20l1-4L16.2 4.8a2.1 2.1 0 0 1 3 3L8 19l-4 1z" /><path d="M14.5 6.5l3 3" /></svg>
                         </button>
                         <button type="button" data-chart-tool="text" title="Text note — Space + T" aria-label="Text note" aria-pressed="false" class="chart-tool-btn">
                             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 6V4.5h14V6M12 4.5v15M9 19.5h6" /></svg>
