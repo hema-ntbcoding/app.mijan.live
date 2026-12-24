@@ -289,9 +289,7 @@ export class DrawingEngine {
         }
 
         if (isPositionTool(this.tool)) {
-            const next = ['entry', 'target', 'stop'][Math.min(placed, 2)];
-
-            return `${def.label} — click ${next} point${placed ? ` (${placed}/3)` : ''} · Esc to cancel`;
+            return `${def.label} — click to place entry (SL/TP 1:2) · drag handles to adjust · Esc to cancel`;
         }
 
         if (def.points === 1) {
@@ -355,6 +353,56 @@ export class DrawingEngine {
             time: Math.round(time),
             price: Math.max(1e-9, Number(price.toFixed(this.priceDecimals()))),
         };
+    }
+
+    /**
+     * Builds a ready-to-trade position around the clicked entry: TP at 2x risk in the
+     * profit direction, SL at 1x risk on the opposite side, both sharing the right edge.
+     */
+    buildPositionAt(tool, x, y, anchor = null) {
+        const entry = anchor || this.toData(x, y);
+
+        if (!entry) {
+            return null;
+        }
+
+        const pane = this.paneSize || { width: 0, height: 0 };
+        const width = pane.width || 0;
+        const height = pane.height || 0;
+        const dir = tool === 'long_position' ? 1 : -1;
+        const desiredReward = clamp(Math.round(height * 0.18), 68, 140);
+        const desiredRisk = desiredReward / 2;
+        const margin = 12;
+        const spaceUp = Math.max(0, y - margin);
+        const spaceDown = Math.max(0, height - margin - y);
+        const room = dir === 1 ? Math.min(spaceUp / 2, spaceDown) : Math.min(spaceDown / 2, spaceUp);
+        const riskPx = Math.max(14, Math.min(desiredRisk, Math.max(0, room)));
+        const edgeX = x + (x + 104 <= Math.max(width, 120) - 6 ? 104 : -104);
+        const edge = this.toData(edgeX, y);
+        const stopRaw = this.mapper.yToPrice(y + dir * riskPx);
+
+        if (!edge || stopRaw === null || !Number.isFinite(stopRaw) || stopRaw <= 0) {
+            return null;
+        }
+
+        let risk = Math.abs(entry.price - stopRaw);
+        const maxRisk = dir === 1 ? entry.price * 0.98 : entry.price * 0.45;
+
+        risk = Math.min(risk, maxRisk);
+
+        if (!(risk > 0)) {
+            return null;
+        }
+
+        const decimals = this.priceDecimals();
+        const stopPrice = Math.max(1e-9, Number((entry.price - dir * risk).toFixed(decimals)));
+        const targetPrice = Math.max(1e-9, Number((entry.price + dir * risk * 2).toFixed(decimals)));
+
+        return [
+            entry,
+            { time: edge.time, price: targetPrice },
+            { time: edge.time, price: stopPrice },
+        ];
     }
 
     localPoint(event) {
@@ -817,6 +865,19 @@ export class DrawingEngine {
             this.draft = { tool: 'brush', points: [dataPoint], hover: null, settings: defaultSettings('brush') };
             this.redraw();
             this.emit();
+
+            return;
+        }
+
+        if (isPositionTool(this.tool)) {
+            const tool = this.tool;
+            const points = this.buildPositionAt(tool, point.x, point.y, dataPoint);
+
+            if (points) {
+                this.tool = CURSOR_TOOL;
+                this.host.setChartInteraction?.(true);
+                this.createDrawing(tool, points, defaultSettings(tool));
+            }
 
             return;
         }
@@ -1364,16 +1425,13 @@ export class DrawingEngine {
         let points = [anchor];
 
         if (isPositionTool(tool)) {
-            const dir = tool === 'long_position' ? -1 : 1;
-            const target = this.toData(x + (x + 96 <= pane.width - 6 ? 96 : -96), y + dir * 56);
+            points = this.buildPositionAt(tool, x, y, anchor);
 
-            if (!target) {
+            if (!points) {
                 this.setTool(tool);
 
                 return;
             }
-
-            points = [anchor, target, derivedStop(tool, anchor, target)];
         } else if (maxPoints(tool) >= 2) {
             const end = this.toData(x + (x + 110 <= pane.width - 6 ? 110 : -110), y - 64);
 
