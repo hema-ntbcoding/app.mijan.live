@@ -18,7 +18,9 @@ export class InstrumentPicker {
         this.countEl = this.popupEl?.querySelector('[data-chart-instrument-count]');
         this.chipsEl = this.popupEl?.querySelector('[data-chart-instrument-chips]');
         this.typesEl = this.popupEl?.querySelector('[data-chart-instrument-types]');
-        this.typesRowEl = this.typesEl?.closest('.chart-instrument-filter') || null;
+        this.metaRowEl = this.popupEl?.querySelector('[data-chart-instrument-meta-row]');
+        this.sourcesRowEl = this.popupEl?.querySelector('[data-chart-instrument-sources-row]');
+        this.typesRowEl = this.popupEl?.querySelector('[data-chart-instrument-types-row]');
         this.listEl = this.popupEl?.querySelector('[data-chart-instrument-list]');
         this.loadingEl = this.popupEl?.querySelector('[data-chart-instrument-loading]');
         this.moreEl = this.popupEl?.querySelector('[data-chart-instrument-more]');
@@ -286,6 +288,8 @@ export class InstrumentPicker {
         if (!append) {
             this.searchAbort?.abort();
             this.results = [];
+            this.facets = [];
+            this.types = [];
             this.activeIndex = -1;
             this.hasMore = false;
             this.nextOffset = 0;
@@ -509,6 +513,7 @@ export class InstrumentPicker {
         this.hasMore = false;
         this.nextOffset = 0;
         this.searchError = null;
+        this.loading = true;
         this.clearEl?.classList.add('hidden');
         this.render();
         this.runSearch({ reset: true });
@@ -582,6 +587,36 @@ export class InstrumentPicker {
 
         const rawQuery = (this.searchEl?.value || '').trim();
         const tokens = rawQuery.toLowerCase().split(/\s+/).filter(Boolean);
+        const showFullLoading = this.loading && this.results.length === 0;
+
+        this.metaRowEl?.classList.toggle('hidden', showFullLoading);
+        this.sourcesRowEl?.classList.toggle('hidden', showFullLoading);
+
+        if (showFullLoading) {
+            this.popupEl?.setAttribute('data-instrument-loading', 'true');
+            this.loadingEl?.classList.remove('hidden');
+            this.loadingEl?.setAttribute('aria-hidden', 'false');
+            this.typesRowEl?.classList.add('hidden');
+            if (this.chipsEl) {
+                this.chipsEl.textContent = '';
+            }
+            if (this.typesEl) {
+                this.typesEl.textContent = '';
+            }
+            this.listEl.textContent = '';
+            this.listEl.classList.add('hidden');
+            this.visible = [];
+            this.activeIndex = -1;
+            this.moreEl?.classList.add('hidden');
+            this.emptyEl?.classList.add('hidden');
+
+            return;
+        }
+
+        this.popupEl?.removeAttribute('data-instrument-loading');
+        this.loadingEl?.classList.add('hidden');
+        this.loadingEl?.setAttribute('aria-hidden', 'true');
+        this.listEl.classList.remove('hidden');
         this.renderChips();
         this.renderTypes();
 
@@ -705,9 +740,6 @@ export class InstrumentPicker {
             }
         }
 
-        const showSkeleton = this.loading && this.results.length === 0;
-        this.loadingEl?.classList.toggle('hidden', !showSkeleton);
-
         const showEmpty = !this.loading && this.visible.length === 0;
 
         if (this.emptyEl) {
@@ -768,6 +800,7 @@ export class InstrumentPicker {
         }
 
         this.chipsEl.textContent = '';
+        this.sourcesRowEl?.classList.toggle('hidden', this.facets.length === 0);
 
         if (this.facets.length === 0) {
             return;

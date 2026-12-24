@@ -736,24 +736,50 @@
                             </button>
                             <kbd data-chart-instrument-kbd class="chart-instrument-kbd">Ctrl K</kbd>
                         </div>
-                        <div class="chart-instrument-meta-row">
+                        <div data-chart-instrument-meta-row class="chart-instrument-meta-row">
                             <span data-chart-instrument-count class="chart-instrument-count" aria-live="polite">Loading markets…</span>
                             <span class="chart-instrument-hints" aria-hidden="true"><kbd>↑</kbd><kbd>↓</kbd> navigate <kbd>↵</kbd> select</span>
                         </div>
-                        <div class="chart-instrument-filter">
+                        <div data-chart-instrument-sources-row class="chart-instrument-filter">
                             <span class="chart-instrument-filter__label">Market</span>
                             <div data-chart-instrument-chips class="chart-instrument-chips" role="group" aria-label="Filter instruments by provider"></div>
                         </div>
-                        <div class="chart-instrument-filter">
+                        <div data-chart-instrument-types-row class="chart-instrument-filter">
                             <span class="chart-instrument-filter__label">Type</span>
                             <div data-chart-instrument-types class="chart-instrument-types" role="group" aria-label="Filter instruments by type"></div>
                         </div>
                         <div data-chart-instrument-list role="listbox" aria-label="Chart instruments" class="chart-instrument-list"></div>
-                        <div data-chart-instrument-loading class="chart-instrument-loading hidden" aria-hidden="true">
-                            <span class="chart-instrument-loading__row"></span>
-                            <span class="chart-instrument-loading__row"></span>
-                            <span class="chart-instrument-loading__row"></span>
-                            <span class="chart-instrument-loading__row"></span>
+                        <div data-chart-instrument-loading class="chart-instrument-loading hidden" role="status" aria-live="polite" aria-label="Loading markets" aria-hidden="true">
+                            <div class="chart-instrument-loading__status">
+                                <span class="chart-instrument-loading__spinner" aria-hidden="true"></span>
+                                <span>Loading markets…</span>
+                            </div>
+                            <div class="chart-instrument-loading__filters" aria-hidden="true">
+                                <div class="chart-instrument-loading__filter">
+                                    <span class="chart-instrument-loading__label"></span>
+                                    <div class="chart-instrument-loading__chips">
+                                        <span class="chart-instrument-loading__chip"></span>
+                                        <span class="chart-instrument-loading__chip"></span>
+                                        <span class="chart-instrument-loading__chip"></span>
+                                        <span class="chart-instrument-loading__chip"></span>
+                                    </div>
+                                </div>
+                                <div class="chart-instrument-loading__filter">
+                                    <span class="chart-instrument-loading__label"></span>
+                                    <div class="chart-instrument-loading__chips">
+                                        <span class="chart-instrument-loading__chip"></span>
+                                        <span class="chart-instrument-loading__chip"></span>
+                                        <span class="chart-instrument-loading__chip"></span>
+                                        <span class="chart-instrument-loading__chip"></span>
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="chart-instrument-loading__list" aria-hidden="true">
+                                <span class="chart-instrument-loading__row"></span>
+                                <span class="chart-instrument-loading__row"></span>
+                                <span class="chart-instrument-loading__row"></span>
+                                <span class="chart-instrument-loading__row"></span>
+                            </div>
                         </div>
                         <button type="button" data-chart-instrument-more class="chart-instrument-more hidden">Show more</button>
                         <div data-chart-instrument-empty class="chart-instrument-empty hidden">
