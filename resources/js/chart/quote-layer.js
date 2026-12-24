@@ -15,13 +15,12 @@ const BID_COLOR = '#f43f5e';
 const ASK_COLOR = '#10b981';
 const DOT_WIDTH = 1.35;
 const DOT_DASH = [0.1, 4.2];
-const SPREAD_PILL_HEIGHT = 15;
-const COUNTDOWN_PILL_HEIGHT = 17;
+const QUOTE_PILL_HEIGHT = 17;
 const PILL_PAD_X = 6;
-const PILL_GAP = 3;
 const PILL_EDGE = 8;
 const PILL_FONT = '700 9.5px "Instrument Sans", ui-sans-serif, system-ui, sans-serif';
 const URGENT_SECONDS = 10;
+const RING_RADIUS = 4;
 
 export class QuoteLayer {
     constructor(series, sources = {}) {
@@ -99,24 +98,8 @@ export class QuoteLayer {
             this.dottedLine(ctx, width, askLineY, ASK_COLOR);
             this.dottedLine(ctx, width, bidLineY, BID_COLOR);
 
-            // Spread pill sits right between the two lines (moves with them as price moves).
-            const spreadRect = this.drawPill(ctx, width, height, this.spreadText(prices), (askLineY + bidLineY) / 2, this.neutralTheme(dark), SPREAD_PILL_HEIGHT, false);
-
-            // Countdown pill rides directly above the pair (below when there is no room on top).
-            const countdown = this.getCountdown?.();
-
-            if (countdown && Number.isFinite(Number(countdown.seconds))) {
-                const seconds = Math.max(0, Number(countdown.seconds));
-                const urgent = seconds <= URGENT_SECONDS;
-                const cdHeight = COUNTDOWN_PILL_HEIGHT;
-                let centerY = spreadRect.top - PILL_GAP - cdHeight / 2;
-
-                if (centerY - cdHeight / 2 < 3) {
-                    centerY = spreadRect.bottom + PILL_GAP + cdHeight / 2;
-                }
-
-                this.drawPill(ctx, width, height, this.countdownText(seconds), centerY, this.countdownTheme(dark, urgent), cdHeight, true);
-            }
+            // One compact pill between the two lines: progress ring + countdown | live spread.
+            this.drawQuotePill(ctx, width, height, (askLineY + bidLineY) / 2, prices, dark);
         });
     }
 
@@ -139,7 +122,7 @@ export class QuoteLayer {
         const digits = Math.max(0, Math.min(8, Number(this.getDigits?.() ?? 2)));
         const spread = Math.max(0, Number(prices.ask) - Number(prices.bid));
 
-        return `Spread ${spread.toFixed(digits)} · ${Math.round(spread * Math.pow(10, digits))} pts`;
+        return `${spread.toFixed(digits)} · ${Math.round(spread * Math.pow(10, digits))} pts`;
     }
 
     countdownText(seconds) {
@@ -152,79 +135,108 @@ export class QuoteLayer {
         const minutes = Math.floor((total % 3600) / 60);
         const secs = total % 60;
         const pad = (value) => String(value).padStart(2, '0');
-        const text = hours > 0 ? `${hours}:${pad(minutes)}:${pad(secs)}` : `${pad(minutes)}:${pad(secs)}`;
 
-        return `Closes in ${text}`;
+        return hours > 0 ? `${hours}:${pad(minutes)}:${pad(secs)}` : `${pad(minutes)}:${pad(secs)}`;
     }
 
-    neutralTheme(dark) {
-        return dark
-            ? { bg: 'rgba(15, 23, 42, 0.94)', border: '#334155', text: '#cbd5e1', icon: '#cbd5e1' }
-            : { bg: 'rgba(255, 255, 255, 0.95)', border: '#e2e8f0', text: '#475569', icon: '#475569' };
-    }
-
-    countdownTheme(dark, urgent) {
+    pillTheme(dark, urgent) {
         if (urgent) {
             return dark
-                ? { bg: 'rgba(67, 20, 7, 0.94)', border: '#c2410c', text: '#fdba74', icon: '#fb923c' }
-                : { bg: '#fff7ed', border: '#fdba74', text: '#c2410c', icon: '#ea580c' };
+                ? { bg: 'rgba(67, 20, 7, 0.94)', border: '#c2410c', text: '#fdba74', timer: '#fdba74', ring: '#fb923c', ringTrack: 'rgba(251, 146, 60, 0.28)' }
+                : { bg: '#fff7ed', border: '#fdba74', text: '#9a3412', timer: '#c2410c', ring: '#ea580c', ringTrack: '#fed7aa' };
         }
 
         return dark
-            ? { bg: 'rgba(15, 23, 42, 0.94)', border: '#334155', text: '#e2e8f0', icon: '#34d399' }
-            : { bg: 'rgba(255, 255, 255, 0.95)', border: '#e2e8f0', text: '#334155', icon: '#059669' };
+            ? { bg: 'rgba(15, 23, 42, 0.94)', border: '#334155', text: '#cbd5e1', timer: '#6ee7b7', ring: '#34d399', ringTrack: 'rgba(52, 211, 153, 0.25)' }
+            : { bg: 'rgba(255, 255, 255, 0.95)', border: '#e2e8f0', text: '#475569', timer: '#047857', ring: '#059669', ringTrack: '#d1fae5' };
     }
 
     /**
-     * Right-aligned pill inside the pane. Returns its final vertical bounds so callers can stack pills.
+     * One compact, right-aligned pill riding between the ASK/BID lines:
+     *   [progress ring] 13:47 │ 0.200 · 200 pts
+     * Ring fills as the candle progresses; the whole pill turns amber in the last 10 seconds.
      */
-    drawPill(ctx, paneWidth, paneHeight, text, centerY, theme, height, clock) {
+    drawQuotePill(ctx, paneWidth, paneHeight, centerY, prices, dark) {
+        const countdown = this.getCountdown?.();
+        const hasCountdown = !!(countdown && Number.isFinite(Number(countdown.seconds)));
+        const seconds = hasCountdown ? Math.max(0, Number(countdown.seconds)) : 0;
+        const total = hasCountdown ? Math.max(0, Number(countdown.total) || 0) : 0;
+        const urgent = hasCountdown && seconds <= URGENT_SECONDS;
+        const theme = this.pillTheme(dark, urgent);
+        const timerText = hasCountdown ? this.countdownText(seconds) : '';
+        const spreadText = this.spreadText(prices);
+        const height = QUOTE_PILL_HEIGHT;
+
         ctx.save();
         ctx.font = PILL_FONT;
 
-        const textWidth = ctx.measureText(text).width;
-        const iconWidth = clock ? 10 : 0;
-        const width = Math.ceil(textWidth + PILL_PAD_X * 2 + iconWidth);
+        const iconSize = hasCountdown ? RING_RADIUS * 2 : 0;
+        const iconGap = hasCountdown ? 4 : 0;
+        const timerWidth = hasCountdown ? ctx.measureText(timerText).width : 0;
+        const dividerWidth = hasCountdown ? 9 : 0;
+        const spreadWidth = ctx.measureText(spreadText).width;
+        const width = Math.ceil(PILL_PAD_X * 2 + iconSize + iconGap + timerWidth + dividerWidth + spreadWidth);
         const x = Math.max(4, Math.round(paneWidth - width - PILL_EDGE));
-        let y = Math.round(centerY - height / 2);
+        const y = Math.max(3, Math.min(Math.round(centerY - height / 2), Math.round(paneHeight - height - 3)));
+        const midY = y + height / 2;
 
-        y = Math.max(3, Math.min(y, Math.round(paneHeight - height - 3)));
-
-        this.roundRect(ctx, x, y, width, height, 5);
+        this.roundRect(ctx, x, y, width, height, 6);
         ctx.fillStyle = theme.bg;
         ctx.fill();
         ctx.lineWidth = 1;
         ctx.strokeStyle = theme.border;
         ctx.stroke();
 
-        let textX = x + PILL_PAD_X;
+        let cursorX = x + PILL_PAD_X;
 
-        if (clock) {
-            const cx = textX + 3.6;
-            const cy = y + height / 2;
+        ctx.textBaseline = 'middle';
+        ctx.textAlign = 'left';
 
-            ctx.strokeStyle = theme.icon;
-            ctx.lineWidth = 1.1;
-            ctx.lineCap = 'round';
+        if (hasCountdown) {
+            const progress = total > 0 ? Math.min(1, Math.max(0, 1 - seconds / total)) : 0;
+
+            this.progressRing(ctx, cursorX + RING_RADIUS, midY, progress, theme);
+            cursorX += iconSize + iconGap;
+
+            ctx.fillStyle = theme.timer;
+            ctx.fillText(timerText, cursorX, midY + 0.5);
+            cursorX += timerWidth;
+
+            const dividerX = Math.round(cursorX + dividerWidth / 2) + 0.5;
+
+            ctx.strokeStyle = theme.border;
+            ctx.lineWidth = 1;
             ctx.beginPath();
-            ctx.arc(cx, cy, 3.5, 0, Math.PI * 2);
+            ctx.moveTo(dividerX, y + 4);
+            ctx.lineTo(dividerX, y + height - 4);
             ctx.stroke();
-            ctx.beginPath();
-            ctx.moveTo(cx, cy - 2);
-            ctx.lineTo(cx, cy);
-            ctx.lineTo(cx + 1.5, cy + 0.9);
-            ctx.stroke();
-
-            textX += iconWidth;
+            cursorX += dividerWidth;
         }
 
         ctx.fillStyle = theme.text;
-        ctx.textBaseline = 'middle';
-        ctx.textAlign = 'left';
-        ctx.fillText(text, textX, y + height / 2 + 0.5);
+        ctx.fillText(spreadText, cursorX, midY + 0.5);
         ctx.restore();
+    }
 
-        return { top: y, bottom: y + height };
+    progressRing(ctx, cx, cy, progress, theme) {
+        const radius = RING_RADIUS - 0.7;
+
+        ctx.save();
+        ctx.lineCap = 'round';
+        ctx.lineWidth = 1.4;
+        ctx.strokeStyle = theme.ringTrack;
+        ctx.beginPath();
+        ctx.arc(cx, cy, radius, 0, Math.PI * 2);
+        ctx.stroke();
+
+        if (progress > 0.002) {
+            ctx.strokeStyle = theme.ring;
+            ctx.beginPath();
+            ctx.arc(cx, cy, radius, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * progress);
+            ctx.stroke();
+        }
+
+        ctx.restore();
     }
 
     roundRect(ctx, x, y, width, height, radius) {

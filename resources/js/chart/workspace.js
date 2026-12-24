@@ -823,7 +823,7 @@ export class ChartWorkspace {
         const remaining = closeAt - Date.now() / 1000;
 
         if (remaining <= 0) {
-            this.countdown = { seconds: 0 };
+            this.countdown = { seconds: 0, total: this.timeframeMinutes() * 60 };
             this.quoteLayer?.redraw();
 
             if (!this.polling && Date.now() - this.lastZeroPollAt > 3000) {
@@ -835,7 +835,7 @@ export class ChartWorkspace {
             return;
         }
 
-        this.countdown = { seconds: Math.ceil(remaining) };
+        this.countdown = { seconds: Math.ceil(remaining), total: this.timeframeMinutes() * 60 };
         this.quoteLayer?.redraw();
     }
 
