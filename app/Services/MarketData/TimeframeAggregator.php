@@ -102,6 +102,27 @@ class TimeframeAggregator
         return $this->accumulate($rows, $tf, $timezone, $base);
     }
 
+    /**
+     * Provider-native candles stored under their own timeframe token (e.g. Fyers 1D/1W history).
+     *
+     * @return Collection<int, CandleData>
+     */
+    public function native(Symbol $symbol, string|Timeframe $timeframe, CarbonInterface $from, CarbonInterface $to): Collection
+    {
+        $tf = $timeframe instanceof Timeframe ? $timeframe : Timeframe::parse($timeframe);
+        $fromUtc = CarbonImmutable::instance($from)->utc();
+        $toUtc = CarbonImmutable::instance($to)->utc();
+
+        return MarketCandle::query()
+            ->where('symbol_id', $symbol->id)
+            ->where('timeframe', $tf->token)
+            ->whereBetween('time', [$fromUtc, $toUtc])
+            ->orderBy('time')
+            ->get()
+            ->map(fn (MarketCandle $row) => $this->baseCandle($row, $tf))
+            ->values();
+    }
+
     public function bucketStart(CarbonInterface $time, Timeframe $tf, string $timezone): CarbonImmutable
     {
         $utc = CarbonImmutable::instance($time)->utc();

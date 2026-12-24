@@ -2,6 +2,7 @@
 
 namespace Tests\Feature\Chart;
 
+use App\Enums\BidAskSource;
 use App\Enums\MarketType;
 use App\Models\DataSource;
 use App\Models\MarketCandle;
@@ -119,7 +120,7 @@ class OnDemandMarketDataTest extends TestCase
 
         $response->assertOk()
             ->assertJsonPath('instrument.source', 'fyers')
-            ->assertJsonPath('has_more', false);
+            ->assertJsonPath('has_more', true);
 
         $this->assertCount(2, $response->json('candles'));
         $this->assertEqualsWithDelta(1506.0, $response->json('candles.1.close'), 0.0001);
@@ -164,7 +165,7 @@ class OnDemandMarketDataTest extends TestCase
 
         $response->assertOk()
             ->assertJsonPath('instrument.source', 'fyers')
-            ->assertJsonPath('has_more', false);
+            ->assertJsonPath('has_more', true);
 
         $this->assertCount(1, $response->json('candles'));
         $this->assertEqualsWithDelta(1620.0, $response->json('candles.0.close'), 0.0001);
@@ -180,6 +181,153 @@ class OnDemandMarketDataTest extends TestCase
 
         Http::assertSent(fn ($request) => str_starts_with($request->url(), 'https://api-t1.fyers.in/data/quotes')
             && $request['symbols'] === 'NSE:INFY-EQ');
+    }
+
+    public function test_daily_chart_backfills_deep_native_history(): void
+    {
+        $symbol = $this->fyersSymbol();
+        $this->connectFyers();
+
+        $now = CarbonImmutable::now('UTC')->startOfDay();
+        $this->travelTo($now->addHours(6));
+
+        $rows = [];
+
+        for ($i = 4; $i >= 0; $i--) {
+            $rows[] = [$now->subDays($i)->getTimestamp(), 100 + $i, 105 + $i, 95 + $i, 102 + $i, 1000 + $i];
+        }
+
+        Http::fake([
+            'https://api-t1.fyers.in/data/history*' => Http::response(['s' => 'ok', 'code' => 200, 'candles' => $rows]),
+            'https://api-t1.fyers.in/data/quotes*' => Http::response([
+                's' => 'ok',
+                'code' => 200,
+                'd' => [['n' => 'NSE:INFY-EQ', 's' => 'ok', 'v' => ['bid' => 102, 'ask' => 102.5, 'lp' => 102.2, 'tt' => $now->getTimestamp()]]],
+            ]),
+        ]);
+
+        $response = $this->actingAs($this->trader)->getJson(route('chart.data.candles', [
+            'instrument' => 'symbol:'.$symbol->id,
+            'timeframe' => '1D',
+            'limit' => 2,
+        ]));
+
+        $response->assertOk()
+            ->assertJsonPath('timeframe', '1D')
+            ->assertJsonPath('has_more', true);
+
+        $this->assertCount(2, $response->json('candles'));
+        $this->assertSame(5, MarketCandle::where('symbol_id', $symbol->id)->where('timeframe', '1D')->count());
+        $this->assertSame(0, MarketCandle::where('symbol_id', $symbol->id)->where('timeframe', '1m')->count());
+
+        Http::assertSent(fn ($request) => str_starts_with($request->url(), 'https://api-t1.fyers.in/data/history')
+            && $request['resolution'] === '1D');
+    }
+
+    public function test_lazy_older_history_backfills_previous_chunk_from_provider(): void
+    {
+        $symbol = $this->fyersSymbol();
+        $this->connectFyers();
+
+        $now = CarbonImmutable::now('UTC')->startOfMinute();
+        $this->travelTo($now->addSeconds(20));
+        $olderTime = $now->subMinutes(10);
+
+        MarketCandle::create([
+            'symbol_id' => $symbol->id,
+            'timeframe' => '1m',
+            'time' => $now->format('Y-m-d H:i:s'),
+            'open' => 1500,
+            'high' => 1501,
+            'low' => 1499,
+            'close' => 1500.5,
+            'real_volume' => 100,
+            'bid_ask_source' => BidAskSource::None,
+            'origin' => 'backfill',
+            'is_final' => true,
+        ]);
+
+        Http::fake([
+            'https://api-t1.fyers.in/data/history*' => Http::response([
+                's' => 'ok',
+                'code' => 200,
+                'candles' => [
+                    [$olderTime->getTimestamp(), 1490.0, 1495.0, 1488.0, 1494.0, 500],
+                ],
+            ]),
+        ]);
+
+        $response = $this->actingAs($this->trader)->getJson(route('chart.data.candles', [
+            'instrument' => 'symbol:'.$symbol->id,
+            'timeframe' => '1m',
+            'limit' => 10,
+            'before' => $now->getTimestamp(),
+        ]));
+
+        $response->assertOk()->assertJsonPath('has_more', true);
+        $this->assertCount(1, $response->json('candles'));
+        $this->assertSame($olderTime->getTimestamp(), $response->json('candles.0.time'));
+        $this->assertDatabaseHas('market_candles', [
+            'symbol_id' => $symbol->id,
+            'timeframe' => '1m',
+            'time' => $olderTime->format('Y-m-d H:i:s'),
+        ]);
+
+        Http::assertSent(fn ($request) => str_starts_with($request->url(), 'https://api-t1.fyers.in/data/history')
+            && $request['resolution'] === '1');
+    }
+
+    public function test_lazy_daily_history_fetches_older_provider_years(): void
+    {
+        $symbol = $this->fyersSymbol();
+        $this->connectFyers();
+
+        $now = CarbonImmutable::now('UTC')->startOfDay();
+        $this->travelTo($now->addHours(6));
+        $olderDay = $now->subDay();
+
+        MarketCandle::create([
+            'symbol_id' => $symbol->id,
+            'timeframe' => '1D',
+            'time' => $now->format('Y-m-d H:i:s'),
+            'open' => 100,
+            'high' => 105,
+            'low' => 95,
+            'close' => 102,
+            'real_volume' => 1000,
+            'bid_ask_source' => BidAskSource::None,
+            'origin' => 'backfill',
+            'is_final' => true,
+        ]);
+
+        Http::fake([
+            'https://api-t1.fyers.in/data/history*' => Http::response([
+                's' => 'ok',
+                'code' => 200,
+                'candles' => [
+                    [$olderDay->getTimestamp(), 90.0, 95.0, 88.0, 94.0, 900],
+                ],
+            ]),
+        ]);
+
+        $response = $this->actingAs($this->trader)->getJson(route('chart.data.candles', [
+            'instrument' => 'symbol:'.$symbol->id,
+            'timeframe' => '1D',
+            'limit' => 2,
+            'before' => $now->getTimestamp(),
+        ]));
+
+        $response->assertOk()->assertJsonPath('has_more', true);
+        $this->assertCount(1, $response->json('candles'));
+        $this->assertSame($olderDay->getTimestamp(), $response->json('candles.0.time'));
+        $this->assertDatabaseHas('market_candles', [
+            'symbol_id' => $symbol->id,
+            'timeframe' => '1D',
+            'time' => $olderDay->format('Y-m-d H:i:s'),
+        ]);
+
+        Http::assertSent(fn ($request) => str_starts_with($request->url(), 'https://api-t1.fyers.in/data/history')
+            && $request['resolution'] === '1D');
     }
 
     public function test_chart_stays_healthy_when_fyers_is_not_connected(): void

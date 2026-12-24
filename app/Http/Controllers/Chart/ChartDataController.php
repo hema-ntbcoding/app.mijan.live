@@ -75,7 +75,7 @@ class ChartDataController extends Controller
         ]);
 
         try {
-            $onDemand->refreshLiveForInstrument($data['instrument']);
+            $onDemand->refreshLiveForInstrument($data['instrument'], $data['timeframe']);
 
             $payload = $service->candles(
                 $data['instrument'],

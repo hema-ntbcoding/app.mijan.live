@@ -9,6 +9,7 @@ use App\Models\MarketQuote;
 use App\Models\Symbol;
 use App\Services\MarketData\Contracts\MarketDataProvider;
 use App\Services\MarketData\DTO\QuoteData;
+use App\Support\MarketData\Timeframe;
 use Carbon\CarbonImmutable;
 use Throwable;
 
@@ -68,7 +69,10 @@ class LiveRecorder
         try {
             $provider = $this->provider($symbol);
             $now = CarbonImmutable::now('UTC');
-            $from = $now->subMinutes((int) config('market.live.poll_lookback_minutes', 5))->startOfMinute();
+            $tf = Timeframe::parse($timeframe);
+            // Cover at least two buckets so native daily/weekly running candles are included too.
+            $lookbackMinutes = max((int) config('market.live.poll_lookback_minutes', 5), $tf->minutes * 2);
+            $from = $now->subMinutes($lookbackMinutes)->startOfMinute();
 
             $candles = $provider->fetchCandles($symbol, $timeframe, $from, $now);
             $written = $candles->isEmpty() ? 0 : $this->store->upsert($symbol, $timeframe, $candles, 'live');

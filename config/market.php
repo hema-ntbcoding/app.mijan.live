@@ -98,6 +98,14 @@ return [
         'stale_after_minutes' => (int) env('MARKET_ON_DEMAND_STALE_MINUTES', 60),
         // Minimum gap between chart live polls hitting the provider.
         'live_refresh_seconds' => (int) env('MARKET_ON_DEMAND_LIVE_REFRESH', 4),
+        // Deep-history caps (Fyers serves roughly one year of 1m and ~5 years of daily/weekly).
+        'max_base_lookback_days' => (int) env('MARKET_ON_DEMAND_MAX_BASE_DAYS', 365),
+        'older_chunk_days' => (int) env('MARKET_ON_DEMAND_OLDER_CHUNK_DAYS', 30),
+        'older_chunk_days_intraday' => (int) env('MARKET_ON_DEMAND_OLDER_CHUNK_DAYS_INTRADAY', 90),
+        // Daily / weekly are stored as provider-native candles for deep TradingView-like history.
+        'native_timeframes' => ['1D', '1W'],
+        'native_initial_years' => (int) env('MARKET_ON_DEMAND_NATIVE_INITIAL_YEARS', 2),
+        'native_max_years' => (int) env('MARKET_ON_DEMAND_NATIVE_MAX_YEARS', 5),
     ],
 
     /*

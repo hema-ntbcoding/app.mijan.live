@@ -532,6 +532,21 @@ class ChartDataService
     }
 
     /**
+     * Calendar buckets needed to fill $limit trading bars (markets are closed overnight/weekends).
+     */
+    protected function symbolWindowBuckets(Timeframe $tf, int $limit): int
+    {
+        $buckets = $limit + 2;
+
+        return match ($tf->unit) {
+            // Indian cash/F&O sessions are ~6h/day on weekdays (~18% of calendar time) → pad 6x.
+            'm', 'h' => $buckets * 6,
+            'd', 'w' => $buckets * 2,
+            default => $buckets,
+        };
+    }
+
+    /**
      * Start of the candle window for a timeframe (calendar-aware for month / year tokens).
      */
     protected function windowStart(CarbonImmutable $to, Timeframe $tf, int $buckets): CarbonImmutable
@@ -571,26 +586,57 @@ class ChartDataService
                 throw new InvalidArgumentException("Unknown instrument [{$instrumentKey}].");
             }
 
-            if ($ensureHistory && ! $beforeUtc) {
-                $this->onDemand->ensureHistory($symbol);
+            $native = $this->onDemand->usesNativeTimeframe($symbol, $tf->token);
+
+            if ($ensureHistory) {
+                if (! $beforeUtc) {
+                    $this->onDemand->ensureHistory($symbol, $tf->token, $limit);
+                } else {
+                    $this->onDemand->ensureOlderHistory($symbol, $tf->token, $beforeUtc);
+                }
             }
 
+            $buckets = $this->symbolWindowBuckets($tf, $limit);
             $to = $beforeUtc ? $beforeUtc->subSecond() : CarbonImmutable::now('UTC');
-            $from = $this->windowStart($to, $tf, $limit + 2);
+            $from = $this->windowStart($to, $tf, $buckets);
 
-            $all = $this->aggregator->aggregate($symbol, $tf, $from, $to);
+            $all = $native
+                ? $this->aggregator->native($symbol, $tf, $from, $to)
+                : $this->aggregator->aggregate($symbol, $tf, $from, $to);
 
             if ($all->isEmpty() && ! $beforeUtc) {
+                $sourceTimeframe = $native ? $tf->token : '1m';
                 $latest = MarketCandle::query()
                     ->where('symbol_id', $symbol->id)
-                    ->where('timeframe', '1m')
+                    ->where('timeframe', $sourceTimeframe)
                     ->where('time', '<=', $to)
                     ->max('time');
 
                 if ($latest) {
                     $to = CarbonImmutable::parse($latest, 'UTC');
-                    $from = $this->windowStart($to, $tf, $limit + 2);
-                    $all = $this->aggregator->aggregate($symbol, $tf, $from, $to);
+                    $from = $this->windowStart($to, $tf, $buckets);
+                    $all = $native
+                        ? $this->aggregator->native($symbol, $tf, $from, $to)
+                        : $this->aggregator->aggregate($symbol, $tf, $from, $to);
+                }
+            }
+
+            // Lazy "before" page can land inside an overnight/weekend gap — anchor it to the
+            // latest available candle before that timestamp instead of returning an empty page.
+            if ($all->isEmpty() && $beforeUtc) {
+                $sourceTimeframe = $native ? $tf->token : '1m';
+                $latest = MarketCandle::query()
+                    ->where('symbol_id', $symbol->id)
+                    ->where('timeframe', $sourceTimeframe)
+                    ->where('time', '<=', $to)
+                    ->max('time');
+
+                if ($latest) {
+                    $to = CarbonImmutable::parse($latest, 'UTC');
+                    $from = $this->windowStart($to, $tf, $buckets);
+                    $all = $native
+                        ? $this->aggregator->native($symbol, $tf, $from, $to)
+                        : $this->aggregator->aggregate($symbol, $tf, $from, $to);
                 }
             }
 
@@ -619,8 +665,13 @@ class ChartDataService
             $quotePayload = null;
         }
 
-        $hasMore = $all->count() > $limit;
-        $window = $hasMore ? $all->take(-$limit)->values() : $all->values();
+        $localHasMore = $all->count() > $limit;
+        $window = $localHasMore ? $all->take(-$limit)->values() : $all->values();
+        $hasMore = $localHasMore;
+
+        if (! $hasMore && $window->isNotEmpty() && isset($symbol) && $this->onDemand->enabledFor($symbol)) {
+            $hasMore = $this->onDemand->canFetchOlder($symbol, $tf->token, $window->first()->time);
+        }
 
         return [
             'instrument' => $instrument,

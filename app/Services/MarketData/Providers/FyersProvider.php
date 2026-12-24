@@ -89,6 +89,11 @@ class FyersProvider implements MarketDataProvider
             }
 
             $cursor = $chunkEnd->addSecond();
+
+            // Standard plan allows 5 requests/second — keep multi-chunk deep backfills under it.
+            if ($cursor->lessThanOrEqualTo($toUtc)) {
+                usleep(260000);
+            }
         }
 
         return $candles
@@ -188,32 +193,46 @@ class FyersProvider implements MarketDataProvider
         $config = array_merge((array) config('market.providers.fyers', []), $this->config);
         $clientId = trim((string) ($config['client_id'] ?? ''));
         $token = $this->connections->accessToken();
+        $attempt = 0;
 
-        try {
-            $response = $this->client($clientId, $token)->get($path, $query);
-        } catch (ConnectionException|RequestException $e) {
-            $this->connections->recordError($e->getMessage());
+        while (true) {
+            try {
+                $response = $this->client($clientId, $token)->get($path, $query);
+            } catch (ConnectionException|RequestException $e) {
+                $this->connections->recordError($e->getMessage());
 
-            throw new MarketDataRequestException('Fyers request failed: '.$e->getMessage(), previous: $e);
+                throw new MarketDataRequestException('Fyers request failed: '.$e->getMessage(), previous: $e);
+            }
+
+            $payload = $response->json();
+            $message = is_array($payload) ? (string) ($payload['message'] ?? '') : '';
+            $rateLimited = stripos($message, 'rate limit') !== false
+                || str_contains($message, 'requests/second')
+                || str_contains($message, 'requests per second');
+
+            if ($rateLimited && $attempt < 2) {
+                $attempt++;
+                usleep(450000);
+
+                continue;
+            }
+
+            if (is_array($payload) && (($payload['s'] ?? null) === 'error' || (int) ($payload['code'] ?? 200) !== 200)) {
+                $message = $message !== '' ? $message : 'Fyers API error';
+                $this->connections->recordError($message);
+
+                throw new MarketDataRequestException('Fyers API error: '.$message);
+            }
+
+            if ($response->failed() || ! is_array($payload)) {
+                $message = is_array($payload) ? ($payload['message'] ?? $response->body()) : $response->body();
+                $this->connections->recordError($message);
+
+                throw new MarketDataRequestException('Fyers API error ('.$response->status().'): '.$message);
+            }
+
+            return $payload;
         }
-
-        $payload = $response->json();
-
-        if (is_array($payload) && (($payload['s'] ?? null) === 'error' || (int) ($payload['code'] ?? 200) !== 200)) {
-            $message = (string) ($payload['message'] ?? 'Fyers API error');
-            $this->connections->recordError($message);
-
-            throw new MarketDataRequestException('Fyers API error: '.$message);
-        }
-
-        if ($response->failed() || ! is_array($payload)) {
-            $message = is_array($payload) ? ($payload['message'] ?? $response->body()) : $response->body();
-            $this->connections->recordError($message);
-
-            throw new MarketDataRequestException('Fyers API error ('.$response->status().'): '.$message);
-        }
-
-        return $payload;
     }
 
     protected function client(string $clientId, string $accessToken): PendingRequest
