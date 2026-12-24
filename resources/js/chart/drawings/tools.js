@@ -122,6 +122,45 @@ export function isDrawingTool(tool) {
     return typeof tool === 'string' && Object.prototype.hasOwnProperty.call(DRAWING_TOOLS, tool);
 }
 
+/**
+ * Built-in tool guidance for the AI action layer.
+ * Policy: AI markings must prefer these built-in tools first; a custom drawing is
+ * only allowed when no built-in tool can represent the requested marking.
+ */
+const AI_TOOL_USE_CASES = {
+    trend_line: 'Trendlines, diagonal levels, channels, wedges and harmonic legs (one per segment)',
+    horizontal_line: 'Support/resistance or any horizontal price level; optional custom text with left/center/right alignment',
+    vertical_line: 'Time/event markers, session opens or vertical levels; optional custom text with left/center/right alignment',
+    price_range: 'Measure a move or range (price difference, %, bars, duration)',
+    long_position: 'Long trade idea with entry, target and stop levels (risk/reward box)',
+    short_position: 'Short trade idea with entry, target and stop levels (risk/reward box)',
+    fib_retracement: 'Fibonacci retracement levels between two anchors; ratios are editable',
+    rectangle: 'Supply/demand, order-block, range or zone boxes; supports fill, extendLeft/extendRight and showPriceLabels',
+    circle: 'Elliptical highlights or rounded zones',
+    brush: 'Freehand pencil annotation only when no geometric built-in tool fits',
+    pin_point: 'Exact price/time annotation with price, date/time toggles, optional custom text and auto HR/VR lines',
+    fvg_zone: 'Fair value gap / imbalance zone (bullish or bearish); prefer over a generic rectangle for FVG markings',
+    candle_marker: 'Highlight a specific candle pattern such as hammer, engulfing or doji',
+    text: 'Standalone text note at a price/time coordinate',
+};
+
+export const AI_DRAWING_POLICY = Object.freeze({
+    strategy: 'built-in-first',
+    fallbackTool: 'custom_drawing',
+    fallbackWhen: 'No built-in tool can represent the requested marking, or the user explicitly asks for a custom drawing.',
+});
+
+export function aiDrawingToolCatalog() {
+    return Object.entries(DRAWING_TOOLS).map(([tool, def]) => ({
+        tool,
+        label: def.label,
+        points: def.points,
+        tier: 'built-in',
+        style: Object.keys(TOOL_STYLE[tool] || {}),
+        bestFor: AI_TOOL_USE_CASES[tool] || def.label,
+    }));
+}
+
 export function toolDef(tool) {
     return DRAWING_TOOLS[tool] || null;
 }
