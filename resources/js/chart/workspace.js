@@ -1058,7 +1058,7 @@ export class ChartWorkspace {
         });
         this.undoBtn?.addEventListener('click', () => this.engine.undo());
         this.redoBtn?.addEventListener('click', () => this.engine.redo());
-        this.deleteBtn?.addEventListener('click', () => this.engine.deleteSelected());
+        this.deleteBtn?.addEventListener('click', () => this.engine.deleteAll());
         this.propsBtn?.addEventListener('click', () => this.openDrawingProperties());
         this.quickEditBtn?.addEventListener('click', () => this.openDrawingProperties());
         this.scopeBtn?.addEventListener('click', () => this.engine.toggleScope());
@@ -1146,7 +1146,11 @@ export class ChartWorkspace {
         }
 
         if (this.deleteBtn) {
-            this.deleteBtn.disabled = !state.hasSelection;
+            const count = state.count || 0;
+
+            this.deleteBtn.disabled = !state.canClear;
+            this.deleteBtn.title = count > 0 ? `Remove all drawings (${count}) — Ctrl+Z to undo` : 'No drawings to remove';
+            this.deleteBtn.setAttribute('aria-label', count > 0 ? `Remove all drawings (${count})` : 'Remove all drawings');
         }
 
         if (this.propsBtn) {

@@ -147,7 +147,7 @@
                         <button type="button" data-chart-draw-redo disabled title="Redo (Ctrl+Shift+Z)" aria-label="Redo drawing change" class="chart-tool-btn">
                             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 14l5-5-5-5M20 9H10a6 6 0 000 12h4" /></svg>
                         </button>
-                        <button type="button" data-chart-draw-delete disabled title="Delete selected drawing (Del)" aria-label="Delete selected drawing" class="chart-tool-btn">
+                        <button type="button" data-chart-draw-delete disabled title="Remove all drawings — Ctrl+Z to undo" aria-label="Remove all drawings" class="chart-tool-btn">
                             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6.5 7l1 12.5h9l1-12.5M9.5 7V4.5h5V7" /></svg>
                         </button>
                     </div>

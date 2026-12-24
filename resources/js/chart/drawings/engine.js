@@ -268,6 +268,7 @@ export class DrawingEngine {
             selectedTimeframe: selected?.timeframe || null,
             selectedTool: selected?.tool || null,
             count: this.drawings.length,
+            canClear: this.drawings.length > 0,
         };
     }
 
@@ -1449,6 +1450,39 @@ export class DrawingEngine {
         this.removeDrawing(drawing, true);
     }
 
+    /**
+     * Removes every drawing on the instrument as one undoable action (Ctrl+Z brings them all back).
+     */
+    deleteAll() {
+        if (this.drawings.length === 0) {
+            return 0;
+        }
+
+        this.closeTextEditor(true);
+        this.cancelDraft(false);
+        this.cancelDrag();
+        this.settingsPreview = null;
+
+        const snapshots = this.drawings.map(cloneDrawing);
+
+        this.drawings = [];
+        this.selectedId = null;
+
+        this.pushAction({ type: 'deleteAll', drawings: snapshots });
+        this.redraw();
+
+        // Pending (unsaved) drawings still have a temp id — persistCreate deletes them once saved.
+        snapshots.forEach((snapshot) => {
+            if (snapshot.id > 0) {
+                this.persistDelete(snapshot.id);
+            }
+        });
+
+        this.host.notify?.(`${snapshots.length} drawing${snapshots.length === 1 ? '' : 's'} removed · Ctrl+Z to undo`);
+
+        return snapshots.length;
+    }
+
     toggleScope() {
         const drawing = this.selected;
 
@@ -1892,6 +1926,26 @@ export class DrawingEngine {
                     this.removeLocalById(drawing.id);
                     await this.persistDelete(drawing.id);
                 }
+            }
+        } else if (action.type === 'deleteAll') {
+            if (direction === 'undo') {
+                for (const snapshot of action.drawings) {
+                    await this.recreate(null, snapshot);
+                }
+
+                this.selectedId = null;
+                this.redraw();
+                this.emit();
+            } else {
+                const current = this.drawings.map(cloneDrawing);
+
+                this.closeTextEditor(true);
+                this.settingsPreview = null;
+                this.drawings = [];
+                this.selectedId = null;
+                this.redraw();
+                this.emit();
+                await Promise.all(current.filter((snapshot) => snapshot.id > 0).map((snapshot) => this.persistDelete(snapshot.id)));
             }
         } else if (action.type === 'update') {
             const snapshot = direction === 'undo' ? action.before : action.after;
