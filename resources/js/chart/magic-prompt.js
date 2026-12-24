@@ -1147,7 +1147,7 @@ export class MagicPromptBox {
         this.streamingReply = null;
         this.thinking = false;
         this.setMascotState('success');
-        this.setStatus(data?.model ? `Mijan AI · ${data.model}` : 'Mijan AI · response ready');
+        this.setStatus('Mijan AI · ready');
         this.syncComposer();
         this.scrollMessagesToBottom();
         clearTimeout(this.stateResetTimer);

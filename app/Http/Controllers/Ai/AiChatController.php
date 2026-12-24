@@ -23,11 +23,8 @@ class AiChatController extends Controller
         $config = $settings->config();
 
         if (! $config->configured()) {
-            $message = $config->enabled
-                ? 'Mijan AI abhi configure nahi hua. Admin → AI Settings me DeepSeek API key add karo.'
-                : 'Mijan AI admin se abhi disabled hai.';
-
-            return response()->json(['message' => $message], 503);
+            // Never expose provider/model details to traders — keep the Mijan AI white-label experience.
+            return response()->json(['message' => 'Mijan AI abhi available nahi hai. Thodi der baad try karo.'], 503);
         }
 
         $prompt = trim((string) $request->input('message', ''));
@@ -42,7 +39,7 @@ class AiChatController extends Controller
         $messages = $chat->buildMessages($conversation, $prompt, $normalizedImages, $context, $candles);
         $userMessage = $chat->recordUserMessage($conversation, $prompt, $normalizedImages);
 
-        return $this->streamResponse($config, $conversation, $userMessage, $messages, $chat);
+        return $this->streamResponse($config, $conversation, $userMessage, $messages, $chat, (bool) $request->user()?->isAdmin());
     }
 
     /**
@@ -54,8 +51,9 @@ class AiChatController extends Controller
         AiMessage $userMessage,
         array $messages,
         AiChatService $chat,
+        bool $detailedErrors = false,
     ): StreamedResponse {
-        return response()->stream(function () use ($config, $conversation, $userMessage, $messages, $chat) {
+        return response()->stream(function () use ($config, $conversation, $userMessage, $messages, $chat, $detailedErrors) {
             ignore_user_abort(true);
             @ini_set('zlib.output_compression', '0');
 
@@ -94,9 +92,9 @@ class AiChatController extends Controller
                     'usage' => $result['usage'] ?? [],
                 ]);
             } catch (Throwable $e) {
-                $message = $e instanceof AiException
+                $message = ($detailedErrors && $e instanceof AiException)
                     ? $e->getMessage()
-                    : 'Mijan AI se reply nahi aa paya. Thodi der baad try karo.';
+                    : 'Mijan AI abhi jawab nahi de paya. Thodi der baad try karo.';
 
                 Log::error('Mijan AI chat failed', [
                     'conversation_id' => $conversation->id,

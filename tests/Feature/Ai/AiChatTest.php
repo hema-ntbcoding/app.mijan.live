@@ -142,14 +142,14 @@ class AiChatTest extends TestCase
         $this->actingAs($this->trader)
             ->postJson(route('ai.chat'), ['message' => 'Hello'])
             ->assertStatus(503)
-            ->assertJsonPath('message', 'Mijan AI abhi configure nahi hua. Admin → AI Settings me DeepSeek API key add karo.');
+            ->assertJsonPath('message', 'Mijan AI abhi available nahi hai. Thodi der baad try karo.');
 
         $this->configureAi(['is_enabled' => false]);
 
         $this->actingAs($this->trader)
             ->postJson(route('ai.chat'), ['message' => 'Hello'])
             ->assertStatus(503)
-            ->assertJsonPath('message', 'Mijan AI admin se abhi disabled hai.');
+            ->assertJsonPath('message', 'Mijan AI abhi available nahi hai. Thodi der baad try karo.');
     }
 
     public function test_chat_request_validates_prompt_and_image_payloads(): void
@@ -254,6 +254,15 @@ class AiChatTest extends TestCase
                 && array_key_exists('temperature', $data)
                 && ! array_key_exists('tools', $data)
                 && str_contains($system, 'You are Mijan AI')
+                && str_contains($system, '## Scope lock')
+                && str_contains($system, 'REFUSE every other request')
+                && str_contains($system, 'Address them naturally by their first name')
+                && str_contains($system, 'Name: '.trim($this->trader->first_name.' '.$this->trader->last_name).' (first name: '.$this->trader->first_name.')')
+                && str_contains($system, 'Username: '.$this->trader->username)
+                && str_contains($system, 'Role: Trader')
+                && str_contains($system, 'User code: '.$this->trader->user_code)
+                && str_contains($system, 'Account status: active')
+                && ! str_contains($system, (string) $this->trader->email)
                 && str_contains($system, 'NSE:SBIN-EQ')
                 && str_contains($system, 'State Bank of India')
                 && str_contains($system, 'Timeframe: 5m')
@@ -377,7 +386,8 @@ class AiChatTest extends TestCase
         $events = $this->parseSse($response->streamedContent());
 
         $this->assertSame(['meta', 'error'], array_column($events, 'event'));
-        $this->assertStringContainsString('API key invalid', $events[1]['data']['message']);
+        $this->assertSame('Mijan AI abhi jawab nahi de paya. Thodi der baad try karo.', $events[1]['data']['message']);
+        $this->assertStringNotContainsString('DeepSeek', $events[1]['data']['message']);
 
         $this->assertDatabaseCount('ai_conversations', 1);
         $this->assertDatabaseCount('ai_messages', 1);

@@ -1,5 +1,14 @@
-{{-- Mijan AI — floating mascot + Magic Prompt Box (UI shell; model gateway attaches in the next step) --}}
-<div data-ai-layer class="ai-layer">
+@php
+    $aiUser = auth()->user();
+    $aiUserName = trim((string) ($aiUser?->first_name ?? ''));
+
+    if ($aiUserName === '') {
+        $aiUserName = trim((string) ($aiUser?->username ?? ''));
+    }
+@endphp
+
+{{-- Mijan AI — floating mascot + Magic Prompt Box (streaming chat via server-side gateway) --}}
+<div data-ai-layer class="ai-layer" data-ai-user-name="{{ $aiUserName }}">
 
     {{-- Floating brand mascot: eyes follow the cursor, click opens the prompt box --}}
     <button type="button" data-ai-mascot class="ai-mascot" aria-label="Ask Mijan AI" aria-expanded="false" aria-controls="mijan-ai-prompt" title="Ask Mijan AI · Space + M" data-state="idle">
@@ -100,7 +109,7 @@
                     <span class="ai-welcome__orb-ring"></span>
                     <span class="ai-welcome__orb-core">✦</span>
                 </div>
-                <p class="ai-welcome__title">What should I mark on this chart?</p>
+                <p class="ai-welcome__title" data-ai-welcome-title>{{ $aiUserName !== '' ? 'Hi '.$aiUserName.', what should I mark on this chart?' : 'What should I mark on this chart?' }}</p>
                 <p class="ai-welcome__text">I can scan price action, find zones and place markings using your built-in chart tools.</p>
                 <div class="ai-suggestions" data-ai-suggestions>
                     <button type="button" class="ai-suggestion" data-ai-suggestion="Mark FVG zones on the visible chart">

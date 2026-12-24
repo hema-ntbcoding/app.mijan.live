@@ -119,6 +119,17 @@ class ChartPageTest extends TestCase
             ->assertSee('BTCUSDT', false);
     }
 
+    public function test_chart_prompt_welcome_greets_the_logged_in_user_by_first_name(): void
+    {
+        $trader = User::factory()->create(['role' => 'trader', 'first_name' => 'Rahul', 'last_name' => 'Sharma']);
+
+        $this->actingAs($trader)
+            ->get('/trader/chart')
+            ->assertOk()
+            ->assertSee('data-ai-user-name="Rahul"', false)
+            ->assertSee('Hi Rahul, what should I mark on this chart?');
+    }
+
     public function test_admin_can_open_the_chart_page(): void
     {
         $admin = User::factory()->admin()->create();
