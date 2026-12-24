@@ -1,6 +1,12 @@
 const PROMPT_POSITION_KEY = 'mijan:ai:prompt-position';
+const PROMPT_SIZE_KEY = 'mijan:ai:prompt-size';
 const MASCOT_POSITION_KEY = 'mijan:ai:mascot-position';
 const MOBILE_BREAKPOINT = 640;
+const BASE_PROMPT_WIDTH = 384;
+const MIN_PROMPT_WIDTH = 300;
+const MIN_PROMPT_HEIGHT = 300;
+const MIN_FONT_SCALE = 0.86;
+const MAX_FONT_SCALE = 1.26;
 const MAX_TEXTAREA_HEIGHT = 118;
 const MAX_ATTACHMENTS = 4;
 const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
@@ -37,6 +43,7 @@ export class MagicPromptBox {
         this.attachBtn = this.layer?.querySelector('[data-ai-attach]');
         this.fileInput = this.layer?.querySelector('[data-ai-file-input]');
         this.attachErrorEl = this.layer?.querySelector('[data-ai-attach-error]');
+        this.resizeHandles = [...(this.layer?.querySelectorAll('[data-ai-resize]') || [])];
         this.symbolLabelEl = this.layer?.querySelector('[data-ai-context-symbol-label]');
         this.timeframeLabelEl = this.layer?.querySelector('[data-ai-context-timeframe-label]');
 
@@ -49,6 +56,8 @@ export class MagicPromptBox {
         this.pendingLook = null;
         this.mascotDrag = null;
         this.panelDrag = null;
+        this.panelResize = null;
+        this.fontScale = 1;
         this.suppressMascotClick = false;
         this.resizeFrame = null;
         this.reactTimer = null;
@@ -105,6 +114,8 @@ export class MagicPromptBox {
         this.mascot.addEventListener('pointerdown', (event) => this.startMascotDrag(event));
 
         this.header?.addEventListener('pointerdown', (event) => this.startPanelDrag(event));
+        this.onPanelResizeStart = (event) => this.startPanelResize(event, event.currentTarget?.dataset.aiResize || 'br');
+        this.resizeHandles.forEach((handle) => handle.addEventListener('pointerdown', this.onPanelResizeStart));
         this.closeBtn?.addEventListener('click', () => this.close({ focusMascot: true }));
         this.resetBtn?.addEventListener('click', () => this.resetConversation());
 
@@ -322,7 +333,7 @@ export class MagicPromptBox {
         this.mascot.setAttribute('aria-expanded', 'true');
         this.layer.classList.add('is-prompt-open');
         this.syncContext();
-        this.applyPromptPosition();
+        this.applyPromptLayout();
         this.setMascotState('listening');
         this.setStatus('Chart copilot · ready');
 
@@ -1043,24 +1054,106 @@ export class MagicPromptBox {
         return { left: x, top: y };
     }
 
-    applyPromptPosition() {
+    setFontScale(scale) {
+        if (!this.panel) {
+            return;
+        }
+
+        const next = Math.round(this.clamp(scale, MIN_FONT_SCALE, MAX_FONT_SCALE) * 1000) / 1000;
+
+        if (next === this.fontScale) {
+            return;
+        }
+
+        this.fontScale = next;
+        this.panel.style.setProperty('--ai-scale', String(next));
+    }
+
+    updateFontScale(width = this.panel?.offsetWidth) {
+        if (!width) {
+            return;
+        }
+
+        this.setFontScale(width / BASE_PROMPT_WIDTH);
+    }
+
+    clearPanelSize() {
+        if (!this.panel) {
+            return;
+        }
+
+        this.panel.style.width = '';
+        this.panel.style.height = '';
+        this.panel.style.maxHeight = '';
+        this.setFontScale(1);
+    }
+
+    setPanelSize(width, height) {
+        if (!this.panel) {
+            return null;
+        }
+
+        const maxWidth = Math.max(200, this.layer.clientWidth - 8);
+        const maxHeight = Math.max(220, this.layer.clientHeight - 8);
+        const minWidth = Math.min(MIN_PROMPT_WIDTH, maxWidth);
+        const minHeight = Math.min(MIN_PROMPT_HEIGHT, maxHeight);
+        const nextWidth = this.clamp(width, minWidth, maxWidth);
+        const nextHeight = this.clamp(height, minHeight, maxHeight);
+
+        this.panel.style.width = `${nextWidth}px`;
+        this.panel.style.height = `${nextHeight}px`;
+        this.panel.style.maxHeight = 'none';
+        this.updateFontScale(nextWidth);
+
+        return { width: nextWidth, height: nextHeight };
+    }
+
+    normalizeDefaultPanelPosition() {
+        if (!this.panel) {
+            return;
+        }
+
+        const layerRect = this.layer.getBoundingClientRect();
+        const panelRect = this.panel.getBoundingClientRect();
+
+        this.positionPrompt(panelRect.left - layerRect.left, panelRect.top - layerRect.top);
+    }
+
+    applyPromptLayout() {
         if (!this.panel) {
             return;
         }
 
         if (this.isMobile()) {
+            this.clearPanelSize();
             this.clearPanelInlinePosition();
+            this.setFontScale(1);
 
             return;
         }
 
-        const saved = this.readStore(PROMPT_POSITION_KEY);
+        const savedSize = this.readStore(PROMPT_SIZE_KEY);
+        const savedPos = this.readStore(PROMPT_POSITION_KEY);
+        const hasSavedSize = savedSize && Number.isFinite(savedSize.width) && Number.isFinite(savedSize.height);
+        const hasSavedPos = savedPos && Number.isFinite(savedPos.left) && Number.isFinite(savedPos.top);
 
-        if (saved && Number.isFinite(saved.left) && Number.isFinite(saved.top)) {
-            this.positionPrompt(saved.left, saved.top);
+        if (hasSavedSize) {
+            this.setPanelSize(savedSize.width, savedSize.height);
+        } else {
+            this.clearPanelSize();
+        }
+
+        if (hasSavedPos) {
+            this.positionPrompt(savedPos.left, savedPos.top);
         } else {
             this.clearPanelInlinePosition();
+
+            if (hasSavedSize) {
+                this.normalizeDefaultPanelPosition();
+            }
         }
+
+        this.updateFontScale();
     }
 
     positionMascot(left, top) {
@@ -1095,11 +1188,23 @@ export class MagicPromptBox {
     }
 
     clampInlinePositions() {
-        if (!this.layer) {
+        if (!this.layer || this.panelResize) {
             return;
         }
 
         if (this.panel && this.isOpen && !this.isMobile()) {
+            const width = Number.parseFloat(this.panel.style.width);
+            const height = Number.parseFloat(this.panel.style.height);
+
+            if (Number.isFinite(width) && Number.isFinite(height)) {
+                const applied = this.setPanelSize(width, height);
+                const savedSize = this.readStore(PROMPT_SIZE_KEY);
+
+                if (savedSize && applied) {
+                    this.writeStore(PROMPT_SIZE_KEY, applied);
+                }
+            }
+
             const left = Number.parseFloat(this.panel.style.left);
             const top = Number.parseFloat(this.panel.style.top);
 
@@ -1134,12 +1239,123 @@ export class MagicPromptBox {
         }
 
         if (this.isMobile()) {
+            this.clearPanelSize();
             this.clearPanelInlinePosition();
+            this.setFontScale(1);
         } else if (this.isOpen) {
-            this.applyPromptPosition();
+            this.applyPromptLayout();
         }
 
         this.applyMascotPosition();
+    }
+
+    startPanelResize(event, direction = 'br') {
+        if (this.isMobile() || !this.panel || (event.pointerType === 'mouse' && event.button !== 0)) {
+            return;
+        }
+
+        event.preventDefault();
+        event.stopPropagation();
+
+        const layerRect = this.layer.getBoundingClientRect();
+        const panelRect = this.panel.getBoundingClientRect();
+        const left = panelRect.left - layerRect.left;
+        const top = panelRect.top - layerRect.top;
+
+        this.panelResize = {
+            direction,
+            pointerId: event.pointerId,
+            startX: event.clientX,
+            startY: event.clientY,
+            startWidth: panelRect.width,
+            startHeight: panelRect.height,
+            left,
+            top,
+            right: left + panelRect.width,
+            bottom: top + panelRect.height,
+            last: null,
+        };
+
+        this.panel.style.left = `${left}px`;
+        this.panel.style.top = `${top}px`;
+        this.panel.style.right = 'auto';
+        this.panel.style.bottom = 'auto';
+        this.panel.style.width = `${panelRect.width}px`;
+        this.panel.style.height = `${panelRect.height}px`;
+        this.panel.style.maxHeight = 'none';
+        this.panel.classList.add('is-resizing');
+        this.layer.classList.add('is-resizing');
+
+        const onMove = (moveEvent) => {
+            if (!this.panelResize || moveEvent.pointerId !== this.panelResize.pointerId) {
+                return;
+            }
+
+            const dx = moveEvent.clientX - this.panelResize.startX;
+            const dy = moveEvent.clientY - this.panelResize.startY;
+            let nextLeft = this.panelResize.left;
+            let nextTop = this.panelResize.top;
+            let maxWidth;
+            let maxHeight;
+            let width;
+            let height;
+
+            if (this.panelResize.direction === 'tl') {
+                maxWidth = Math.max(200, this.panelResize.right);
+                maxHeight = Math.max(220, this.panelResize.bottom);
+                const minWidth = Math.min(MIN_PROMPT_WIDTH, maxWidth);
+                const minHeight = Math.min(MIN_PROMPT_HEIGHT, maxHeight);
+                width = this.clamp(this.panelResize.startWidth - dx, minWidth, maxWidth);
+                height = this.clamp(this.panelResize.startHeight - dy, minHeight, maxHeight);
+                nextLeft = this.panelResize.right - width;
+                nextTop = this.panelResize.bottom - height;
+            } else {
+                maxWidth = Math.max(200, this.layer.clientWidth - this.panelResize.left);
+                maxHeight = Math.max(220, this.layer.clientHeight - this.panelResize.top);
+                const minWidth = Math.min(MIN_PROMPT_WIDTH, maxWidth);
+                const minHeight = Math.min(MIN_PROMPT_HEIGHT, maxHeight);
+                width = this.clamp(this.panelResize.startWidth + dx, minWidth, maxWidth);
+                height = this.clamp(this.panelResize.startHeight + dy, minHeight, maxHeight);
+            }
+
+            this.panel.style.left = `${nextLeft}px`;
+            this.panel.style.top = `${nextTop}px`;
+            this.panel.style.width = `${width}px`;
+            this.panel.style.height = `${height}px`;
+            this.panel.style.maxHeight = 'none';
+            this.updateFontScale(width);
+            this.panelResize.last = { width, height, left: nextLeft, top: nextTop };
+            moveEvent.preventDefault();
+        };
+
+        const onEnd = (endEvent) => {
+            if (this.panelResize && endEvent.pointerId !== this.panelResize.pointerId) {
+                return;
+            }
+
+            window.removeEventListener('pointermove', onMove, true);
+            window.removeEventListener('pointerup', onEnd, true);
+            window.removeEventListener('pointercancel', onEnd, true);
+            this.panel?.classList.remove('is-resizing');
+            this.layer?.classList.remove('is-resizing');
+
+            if (this.panelResize?.last) {
+                this.writeStore(PROMPT_SIZE_KEY, {
+                    width: this.panelResize.last.width,
+                    height: this.panelResize.last.height,
+                });
+                this.writeStore(PROMPT_POSITION_KEY, {
+                    left: this.panelResize.last.left,
+                    top: this.panelResize.last.top,
+                });
+            }
+
+            this.panelResize = null;
+        };
+
+        window.addEventListener('pointermove', onMove, true);
+        window.addEventListener('pointerup', onEnd, true);
+        window.addEventListener('pointercancel', onEnd, true);
     }
 
     startPanelDrag(event) {
@@ -1291,6 +1507,7 @@ export class MagicPromptBox {
         }
 
         this.mascot?.removeEventListener('click', this.onMascotClick);
+        this.resizeHandles.forEach((handle) => handle.removeEventListener('pointerdown', this.onPanelResizeStart));
         this.mascot?.removeEventListener('pointerenter', this.onMascotEnter);
         this.mascot?.removeEventListener('pointerleave', this.onMascotLeave);
         this.attachBtn?.removeEventListener('click', this.onAttachClick);

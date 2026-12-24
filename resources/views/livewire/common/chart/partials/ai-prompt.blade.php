@@ -48,7 +48,6 @@
 
     <section id="mijan-ai-prompt" data-ai-prompt class="ai-prompt" role="dialog" aria-modal="false" aria-labelledby="mijan-ai-title" hidden>
         <header class="ai-prompt__header" data-ai-drag>
-            <span class="ai-prompt__grip" aria-hidden="true"><span></span><span></span><span></span><span></span><span></span><span></span></span>
             <span class="ai-avatar" data-ai-avatar data-state="idle" aria-hidden="true">
                 <svg viewBox="0 0 24 24" fill="none">
                     <circle cx="12" cy="2.8" r="1.5" fill="currentColor" />
@@ -149,5 +148,12 @@
                 <span class="ai-composer__disclaimer">AI can make mistakes</span>
             </div>
         </form>
+
+        <button type="button" data-ai-resize="tl" class="ai-prompt__resize ai-prompt__resize--tl" aria-label="Resize Mijan AI panel from top-left" title="Drag to resize">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" aria-hidden="true"><path d="M5 15L15 5" /><path d="M5 9L9 5" /></svg>
+        </button>
+        <button type="button" data-ai-resize="br" class="ai-prompt__resize ai-prompt__resize--br" aria-label="Resize Mijan AI panel from bottom-right" title="Drag to resize">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" aria-hidden="true"><path d="M8 20L20 8" /><path d="M14 20L20 14" /></svg>
+        </button>
     </section>
 </div>
