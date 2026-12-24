@@ -48,6 +48,28 @@ export function styleCapabilities(tool) {
     return TOOL_STYLE[tool] || {};
 }
 
+/**
+ * Editable anchor coordinates per tool — shown in the properties panel as numeric
+ * price / time fields. Tools whose anchors carry no meaning for one axis hide it
+ * (horizontal line → price only, vertical line → time only), freehand brush has none.
+ */
+export const TOOL_COORDS = {
+    trend_line: [{ label: 'Point 1', price: true, time: true }, { label: 'Point 2', price: true, time: true }],
+    horizontal_line: [{ label: '', price: true, time: false }],
+    vertical_line: [{ label: '', price: false, time: true }],
+    price_range: [{ label: 'Point 1', price: true, time: true }, { label: 'Point 2', price: true, time: true }],
+    long_position: [{ label: 'Entry', price: true, time: true }, { label: 'Target', price: true, time: true }, { label: 'Stop', price: true, time: true }],
+    short_position: [{ label: 'Entry', price: true, time: true }, { label: 'Target', price: true, time: true }, { label: 'Stop', price: true, time: true }],
+    fib_retracement: [{ label: 'Point 1', price: true, time: true }, { label: 'Point 2', price: true, time: true }],
+    rectangle: [{ label: 'Point 1', price: true, time: true }, { label: 'Point 2', price: true, time: true }],
+    circle: [{ label: 'Point 1', price: true, time: true }, { label: 'Point 2', price: true, time: true }],
+    text: [{ label: 'Position', price: true, time: true }],
+};
+
+export function coordinateRows(tool) {
+    return TOOL_COORDS[tool] || [];
+}
+
 export function isDrawingTool(tool) {
     return typeof tool === 'string' && Object.prototype.hasOwnProperty.call(DRAWING_TOOLS, tool);
 }

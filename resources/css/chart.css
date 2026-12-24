@@ -515,3 +515,65 @@ html.chart-fullscreen-lock body {
     accent-color: #10b981;
     cursor: pointer;
 }
+/* Coordinates editor (drawing properties) */
+.chart-prop-point {
+    border: 1px solid #e2e8f0;
+    background-color: #f8fafc;
+    border-radius: 0.625rem;
+    padding: 0.4rem 0.5rem 0.5rem;
+}
+
+.dark .chart-prop-point {
+    border-color: #334155;
+    background-color: #1e293b;
+}
+
+.chart-prop-point-label {
+    display: block;
+    margin-bottom: 0.3rem;
+    font-size: 9px;
+    line-height: 1.1;
+    font-weight: 800;
+    letter-spacing: 0.09em;
+    text-transform: uppercase;
+    color: #64748b;
+}
+
+.dark .chart-prop-point-label {
+    color: #94a3b8;
+}
+
+.chart-prop-point-grid {
+    display: flex;
+    flex-direction: column;
+    gap: 0.4rem;
+}
+
+.chart-prop-field {
+    display: flex;
+    flex-direction: column;
+    gap: 0.15rem;
+    min-width: 0;
+}
+
+.chart-prop-field-label {
+    font-size: 9px;
+    line-height: 1.1;
+    font-weight: 800;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: #94a3b8;
+}
+
+.chart-prop-input--compact {
+    margin-top: 0;
+    height: 1.875rem;
+    padding: 0 0.5rem;
+    font-size: 11px;
+    border-radius: 0.5rem;
+    font-variant-numeric: tabular-nums;
+}
+
+.dark .chart-prop-input {
+    color-scheme: dark;
+}

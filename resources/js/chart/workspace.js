@@ -9,7 +9,7 @@ import {
 import { fetchCandles } from './api';
 import { DrawingEngine } from './drawings/engine';
 import { drawingColor } from './drawings/painter';
-import { COLOR_PALETTE, DEFAULT_FONT_SIZE, clamp, styleCapabilities, toolDef } from './drawings/tools';
+import { COLOR_PALETTE, DEFAULT_FONT_SIZE, clamp, coordinateRows, styleCapabilities, toolDef } from './drawings/tools';
 import { InstrumentPicker } from './instrument-picker';
 import { isDark, palette } from './theme';
 
@@ -1161,6 +1161,9 @@ export class ChartWorkspace {
             textEl: popupEl?.querySelector('[data-chart-prop-text]'),
             fontSizeEl: popupEl?.querySelector('[data-chart-prop-fontsize]'),
             fontSizeValueEl: popupEl?.querySelector('[data-chart-prop-fontsize-value]'),
+            pointsEl: popupEl?.querySelector('[data-chart-prop-points]'),
+            pointInputs: [],
+            coordSignature: null,
             resetBtn: popupEl?.querySelector('[data-chart-prop-reset]'),
         };
 
@@ -1282,14 +1285,21 @@ export class ChartWorkspace {
         const caps = styleCapabilities(drawing.tool);
         const def = toolDef(drawing.tool);
         const hasStyle = Object.values(caps).some(Boolean);
+        const coordRows = coordinateRows(drawing.tool);
 
         if (els.toolEl) {
             els.toolEl.textContent = def?.label || drawing.tool;
         }
 
         els.sections.forEach((section) => {
-            section.hidden = !caps[section.dataset.chartPropSection];
+            const key = section.dataset.chartPropSection;
+
+            section.hidden = key === 'coordinates' ? coordRows.length === 0 : !caps[key];
         });
+
+        if (coordRows.length > 0) {
+            this.syncCoordRows(drawing, coordRows);
+        }
 
         if (els.emptyEl) {
             els.emptyEl.hidden = hasStyle;
@@ -1329,6 +1339,156 @@ export class ChartWorkspace {
             els.fontSizeEl.value = String(fontSize);
         }
         this.updateFontSizeReadout(fontSize);
+    }
+
+    syncCoordRows(drawing, rows) {
+        const els = this.propEls;
+
+        if (!els?.pointsEl) {
+            return;
+        }
+
+        const signature = rows.map((row) => `${row.label}:${row.price ? 1 : 0}${row.time ? 1 : 0}`).join('|');
+
+        if (els.coordSignature !== signature) {
+            this.buildCoordRows(rows);
+            els.coordSignature = signature;
+        }
+
+        els.pointInputs.forEach(({ priceInput, timeInput }, index) => {
+            const point = drawing.points[index];
+
+            if (!point) {
+                return;
+            }
+
+            if (priceInput && document.activeElement !== priceInput) {
+                priceInput.value = this.formatCoordPrice(point.price);
+            }
+
+            if (timeInput && document.activeElement !== timeInput) {
+                timeInput.value = this.formatCoordTime(point.time);
+            }
+        });
+    }
+
+    buildCoordRows(rows) {
+        const els = this.propEls;
+
+        if (!els?.pointsEl) {
+            return;
+        }
+
+        els.pointsEl.textContent = '';
+        els.pointInputs = [];
+
+        rows.forEach((row, index) => {
+            const block = document.createElement('div');
+
+            block.className = 'chart-prop-point';
+
+            if (row.label) {
+                const title = document.createElement('span');
+
+                title.className = 'chart-prop-point-label';
+                title.textContent = row.label;
+                block.appendChild(title);
+            }
+
+            const grid = document.createElement('div');
+
+            grid.className = 'chart-prop-point-grid';
+
+            let priceInput = null;
+            let timeInput = null;
+
+            if (row.price) {
+                const field = document.createElement('label');
+                const cap = document.createElement('span');
+
+                field.className = 'chart-prop-field';
+                cap.className = 'chart-prop-field-label';
+                cap.textContent = 'Price';
+
+                priceInput = document.createElement('input');
+                priceInput.type = 'number';
+                priceInput.step = 'any';
+                priceInput.inputMode = 'decimal';
+                priceInput.autocomplete = 'off';
+                priceInput.className = 'chart-prop-input chart-prop-input--compact';
+                priceInput.setAttribute('aria-label', `${row.label || 'Point'} price`);
+                priceInput.addEventListener('change', () => this.commitCoordPrice(index, priceInput));
+
+                field.append(cap, priceInput);
+                grid.appendChild(field);
+            }
+
+            if (row.time) {
+                const field = document.createElement('label');
+                const cap = document.createElement('span');
+
+                field.className = 'chart-prop-field';
+                cap.className = 'chart-prop-field-label';
+                cap.textContent = 'Time (UTC)';
+
+                timeInput = document.createElement('input');
+                timeInput.type = 'datetime-local';
+                timeInput.step = '60';
+                timeInput.className = 'chart-prop-input chart-prop-input--compact';
+                timeInput.setAttribute('aria-label', `${row.label || 'Point'} time (UTC)`);
+                timeInput.addEventListener('change', () => this.commitCoordTime(index, timeInput));
+
+                field.append(cap, timeInput);
+                grid.appendChild(field);
+            }
+
+            block.appendChild(grid);
+            els.pointsEl.appendChild(block);
+            els.pointInputs.push({ priceInput, timeInput });
+        });
+    }
+
+    formatCoordPrice(price) {
+        const value = Number(price);
+
+        return Number.isFinite(value) ? String(Math.round(value * 1e8) / 1e8) : '';
+    }
+
+    formatCoordTime(time) {
+        const value = Number(time);
+
+        return Number.isFinite(value) ? new Date(value * 1000).toISOString().slice(0, 16) : '';
+    }
+
+    commitCoordPrice(index, input) {
+        const drawing = this.engine?.selected;
+        const point = drawing?.points?.[index];
+
+        if (!drawing || !point) {
+            return;
+        }
+
+        const value = Number(input.value);
+
+        if (input.value === '' || !Number.isFinite(value) || !this.engine.applySelectedPoint(index, { price: value })) {
+            input.value = this.formatCoordPrice(point.price);
+        }
+    }
+
+    commitCoordTime(index, input) {
+        const drawing = this.engine?.selected;
+        const point = drawing?.points?.[index];
+
+        if (!drawing || !point) {
+            return;
+        }
+
+        const match = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/.exec(input.value || '');
+        const seconds = match ? Math.round(Date.UTC(+match[1], +match[2] - 1, +match[3], +match[4], +match[5]) / 1000) : NaN;
+
+        if (!match || !this.engine.applySelectedPoint(index, { time: seconds })) {
+            input.value = this.formatCoordTime(point.time);
+        }
     }
 
     updateColorReadout(color) {

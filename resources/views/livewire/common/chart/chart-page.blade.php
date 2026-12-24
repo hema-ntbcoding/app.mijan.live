@@ -205,7 +205,7 @@
 
                     <div class="chart-props space-y-4">
                         <p data-chart-prop-empty hidden class="rounded-xl border border-dashed border-slate-200 bg-slate-50 px-3 py-2.5 text-[11px] font-semibold text-slate-500 dark:border-slate-700 dark:bg-slate-800/60 dark:text-slate-400">
-                            Is drawing me style options nahi hain — ise drag karke position adjust kar sakte ho.
+                            Is drawing me style options nahi hain — coordinates niche se (ya drag karke) position adjust karo.
                         </p>
 
                         <section data-chart-prop-section="color" hidden>
@@ -253,6 +253,11 @@
                                 <span data-chart-prop-fontsize-value class="rounded bg-slate-200/70 px-1.5 py-0.5 text-[10px] font-black text-slate-600 tabular-nums dark:bg-slate-700/60 dark:text-slate-200">12px</span>
                             </div>
                             <input id="chart-prop-fontsize" type="range" min="10" max="32" step="1" value="12" data-chart-prop-fontsize class="chart-prop-range" aria-label="Font size" />
+                        </section>
+
+                        <section data-chart-prop-section="coordinates" hidden>
+                            <span class="chart-prop-label">Coordinates</span>
+                            <div data-chart-prop-points class="mt-1.5 space-y-1.5"></div>
                         </section>
                     </div>
 

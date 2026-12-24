@@ -1290,6 +1290,54 @@ export class DrawingEngine {
         this.persistUpdate(drawing);
     }
 
+    /**
+     * Update one anchor point of the selected drawing (properties panel price / time fields).
+     * Returns false when the patch is invalid so the panel can revert the input.
+     */
+    applySelectedPoint(index, patch) {
+        const drawing = this.selected;
+        const point = drawing?.points?.[index];
+
+        if (!drawing || !point || !patch) {
+            return false;
+        }
+
+        const next = { ...point };
+
+        if (patch.price !== undefined) {
+            const price = Number(patch.price);
+
+            if (!Number.isFinite(price) || price <= 0 || price > 1e9) {
+                return false;
+            }
+
+            next.price = price;
+        }
+
+        if (patch.time !== undefined) {
+            const time = Math.round(Number(patch.time));
+
+            if (!Number.isFinite(time) || time < 0 || time > 4102444800) {
+                return false;
+            }
+
+            next.time = time;
+        }
+
+        if (next.price === point.price && next.time === point.time) {
+            return true;
+        }
+
+        const before = cloneDrawing(drawing);
+        drawing.points[index] = next;
+        this.recordSettingsChange(drawing, before);
+        this.redraw();
+        this.emit();
+        this.persistUpdate(drawing);
+
+        return true;
+    }
+
     commitSelectedSettings() {
         const drawing = this.selected;
         const preview = this.settingsPreview;
