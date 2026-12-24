@@ -169,10 +169,9 @@
                     </button>
                 </div>
 
-                {{-- Auto / Free mode switch: parked in the empty bottom-right axis corner (below the last price label) so it no longer covers the plot --}}
+                {{-- Auto / Free mode button: compact single-label button in the bottom-right axis corner — shows only the mode you'll switch TO (Auto active → shows "Free"; Free active → shows "Auto") --}}
                 <div data-chart-mode-controls class="chart-view-controls chart-mode-corner absolute z-20" role="group" aria-label="Chart scale mode">
                     <button type="button" data-chart-view-mode-toggle role="switch" aria-checked="true" aria-label="Chart mode: Auto — click for Free" title="Auto mode — price scale auto-fit + latest candle pe aligned · click for Free mode" class="chart-mode-switch">
-                        <span class="chart-mode-switch__thumb" aria-hidden="true"></span>
                         <span class="chart-mode-switch__label" data-chart-mode-label="auto">Auto</span>
                         <span class="chart-mode-switch__label" data-chart-mode-label="free">Free</span>
                     </button>

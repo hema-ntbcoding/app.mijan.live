@@ -75,6 +75,9 @@ class ChartPageTest extends TestCase
             ->assertSee('data-chart-mode-controls', false)
             ->assertSee('chart-mode-corner', false)
             ->assertSee('data-chart-view-mode-toggle', false)
+            ->assertSee('data-chart-mode-label="auto"', false)
+            ->assertSee('data-chart-mode-label="free"', false)
+            ->assertDontSee('chart-mode-switch__thumb', false)
             ->assertDontSee('data-chart-timezone', false)
             ->assertDontSee('data-chart-countdown', false)
             ->assertSee('BTCUSDT', false);
