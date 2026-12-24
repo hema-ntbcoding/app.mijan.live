@@ -35,6 +35,10 @@ class AiChatRequest extends FormRequest
             'candles.*.volume' => ['nullable', 'numeric'],
             'images' => ['nullable', 'array', 'max:'.$maxImages],
             'images.*' => ['string', 'max:8000000'],
+            'tool_results' => ['nullable', 'array', 'max:12'],
+            'tool_results.*.tool_call_id' => ['required_with:tool_results', 'string', 'max:120'],
+            'tool_results.*.name' => ['nullable', 'string', 'max:80'],
+            'tool_results.*.is_error' => ['nullable', 'boolean'],
         ];
     }
 
@@ -47,8 +51,9 @@ class AiChatRequest extends FormRequest
 
             $message = trim((string) $this->input('message', ''));
             $images = (array) $this->input('images', []);
+            $toolResults = (array) $this->input('tool_results', []);
 
-            if ($message === '' && $images === []) {
+            if ($message === '' && $images === [] && $toolResults === []) {
                 $validator->errors()->add('message', 'Kuch likho ya reference image attach karo.');
             }
         });

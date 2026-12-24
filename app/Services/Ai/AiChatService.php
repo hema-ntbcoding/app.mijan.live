@@ -117,6 +117,7 @@ class AiChatService
         array $context,
         array $candles,
         ?int $excludeMessageId = null,
+        bool $appendUserMessage = true,
     ): array {
         $messages = [
             ['role' => 'system', 'content' => $this->systemPrompt($context, $candles, $conversation->user)],
@@ -125,19 +126,128 @@ class AiChatService
         $historyLimit = max(1, (int) config('ai.chat.history_messages', 16));
         $query = AiMessage::query()
             ->where('ai_conversation_id', $conversation->id)
-            ->whereIn('role', ['user', 'assistant'])
+            ->whereIn('role', ['user', 'assistant', 'tool'])
             ->orderByDesc('id')
-            ->limit($historyLimit);
+            ->limit(max(60, $historyLimit * 3));
 
         if ($excludeMessageId) {
             $query->where('id', '!=', $excludeMessageId);
         }
 
-        foreach ($query->get()->reverse() as $message) {
+        $history = $query->get()->reverse()->values();
+
+        // Start from a real user turn so tool-call/tool-result groups are never orphaned.
+        while ($history->isNotEmpty() && $history->first()->role !== 'user') {
+            $history->shift();
+        }
+
+        $history = $history->values();
+        $total = $history->count();
+
+        for ($i = 0; $i < $total; $i++) {
+            $message = $history[$i];
+            $meta = is_array($message->metadata) ? $message->metadata : [];
             $text = trim((string) $message->content);
 
+            if ($message->role === 'assistant') {
+                $toolCalls = is_array($meta['tool_calls'] ?? null) ? array_values($meta['tool_calls']) : [];
+
+                if ($toolCalls !== []) {
+                    $expectedIds = [];
+                    $validCalls = true;
+
+                    foreach ($toolCalls as $call) {
+                        $callId = (string) ($call['id'] ?? '');
+
+                        if ($callId === '') {
+                            $validCalls = false;
+                            break;
+                        }
+
+                        $expectedIds[] = $callId;
+                    }
+
+                    $toolMessages = [];
+                    $next = $i + 1;
+
+                    while ($next < $total && $history[$next]->role === 'tool') {
+                        $toolMeta = is_array($history[$next]->metadata) ? $history[$next]->metadata : [];
+                        $toolCallId = (string) ($toolMeta['tool_call_id'] ?? '');
+
+                        if ($toolCallId !== '' && ! isset($toolMessages[$toolCallId])) {
+                            $toolMessages[$toolCallId] = $history[$next];
+                        }
+
+                        $next++;
+                    }
+
+                    $complete = $validCalls && $expectedIds !== [] && count($expectedIds) === count(array_unique($expectedIds));
+
+                    if ($complete) {
+                        foreach ($expectedIds as $expectedId) {
+                            if (! isset($toolMessages[$expectedId])) {
+                                $complete = false;
+                                break;
+                            }
+                        }
+                    }
+
+                    // Only replay tool rounds that have every result; interrupted rounds are skipped safely.
+                    if ($complete) {
+                        $assistant = [
+                            'role' => 'assistant',
+                            'content' => $text !== '' ? $text : null,
+                            'tool_calls' => $toolCalls,
+                        ];
+
+                        if (isset($meta['reasoning_content']) && is_string($meta['reasoning_content'])) {
+                            $assistant['reasoning_content'] = $meta['reasoning_content'];
+                        }
+
+                        $messages[] = $assistant;
+
+                        foreach ($expectedIds as $expectedId) {
+                            $toolMessage = $toolMessages[$expectedId];
+                            $toolText = trim((string) $toolMessage->content);
+
+                            $messages[] = [
+                                'role' => 'tool',
+                                'tool_call_id' => $expectedId,
+                                'content' => $toolText !== '' ? $toolText : '{}',
+                            ];
+                        }
+                    }
+
+                    $i = $next - 1;
+
+                    continue;
+                }
+
+                if ($text === '') {
+                    continue;
+                }
+
+                $assistant = [
+                    'role' => 'assistant',
+                    'content' => $text,
+                ];
+
+                if (isset($meta['reasoning_content']) && is_string($meta['reasoning_content'])) {
+                    $assistant['reasoning_content'] = $meta['reasoning_content'];
+                }
+
+                $messages[] = $assistant;
+
+                continue;
+            }
+
+            if ($message->role === 'tool') {
+                // Stray tool result without a complete assistant tool-call turn.
+                continue;
+            }
+
             if ($text === '') {
-                if ($message->role === 'user' && ! empty($message->attachments)) {
+                if (! empty($message->attachments)) {
                     $text = '[User attached a reference image]';
                 } else {
                     continue;
@@ -145,17 +255,141 @@ class AiChatService
             }
 
             $messages[] = [
-                'role' => $message->role,
+                'role' => 'user',
                 'content' => $text,
             ];
         }
 
-        $messages[] = [
-            'role' => 'user',
-            'content' => $this->currentUserContent($prompt, $images),
-        ];
+        if ($appendUserMessage) {
+            $messages[] = [
+                'role' => 'user',
+                'content' => $this->currentUserContent($prompt, $images),
+            ];
+        }
 
         return $messages;
+    }
+
+    public function findOwnedConversation(User $user, int $conversationId): ?AiConversation
+    {
+        return AiConversation::query()
+            ->where('user_id', $user->id)
+            ->whereKey($conversationId)
+            ->first();
+    }
+
+    /**
+     * Persist client-executed tool results for the pending tool calls on the latest assistant turn.
+     *
+     * @param  array<int, mixed>  $toolResults
+     */
+    public function recordToolResults(AiConversation $conversation, array $toolResults): void
+    {
+        $pending = $this->pendingToolCalls($conversation);
+
+        if ($pending === []) {
+            throw ValidationException::withMessages(['tool_results' => 'Is conversation me koi pending chart tool call nahi hai.']);
+        }
+
+        $provided = [];
+        $providedIndex = [];
+
+        foreach (array_values($toolResults) as $index => $item) {
+            $id = is_array($item) ? (string) ($item['tool_call_id'] ?? '') : '';
+
+            if ($id === '') {
+                throw ValidationException::withMessages(["tool_results.{$index}.tool_call_id" => 'tool_call_id required hai.']);
+            }
+
+            if (isset($provided[$id])) {
+                throw ValidationException::withMessages(["tool_results.{$index}.tool_call_id" => 'Duplicate tool result mila.']);
+            }
+
+            $provided[$id] = $item;
+            $providedIndex[$id] = $index;
+        }
+
+        $pendingIds = [];
+
+        foreach ($pending as $call) {
+            $id = (string) ($call['id'] ?? '');
+
+            if ($id !== '') {
+                $pendingIds[] = $id;
+            }
+        }
+
+        foreach (array_keys($provided) as $id) {
+            if (! in_array($id, $pendingIds, true)) {
+                $index = $providedIndex[$id] ?? 0;
+
+                throw ValidationException::withMessages(["tool_results.{$index}.tool_call_id" => 'Yeh tool_call_id is conversation ke pending calls se match nahi karta.']);
+            }
+        }
+
+        foreach ($pendingIds as $id) {
+            if (! isset($provided[$id])) {
+                throw ValidationException::withMessages(['tool_results' => 'Har pending tool call ke liye ek result chahiye.']);
+            }
+        }
+
+        foreach ($pending as $call) {
+            $id = (string) ($call['id'] ?? '');
+            $item = $provided[$id] ?? null;
+
+            if (! is_array($item)) {
+                continue;
+            }
+
+            $result = $item['result'] ?? null;
+            $encoded = json_encode($result, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE);
+
+            if (! is_string($encoded)) {
+                $encoded = 'null';
+            }
+
+            if (strlen($encoded) > 16000) {
+                $encoded = substr($encoded, 0, 15990).'...[truncated]';
+            }
+
+            $metadata = [
+                'tool_call_id' => $id,
+                'name' => is_string($item['name'] ?? null) ? Str::limit($item['name'], 80, '') : (string) ($call['function']['name'] ?? ''),
+            ];
+
+            if (! empty($item['is_error'])) {
+                $metadata['is_error'] = true;
+            }
+
+            AiMessage::create([
+                'ai_conversation_id' => $conversation->id,
+                'role' => 'tool',
+                'content' => $encoded,
+                'metadata' => $metadata,
+            ]);
+        }
+
+        $conversation->last_message_at = now();
+        $conversation->save();
+    }
+
+    /**
+     * @return array<int, array<string, mixed>>
+     */
+    protected function pendingToolCalls(AiConversation $conversation): array
+    {
+        $last = AiMessage::query()
+            ->where('ai_conversation_id', $conversation->id)
+            ->orderByDesc('id')
+            ->first();
+
+        if (! $last || $last->role !== 'assistant') {
+            return [];
+        }
+
+        $meta = is_array($last->metadata) ? $last->metadata : [];
+
+        return is_array($meta['tool_calls'] ?? null) ? array_values($meta['tool_calls']) : [];
     }
 
     /**
@@ -197,7 +431,7 @@ class AiChatService
      * Stream the assistant reply through the provider and forward deltas to the SSE emitter.
      *
      * @param  array<int, array<string, mixed>>  $messages
-     * @return array{content: string, reasoning: ?string, usage: array<string, mixed>, finish_reason: ?string, model: string, refusal: ?string}
+     * @return array{content: string, reasoning: ?string, usage: array<string, mixed>, finish_reason: ?string, model: string, refusal: ?string, tool_calls: array<int, array<string, mixed>>}
      */
     public function streamReply(AiConversation $conversation, AiConfig $config, array $messages, callable $emit): array
     {
@@ -206,7 +440,41 @@ class AiChatService
             $messages,
             fn (string $text) => $emit('delta', ['text' => $text]) !== false,
             fn (string $text) => $emit('reasoning', ['text' => $text]) !== false,
+            AiToolCatalog::definitions(),
         );
+    }
+
+    /**
+     * Persist an assistant turn that requested chart tools so its tool_calls can be replayed back to the provider.
+     *
+     * @param  array<string, mixed>  $result
+     */
+    public function completeToolCallMessage(AiConversation $conversation, array $result): AiMessage
+    {
+        $content = trim((string) ($result['content'] ?? ''));
+        $toolCalls = is_array($result['tool_calls'] ?? null) ? array_values($result['tool_calls']) : [];
+
+        $metadata = array_filter([
+            'provider' => $conversation->provider,
+            'model' => $result['model'] ?? $conversation->model,
+            'usage' => $result['usage'] ?? null,
+            'finish_reason' => $result['finish_reason'] ?? 'tool_calls',
+            'tool_calls' => $toolCalls,
+            'reasoning_content' => isset($result['reasoning']) && is_string($result['reasoning']) && $result['reasoning'] !== '' ? $result['reasoning'] : null,
+        ], fn ($value) => $value !== null && $value !== []);
+
+        $assistant = AiMessage::create([
+            'ai_conversation_id' => $conversation->id,
+            'role' => 'assistant',
+            'content' => $content !== '' ? $content : null,
+            'metadata' => $metadata !== [] ? $metadata : null,
+        ]);
+
+        $conversation->model = $result['model'] ?? $conversation->model;
+        $conversation->last_message_at = now();
+        $conversation->save();
+
+        return $assistant;
     }
 
     /**
@@ -233,6 +501,7 @@ class AiChatService
             'finish_reason' => $result['finish_reason'] ?? null,
             'refusal' => $result['refusal'] ?? null,
             'reasoning' => ! empty($result['reasoning']) ? true : null,
+            'reasoning_content' => isset($result['reasoning']) && is_string($result['reasoning']) && $result['reasoning'] !== '' ? $result['reasoning'] : null,
         ], fn ($value) => $value !== null && $value !== [] && $value !== false);
 
         $assistant = AiMessage::create([
@@ -279,7 +548,7 @@ class AiChatService
             '- Use short markdown sections, bullets and bold key levels. Avoid huge essays unless the user asks for depth.',
             '- Base every market observation strictly on the live chart snapshot below. Never invent prices, indicators, patterns or news that are not in the snapshot.',
             '- When the user asks to mark or scan something (FVG, order blocks, STH/STL, candle patterns, support/resistance), give exact price zones and candle timestamps from the snapshot.',
-            '- Chart drawing execution is NOT connected yet. Never claim you already drew, changed or deleted anything on the chart.',
+            '- Chart drawing tools ARE connected. Use the provided tools to actually plot, modify or delete drawings whenever the user asks — never claim an action succeeded unless the tool result says ok:true.',
             '- If reference images are attached, analyze them together with the chart snapshot and say clearly what you can and cannot see.',
             '- If snapshot data is missing (for example no candles), say so instead of guessing.',
             '- This is educational market analysis only. No guaranteed returns or financial advice; mention risk only when relevant.',
@@ -287,6 +556,8 @@ class AiChatService
             '## Signed-in user (name only — for personalisation)',
             $firstName !== '' ? "- First name: {$firstName}" : '- First name: (not available)',
             '- You do not know any other account details. Never claim to know username, role, email, user code, account status, currency or settings.',
+            '',
+            AiToolCatalog::systemGuide(),
             '',
             'Snapshot time: '.now()->utc()->format('Y-m-d H:i:s').' UTC',
             '',
@@ -334,8 +605,9 @@ class AiChatService
 
         if ($latest) {
             $lines[] = sprintf(
-                '- Latest candle (UTC %s): O %s | H %s | L %s | C %s | V %s',
+                '- Latest candle (UTC %s | time_epoch %s): O %s | H %s | L %s | C %s | V %s',
                 $this->formatTimestamp($latest['time'] ?? null),
+                is_numeric($latest['time'] ?? null) ? (string) (int) $latest['time'] : 'n/a',
                 $this->formatPrice($latest['open'] ?? null, $digits),
                 $this->formatPrice($latest['high'] ?? null, $digits),
                 $this->formatPrice($latest['low'] ?? null, $digits),
@@ -348,7 +620,7 @@ class AiChatService
         $lastVisible = $context['lastVisibleCandleTime'] ?? null;
 
         if (is_numeric($firstVisible) && is_numeric($lastVisible)) {
-            $lines[] = '- Visible chart window: '.$this->formatTimestamp($firstVisible).' → '.$this->formatTimestamp($lastVisible).' UTC';
+            $lines[] = '- Visible chart window: '.$this->formatTimestamp($firstVisible).' (time_epoch '.(int) $firstVisible.') → '.$this->formatTimestamp($lastVisible).' (time_epoch '.(int) $lastVisible.') UTC';
         }
 
         $drawings = is_array($context['drawings'] ?? null) ? array_values($context['drawings']) : [];
@@ -373,7 +645,7 @@ class AiChatService
         }
 
         $lines[] = '';
-        $lines[] = 'Recent candles (oldest → newest, CSV: time_utc,open,high,low,close,volume):';
+        $lines[] = 'Recent candles (oldest → newest, CSV: time_epoch,time_utc,open,high,low,close,volume). time_epoch is exact unix seconds — copy it verbatim into tool anchors:';
         $lines[] = $this->formatCandles($candles, $digits);
 
         return implode("\n", $lines);
@@ -401,6 +673,7 @@ class AiChatService
             }
 
             $rows[] = implode(',', [
+                (string) (int) $candle['time'],
                 $this->formatTimestamp($candle['time']),
                 $this->formatPrice($candle['open'], $digits),
                 $this->formatPrice($candle['high'], $digits),

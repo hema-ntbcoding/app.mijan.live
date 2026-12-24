@@ -17,6 +17,7 @@ const ALLOWED_IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/webp', 'image/gif
 const MAX_IMAGE_DIMENSION = 1280;
 const MAX_IMAGE_DATA_URL_CHARS = 1200000;
 const AI_CONTEXT_CANDLES = 140;
+const MAX_TOOL_ROUNDS = 5;
 
 /**
  * Mijan AI — floating mascot + Magic Prompt Box.
@@ -84,6 +85,7 @@ export class MagicPromptBox {
         this.abortController = null;
         this.streamingReply = null;
         this.streamRenderFrame = null;
+        this.pendingToolCalls = null;
 
         if (!this.layer || !this.mascot || !this.panel) {
             return;
@@ -1048,6 +1050,7 @@ export class MagicPromptBox {
     requestReply(prompt, attachments = []) {
         const controller = new AbortController();
         this.abortController = controller;
+        this.pendingToolCalls = null;
 
         const run = async () => {
             try {
@@ -1057,24 +1060,60 @@ export class MagicPromptBox {
                     return;
                 }
 
-                const context = this.workspace?.getChartContext ? this.workspace.getChartContext({ includeDrawings: true }) : {};
-                const candles = this.workspace?.getCandlesForAi ? this.workspace.getCandlesForAi(AI_CONTEXT_CANDLES) : [];
                 const chatUrl = this.workspace?.aiChatUrl || '/ai/chat';
-                const payload = {
+                let payload = {
                     message: prompt,
                     conversation_id: this.conversationId || undefined,
                     images,
-                    context,
-                    candles,
+                    context: this.collectAiContext(),
+                    candles: this.collectAiCandles(),
                 };
 
-                await streamChat(chatUrl, payload, {
-                    signal: controller.signal,
-                    onEvent: (event, data) => this.handleStreamEvent(event, data),
-                });
+                for (let round = 0; round <= MAX_TOOL_ROUNDS; round += 1) {
+                    this.pendingToolCalls = null;
 
-                if (this.thinking && !this.streamingReply?.finished) {
-                    this.finishReply();
+                    await streamChat(chatUrl, payload, {
+                        signal: controller.signal,
+                        onEvent: (event, data) => this.handleStreamEvent(event, data),
+                    });
+
+                    if (controller.signal.aborted || !this.thinking) {
+                        return;
+                    }
+
+                    const calls = Array.isArray(this.pendingToolCalls) ? this.pendingToolCalls : [];
+
+                    if (calls.length === 0) {
+                        if (!this.streamingReply?.finished) {
+                            this.finishReply();
+                        }
+
+                        return;
+                    }
+
+                    this.prepareToolRound();
+
+                    const results = await this.executeToolCalls(calls);
+
+                    if (controller.signal.aborted || !this.thinking) {
+                        return;
+                    }
+
+                    if (round === MAX_TOOL_ROUNDS) {
+                        // Persist the final tool results so the saved conversation stays valid, then stop.
+                        await this.recordToolResultsForHistory(results, controller);
+                        this.failReply('Chart update ko chhote steps me dobara try karo.');
+                        return;
+                    }
+
+                    payload = {
+                        conversation_id: this.conversationId,
+                        tool_results: results,
+                        context: this.collectAiContext(),
+                        candles: this.collectAiCandles(),
+                    };
+
+                    this.setStatus(this.userName ? `Updating chart for ${this.userName}...` : 'Updating chart...');
                 }
             } catch (error) {
                 if (error?.name === 'AbortError' || controller.signal.aborted) {
@@ -1092,6 +1131,844 @@ export class MagicPromptBox {
         run();
     }
 
+    collectAiContext() {
+        return this.workspace?.getChartContext ? this.workspace.getChartContext({ includeDrawings: true }) : {};
+    }
+
+    collectAiCandles() {
+        return this.workspace?.getCandlesForAi ? this.workspace.getCandlesForAi(AI_CONTEXT_CANDLES) : [];
+    }
+
+    createTypingRow() {
+        const row = document.createElement('div');
+        row.className = 'ai-msg ai-msg--assistant ai-msg--typing';
+
+        const avatar = document.createElement('span');
+        avatar.className = 'ai-msg__avatar';
+        avatar.setAttribute('aria-hidden', 'true');
+        avatar.textContent = '\u2726';
+
+        const bubble = document.createElement('span');
+        bubble.className = 'ai-msg__bubble';
+
+        const dots = document.createElement('span');
+        dots.className = 'ai-typing-dots';
+        dots.innerHTML = '<i></i><i></i><i></i>';
+
+        bubble.append(dots);
+        row.append(avatar, bubble);
+
+        return row;
+    }
+
+    prepareToolRound() {
+        this.cancelStreamRender();
+        const reply = this.streamingReply;
+
+        if (reply) {
+            const raw = reply.rawText.trim();
+
+            if (raw !== '') {
+                if (reply.textEl) {
+                    reply.textEl.innerHTML = renderAiMarkdown(raw);
+                }
+
+                reply.row?.classList.remove('ai-msg--typing');
+            } else {
+                reply.row?.remove();
+            }
+        } else {
+            this.typingEl?.remove();
+        }
+
+        this.typingEl = this.createTypingRow();
+        this.messagesEl?.append(this.typingEl);
+        this.streamingReply = null;
+        this.scrollMessagesToBottom();
+        this.setMascotState('thinking');
+        this.setStatus(this.userName ? `Updating chart for ${this.userName}...` : 'Updating chart...');
+    }
+
+    async executeToolCalls(toolCalls) {
+        const results = [];
+
+        for (const call of toolCalls) {
+            const id = String(call?.id || '');
+            const name = String(call?.function?.name || '');
+
+            if (!id) {
+                continue;
+            }
+
+            let args = {};
+
+            try {
+                const rawArgs = call?.function?.arguments;
+
+                if (typeof rawArgs === 'string' && rawArgs.trim() !== '') {
+                    args = JSON.parse(rawArgs);
+                } else if (rawArgs && typeof rawArgs === 'object' && !Array.isArray(rawArgs)) {
+                    args = rawArgs;
+                }
+
+                if (!args || typeof args !== 'object' || Array.isArray(args)) {
+                    args = {};
+                }
+            } catch (error) {
+                results.push({
+                    tool_call_id: id,
+                    name,
+                    result: { ok: false, error: 'Invalid JSON arguments.' },
+                    is_error: true,
+                });
+                continue;
+            }
+
+            try {
+                const data = await this.executeToolCall(name, args);
+                results.push({
+                    tool_call_id: id,
+                    name,
+                    result: { ok: true, ...(data && typeof data === 'object' ? data : { value: data }) },
+                });
+            } catch (error) {
+                results.push({
+                    tool_call_id: id,
+                    name,
+                    result: { ok: false, error: String(error?.message || 'Chart action failed.').slice(0, 400) },
+                    is_error: true,
+                });
+            }
+        }
+
+        return results;
+    }
+
+    async recordToolResultsForHistory(results, controller) {
+        try {
+            const chatUrl = this.workspace?.aiChatUrl || '/ai/chat';
+
+            await streamChat(chatUrl, {
+                conversation_id: this.conversationId,
+                tool_results: results,
+                context: this.collectAiContext(),
+                candles: this.collectAiCandles(),
+            }, {
+                signal: controller.signal,
+                onEvent: () => {},
+            });
+        } catch (error) {
+            // Best-effort cleanup of a too-long tool loop; the chat UI already shows the fallback message.
+        }
+    }
+
+    compactDrawingForTool(drawing) {
+        if (!drawing || typeof drawing !== 'object') {
+            return drawing;
+        }
+
+        return {
+            id: drawing.id,
+            tool: drawing.tool,
+            source: drawing.source,
+            label: drawing.label ?? null,
+            points: Array.isArray(drawing.points) ? drawing.points : [],
+            settings: drawing.settings && typeof drawing.settings === 'object' ? drawing.settings : {},
+            timeframe: drawing.timeframe ?? null,
+            group_id: drawing.group_id ?? null,
+        };
+    }
+
+    async executeToolCall(name, args = {}) {
+        const workspace = this.workspace;
+
+        if (!workspace) {
+            throw new Error('Chart workspace is not ready.');
+        }
+
+        switch (name) {
+            case 'get_drawings': {
+                const limit = Math.min(80, Math.max(1, Math.floor(Number(args.limit) || 50)));
+                const drawings = workspace.listDrawingsForAi
+                    ? workspace.listDrawingsForAi({ latestFirst: true }).slice(0, limit)
+                    : [];
+
+                return { drawings: drawings.map((drawing) => this.compactDrawingForTool(drawing)) };
+            }
+
+            case 'create_drawings': {
+                const rawItems = Array.isArray(args.drawings) ? args.drawings : [];
+
+                if (rawItems.length === 0) {
+                    throw new Error('drawings array required hai.');
+                }
+
+                if (rawItems.length > 20) {
+                    throw new Error('Ek call me maximum 20 drawings create ho sakti hain.');
+                }
+
+                const items = rawItems.map((item, index) => {
+                    if (!item || typeof item !== 'object') {
+                        throw new Error(`Drawing #${index + 1} invalid hai.`);
+                    }
+
+                    const tool = String(item.tool || '').trim();
+
+                    if (!tool) {
+                        throw new Error(`Drawing #${index + 1} ka tool required hai.`);
+                    }
+
+                    const points = Array.isArray(item.points)
+                        ? item.points.map((point) => ({
+                            time: Math.round(Number(point?.time)),
+                            price: Number(point?.price),
+                        }))
+                        : [];
+
+                    if (points.length === 0 || points.some((point) => !Number.isFinite(point.time) || !Number.isFinite(point.price))) {
+                        throw new Error(`Drawing #${index + 1} ke points invalid hain.`);
+                    }
+
+                    const prepared = { tool, points };
+
+                    if (typeof item.label === 'string' && item.label.trim() !== '') {
+                        prepared.label = item.label.trim().slice(0, 120);
+                    }
+
+                    if (item.settings && typeof item.settings === 'object' && !Array.isArray(item.settings)) {
+                        prepared.settings = item.settings;
+                    }
+
+                    const timeframe = item.timeframe ?? args.timeframe;
+
+                    if (typeof timeframe === 'string' && timeframe.trim() !== '') {
+                        prepared.timeframe = timeframe.trim();
+                    }
+
+                    return prepared;
+                });
+
+                const options = {};
+
+                if (typeof args.timeframe === 'string' && args.timeframe.trim() !== '') {
+                    options.timeframe = args.timeframe.trim();
+                }
+
+                const response = await workspace.runAiAction({ type: 'create_drawings', drawings: items, options });
+                const created = Array.isArray(response?.created) ? response.created : [];
+
+                return {
+                    created_count: created.length,
+                    drawings: created.map((drawing) => this.compactDrawingForTool(drawing)),
+                };
+            }
+
+            case 'update_drawing': {
+                const patch = args.patch && typeof args.patch === 'object' && !Array.isArray(args.patch) ? args.patch : {};
+                let id = Number(args.id);
+                let existing = null;
+                const allDrawings = workspace.listDrawingsForAi
+                    ? workspace.listDrawingsForAi({ latestFirst: true })
+                    : [];
+
+                if (!Number.isInteger(id) || id <= 0) {
+                    const target = args.target === 'latest_ai' ? 'latest_ai' : 'latest';
+                    existing = target === 'latest_ai'
+                        ? allDrawings.find((drawing) => drawing.source === 'ai')
+                        : allDrawings[0];
+
+                    if (!existing) {
+                        throw new Error('Koi drawing nahi mili jo update ho sake.');
+                    }
+
+                    id = Number(existing.id);
+                }
+
+                if (!existing) {
+                    existing = allDrawings.find((drawing) => Number(drawing.id) === id) || null;
+                }
+
+                if (!existing) {
+                    throw new Error(`Drawing ${id} nahi mili. Pehle get_drawings call karo.`);
+                }
+
+                const cleanPatch = {};
+
+                if (Array.isArray(patch.points)) {
+                    if (patch.points.length === 0) {
+                        throw new Error('patch.points khali nahi ho sakta.');
+                    }
+
+                    cleanPatch.points = patch.points.map((point) => ({
+                        time: Math.round(Number(point?.time)),
+                        price: Number(point?.price),
+                    }));
+
+                    if (cleanPatch.points.some((point) => !Number.isFinite(point.time) || !Number.isFinite(point.price))) {
+                        throw new Error('patch.points invalid hain.');
+                    }
+                }
+
+                if (patch.settings && typeof patch.settings === 'object' && !Array.isArray(patch.settings)) {
+                    cleanPatch.settings = patch.settings;
+                }
+
+                if (typeof patch.label === 'string') {
+                    cleanPatch.label = patch.label.trim().slice(0, 120);
+                }
+
+                if (typeof patch.timeframe === 'string') {
+                    const timeframe = patch.timeframe.trim().toLowerCase();
+                    cleanPatch.timeframe = (timeframe === '' || timeframe === 'all' || timeframe === 'none') ? null : patch.timeframe.trim();
+                }
+
+                if (Object.keys(cleanPatch).length === 0) {
+                    throw new Error('patch me koi change nahi diya.');
+                }
+
+                const response = await workspace.runAiAction({ type: 'update_drawing', id, patch: cleanPatch });
+
+                return { drawing: this.compactDrawingForTool(response?.drawing || null) };
+            }
+
+            case 'delete_drawings': {
+                let ids = Array.isArray(args.ids)
+                    ? args.ids.map((value) => Number(value)).filter((value) => Number.isInteger(value) && value > 0)
+                    : [];
+
+                if (ids.length === 0) {
+                    const scope = args.scope === 'ai' || args.scope === 'all' ? args.scope : 'latest';
+                    const drawings = workspace.listDrawingsForAi
+                        ? workspace.listDrawingsForAi({ latestFirst: true })
+                        : [];
+
+                    if (scope === 'all') {
+                        ids = drawings.map((drawing) => Number(drawing.id));
+                    } else if (scope === 'ai') {
+                        ids = drawings.filter((drawing) => drawing.source === 'ai').map((drawing) => Number(drawing.id));
+                    } else if (drawings.length > 0) {
+                        ids = [Number(drawings[0].id)];
+                    }
+                }
+
+                ids = [...new Set(ids.filter((value) => Number.isInteger(value) && value > 0))];
+
+                if (ids.length === 0) {
+                    return { deleted: 0, deleted_ids: [] };
+                }
+
+                const response = await workspace.runAiAction({ type: 'delete_drawings', ids });
+
+                return {
+                    deleted: Number(response?.deleted ?? ids.length),
+                    deleted_ids: ids,
+                };
+            }
+
+            case 'scan_fvgs': {
+                const candles = this.collectAiCandles();
+
+                if (candles.length < 3) {
+                    throw new Error('FVG scan ke liye candles available nahi hain.');
+                }
+
+                const direction = ['bullish', 'bearish'].includes(args.direction) ? args.direction : 'any';
+                const count = Math.min(5, Math.max(1, Math.floor(Number(args.count) || 1)));
+                const unusedOnly = args.unused_only !== false;
+                const timeframe = typeof args.timeframe === 'string' ? args.timeframe.trim() : '';
+                const existingBoxes = this.aiFvgBoxes();
+                const candidates = [];
+
+                for (let i = 0; i < candles.length - 2; i += 1) {
+                    const first = candles[i];
+                    const third = candles[i + 2];
+                    let candidate = null;
+
+                    if (Number(first.high) < Number(third.low)) {
+                        candidate = {
+                            fvgDirection: 'bullish',
+                            top: Number(third.low),
+                            bottom: Number(first.high),
+                            points: [
+                                { time: Math.round(Number(first.time)), price: Number(first.high) },
+                                { time: Math.round(Number(third.time)), price: Number(third.low) },
+                            ],
+                            start: Math.round(Number(first.time)),
+                            end: Math.round(Number(third.time)),
+                            index: i,
+                        };
+                    } else if (Number(first.low) > Number(third.high)) {
+                        candidate = {
+                            fvgDirection: 'bearish',
+                            top: Number(first.low),
+                            bottom: Number(third.high),
+                            points: [
+                                { time: Math.round(Number(first.time)), price: Number(first.low) },
+                                { time: Math.round(Number(third.time)), price: Number(third.high) },
+                            ],
+                            start: Math.round(Number(first.time)),
+                            end: Math.round(Number(third.time)),
+                            index: i,
+                        };
+                    }
+
+                    if (!candidate) {
+                        continue;
+                    }
+
+                    if (direction !== 'any' && candidate.fvgDirection !== direction) {
+                        continue;
+                    }
+
+                    const later = candles.slice(i + 3);
+                    const mitigated = candidate.fvgDirection === 'bullish'
+                        ? later.some((candle) => Number(candle.low) <= candidate.top)
+                        : later.some((candle) => Number(candle.high) >= candidate.bottom);
+                    const alreadyMarked = existingBoxes.some((box) => (
+                        box.minTime <= candidate.end
+                        && box.maxTime >= candidate.start
+                        && box.minPrice <= candidate.top
+                        && box.maxPrice >= candidate.bottom
+                    ));
+
+                    if (unusedOnly && (mitigated || alreadyMarked)) {
+                        continue;
+                    }
+
+                    const dirLabel = candidate.fvgDirection === 'bullish' ? 'Bullish' : 'Bearish';
+                    const label = `${dirLabel} FVG ${this.formatAiPrice(candidate.top)}-${this.formatAiPrice(candidate.bottom)}`;
+                    const drawing = {
+                        tool: 'fvg_zone',
+                        points: candidate.points,
+                        settings: {
+                            color: candidate.fvgDirection === 'bullish' ? '#10b981' : '#ef4444',
+                            width: 1,
+                            fill: true,
+                            direction: candidate.fvgDirection,
+                            label,
+                        },
+                    };
+
+                    if (timeframe) {
+                        drawing.timeframe = timeframe;
+                    }
+
+                    candidates.push({ ...candidate, label, mitigated, already_marked: alreadyMarked, drawing });
+                }
+
+                const selected = candidates.sort((a, b) => b.index - a.index).slice(0, count);
+                const zones = selected.map((item) => ({
+                    direction: item.fvgDirection,
+                    top: item.top,
+                    bottom: item.bottom,
+                    height: Number((item.top - item.bottom).toFixed(Math.max(6, this.getAiDigits()))),
+                    start_time: item.start,
+                    end_time: item.end,
+                    start_time_utc: this.formatAiUtcTime(item.start),
+                    end_time_utc: this.formatAiUtcTime(item.end),
+                    points: item.points,
+                    label: item.label,
+                    mitigated: item.mitigated,
+                    already_marked: item.already_marked,
+                }));
+                const plotted = args.plot === true
+                    ? await this.createDrawingsFromScanner(selected.map((item) => item.drawing), timeframe)
+                    : { created_count: 0, drawings: [] };
+
+                return {
+                    found: zones.length,
+                    direction,
+                    unused_only: unusedOnly,
+                    scanned_candles: candles.length,
+                    zones,
+                    ...plotted,
+                    ...(zones.length === 0 ? { note: 'No qualifying FVG found in the loaded candles.' } : {}),
+                };
+            }
+
+            case 'scan_swings': {
+                const candles = this.collectAiCandles();
+
+                if (candles.length < 5) {
+                    throw new Error('Swing scan ke liye candles available nahi hain.');
+                }
+
+                const kind = ['high', 'low', 'both'].includes(args.kind) ? args.kind : 'high';
+                const count = Math.min(10, Math.max(1, Math.floor(Number(args.count) || 3)));
+                const strength = Math.min(10, Math.max(1, Math.floor(Number(args.pivot_strength) || 2)));
+                const timeframe = typeof args.timeframe === 'string' ? args.timeframe.trim() : '';
+                const pivots = this.aiFindPivots(candles, strength);
+                const latestTime = Math.round(Number(candles[candles.length - 1].time));
+                const picks = [];
+
+                if (kind === 'high' || kind === 'both') {
+                    pivots.highs.slice(-count).reverse().forEach((pivot) => picks.push({ type: 'high', label: 'STH', color: '#ef4444', ...pivot }));
+                }
+
+                if (kind === 'low' || kind === 'both') {
+                    pivots.lows.slice(-count).reverse().forEach((pivot) => picks.push({ type: 'low', label: 'STL', color: '#10b981', ...pivot }));
+                }
+
+                const swings = [];
+                const drawings = [];
+
+                for (const pick of picks) {
+                    const text = `${pick.label} ${this.formatAiPrice(pick.price)} (${this.formatAiUtcTime(pick.time)})`;
+                    const drawing = {
+                        tool: 'horizontal_line',
+                        points: [{ time: latestTime, price: pick.price }],
+                        settings: { color: pick.color, width: 2, extendRight: true, text, textAlign: 'right' },
+                    };
+
+                    if (timeframe) {
+                        drawing.timeframe = timeframe;
+                    }
+
+                    drawings.push(drawing);
+                    swings.push({
+                        type: pick.type,
+                        label: pick.label,
+                        price: pick.price,
+                        swing_time: pick.time,
+                        swing_time_utc: this.formatAiUtcTime(pick.time),
+                    });
+                }
+
+                const plotted = args.plot === true
+                    ? await this.createDrawingsFromScanner(drawings, timeframe)
+                    : { created_count: 0, drawings: [] };
+
+                return {
+                    kind,
+                    pivot_strength: strength,
+                    scanned_candles: candles.length,
+                    found: swings.length,
+                    swings,
+                    ...plotted,
+                    ...(swings.length === 0 ? { note: 'No confirmed swing pivots found with this pivot_strength; try a smaller pivot_strength.' } : {}),
+                };
+            }
+
+            case 'scan_levels': {
+                const candles = this.collectAiCandles();
+
+                if (candles.length < 5) {
+                    throw new Error('Levels scan ke liye candles available nahi hain.');
+                }
+
+                const count = Math.min(5, Math.max(1, Math.floor(Number(args.count_per_side) || 2)));
+                const strength = Math.min(10, Math.max(1, Math.floor(Number(args.pivot_strength) || 2)));
+                const timeframe = typeof args.timeframe === 'string' ? args.timeframe.trim() : '';
+                const latest = candles[candles.length - 1];
+                const current = Number(latest.close);
+                const latestTime = Math.round(Number(latest.time));
+                const pivots = this.aiFindPivots(candles, strength);
+                const tolerance = Math.max(0.0001, Math.abs(current) * 0.00005);
+                const dedupe = (items) => {
+                    const unique = [];
+
+                    for (const item of items) {
+                        if (!unique.some((existing) => Math.abs(existing.price - item.price) < tolerance)) {
+                            unique.push(item);
+                        }
+                    }
+
+                    return unique;
+                };
+                const above = dedupe(pivots.highs.filter((pivot) => pivot.price > current).sort((a, b) => a.price - b.price)).slice(0, count);
+                const below = dedupe(pivots.lows.filter((pivot) => pivot.price < current).sort((a, b) => b.price - a.price)).slice(0, count);
+
+                if (above.length === 0) {
+                    const top = [...candles].sort((a, b) => Number(b.high) - Number(a.high)).find((candle) => Number(candle.high) > current);
+
+                    if (top) {
+                        above.push({ index: candles.indexOf(top), time: Math.round(Number(top.time)), price: Number(top.high) });
+                    }
+                }
+
+                if (below.length === 0) {
+                    const bottom = [...candles].sort((a, b) => Number(a.low) - Number(b.low)).find((candle) => Number(candle.low) < current);
+
+                    if (bottom) {
+                        below.push({ index: candles.indexOf(bottom), time: Math.round(Number(bottom.time)), price: Number(bottom.low) });
+                    }
+                }
+
+                const levels = [
+                    ...above.map((pivot) => ({ type: 'resistance', label: 'Resistance', color: '#ef4444', ...pivot })),
+                    ...below.map((pivot) => ({ type: 'support', label: 'Support', color: '#10b981', ...pivot })),
+                ];
+                const drawings = [];
+                const resistance = [];
+                const support = [];
+
+                for (const level of levels) {
+                    const text = `${level.label} ${this.formatAiPrice(level.price)}`;
+                    const drawing = {
+                        tool: 'horizontal_line',
+                        points: [{ time: latestTime, price: level.price }],
+                        settings: { color: level.color, width: 2, extendRight: true, text, textAlign: 'right' },
+                    };
+
+                    if (timeframe) {
+                        drawing.timeframe = timeframe;
+                    }
+
+                    drawings.push(drawing);
+                    const meta = {
+                        price: level.price,
+                        swing_time: level.time,
+                        swing_time_utc: this.formatAiUtcTime(level.time),
+                        label: text,
+                    };
+
+                    if (level.type === 'resistance') {
+                        resistance.push(meta);
+                    } else {
+                        support.push(meta);
+                    }
+                }
+
+                const plotted = args.plot === true
+                    ? await this.createDrawingsFromScanner(drawings, timeframe)
+                    : { created_count: 0, drawings: [] };
+
+                return {
+                    current_price: current,
+                    pivot_strength: strength,
+                    resistance,
+                    support,
+                    found: levels.length,
+                    ...plotted,
+                };
+            }
+
+            case 'scan_candle_patterns': {
+                const candles = this.collectAiCandles();
+
+                if (candles.length < 3) {
+                    throw new Error('Pattern scan ke liye candles available nahi hain.');
+                }
+
+                const allowed = ['bullish_engulfing', 'bearish_engulfing', 'hammer', 'shooting_star', 'doji'];
+                const pattern = allowed.includes(args.pattern) ? args.pattern : 'bullish_engulfing';
+                const count = Math.min(5, Math.max(1, Math.floor(Number(args.count) || 1)));
+                const timeframe = typeof args.timeframe === 'string' ? args.timeframe.trim() : '';
+                const matches = [];
+
+                for (let i = 1; i < candles.length; i += 1) {
+                    const previous = candles[i - 1];
+                    const candle = candles[i];
+                    const open = Number(candle.open);
+                    const close = Number(candle.close);
+                    const high = Number(candle.high);
+                    const low = Number(candle.low);
+                    const prevOpen = Number(previous.open);
+                    const prevClose = Number(previous.close);
+                    const range = high - low;
+                    const body = Math.abs(close - open);
+                    const upper = high - Math.max(open, close);
+                    const lower = Math.min(open, close) - low;
+                    let matched = false;
+
+                    if (pattern === 'bullish_engulfing') {
+                        matched = prevClose < prevOpen && close > open && open <= prevClose && close >= prevOpen && (close - open) > (prevOpen - prevClose);
+                    } else if (pattern === 'bearish_engulfing') {
+                        matched = prevClose > prevOpen && close < open && open >= prevClose && close <= prevOpen && (open - close) > (prevClose - prevOpen);
+                    } else if (pattern === 'hammer') {
+                        matched = range > 0 && lower >= 2 * body && upper <= body + range * 0.1 && body <= range * 0.35;
+                    } else if (pattern === 'shooting_star') {
+                        matched = range > 0 && upper >= 2 * body && lower <= body + range * 0.1 && body <= range * 0.35;
+                    } else if (pattern === 'doji') {
+                        matched = range > 0 && body <= range * 0.1;
+                    }
+
+                    if (matched) {
+                        matches.push({ index: i, candle });
+                    }
+                }
+
+                const labels = {
+                    bullish_engulfing: ['Bullish Engulfing', 'bullish'],
+                    bearish_engulfing: ['Bearish Engulfing', 'bearish'],
+                    hammer: ['Hammer', 'bullish'],
+                    shooting_star: ['Shooting Star', 'bearish'],
+                    doji: ['Doji', 'neutral'],
+                };
+                const [patternLabel, patternDirection] = labels[pattern];
+                const color = patternDirection === 'bullish' ? '#10b981' : patternDirection === 'bearish' ? '#ef4444' : '#f59e0b';
+                const picks = matches.slice(-count).reverse();
+                const results = [];
+                const drawings = [];
+
+                for (const pick of picks) {
+                    const candle = pick.candle;
+                    const price = patternDirection === 'bullish'
+                        ? Number(candle.low)
+                        : patternDirection === 'bearish'
+                            ? Number(candle.high)
+                            : Number(candle.close);
+                    const text = `${patternLabel} (${this.formatAiUtcTime(candle.time)})`;
+                    const drawing = {
+                        tool: 'candle_marker',
+                        points: [{ time: Math.round(Number(candle.time)), price }],
+                        settings: { direction: patternDirection, pattern, label: text, color },
+                    };
+
+                    if (timeframe) {
+                        drawing.timeframe = timeframe;
+                    }
+
+                    drawings.push(drawing);
+                    results.push({
+                        time: Math.round(Number(candle.time)),
+                        time_utc: this.formatAiUtcTime(candle.time),
+                        open: Number(candle.open),
+                        high: Number(candle.high),
+                        low: Number(candle.low),
+                        close: Number(candle.close),
+                        direction: patternDirection,
+                        label: text,
+                    });
+                }
+
+                const plotted = args.plot === true
+                    ? await this.createDrawingsFromScanner(drawings, timeframe)
+                    : { created_count: 0, drawings: [] };
+
+                return {
+                    pattern,
+                    label: patternLabel,
+                    scanned_candles: candles.length,
+                    found: results.length,
+                    matches: results,
+                    ...plotted,
+                    ...(results.length === 0 ? { note: `No ${patternLabel} pattern found in the loaded candles.` } : {}),
+                };
+            }
+
+            default:
+                throw new Error(`Unknown chart tool: ${name}`);
+        }
+    }
+
+    getAiDigits() {
+        try {
+            const context = this.workspace?.getChartContext ? this.workspace.getChartContext({ includeDrawings: false }) : null;
+
+            return Math.max(0, Math.min(8, Number(context?.digits ?? 2)));
+        } catch (error) {
+            return 2;
+        }
+    }
+
+    formatAiPrice(value) {
+        const number = Number(value);
+
+        if (!Number.isFinite(number)) {
+            return 'n/a';
+        }
+
+        return number.toFixed(this.getAiDigits());
+    }
+
+    formatAiUtcTime(epoch) {
+        const number = Number(epoch);
+
+        if (!Number.isFinite(number)) {
+            return '';
+        }
+
+        try {
+            return new Date(number * 1000).toISOString().slice(11, 16);
+        } catch (error) {
+            return '';
+        }
+    }
+
+    aiFvgBoxes() {
+        const drawings = this.workspace?.listDrawingsForAi
+            ? this.workspace.listDrawingsForAi({ latestFirst: true })
+            : [];
+
+        return drawings
+            .filter((drawing) => drawing.tool === 'fvg_zone' && Array.isArray(drawing.points) && drawing.points.length >= 2)
+            .map((drawing) => {
+                const times = drawing.points.map((point) => Number(point.time)).filter(Number.isFinite);
+                const prices = drawing.points.map((point) => Number(point.price)).filter(Number.isFinite);
+
+                if (times.length === 0 || prices.length === 0) {
+                    return null;
+                }
+
+                return {
+                    minTime: Math.min(...times),
+                    maxTime: Math.max(...times),
+                    minPrice: Math.min(...prices),
+                    maxPrice: Math.max(...prices),
+                };
+            })
+            .filter(Boolean);
+    }
+
+    aiFindPivots(candles, strength) {
+        const highs = [];
+        const lows = [];
+
+        for (let i = strength; i < candles.length - strength; i += 1) {
+            const candle = candles[i];
+            let isHigh = true;
+            let isLow = true;
+
+            for (let offset = 1; offset <= strength; offset += 1) {
+                const before = candles[i - offset];
+                const after = candles[i + offset];
+
+                if (Number(before.high) >= Number(candle.high) || Number(after.high) >= Number(candle.high)) {
+                    isHigh = false;
+                }
+
+                if (Number(before.low) <= Number(candle.low) || Number(after.low) <= Number(candle.low)) {
+                    isLow = false;
+                }
+
+                if (!isHigh && !isLow) {
+                    break;
+                }
+            }
+
+            if (isHigh) {
+                highs.push({ index: i, time: Math.round(Number(candle.time)), price: Number(candle.high) });
+            }
+
+            if (isLow) {
+                lows.push({ index: i, time: Math.round(Number(candle.time)), price: Number(candle.low) });
+            }
+        }
+
+        return { highs, lows };
+    }
+
+    async createDrawingsFromScanner(drawings, timeframe = '') {
+        if (!Array.isArray(drawings) || drawings.length === 0) {
+            return { created_count: 0, drawings: [] };
+        }
+
+        const options = {};
+
+        if (typeof timeframe === 'string' && timeframe.trim() !== '') {
+            options.timeframe = timeframe.trim();
+        }
+
+        const response = await this.workspace.runAiAction({ type: 'create_drawings', drawings, options });
+        const created = Array.isArray(response?.created) ? response.created : [];
+
+        return {
+            created_count: created.length,
+            drawings: created.map((drawing) => this.compactDrawingForTool(drawing)),
+        };
+    }
+
     handleStreamEvent(event, data) {
         switch (event) {
             case 'meta':
@@ -1103,6 +1980,12 @@ export class MagicPromptBox {
                 if (this.thinking) {
                     this.setStatus('Thinking deeply…');
                 }
+                break;
+            case 'tool_calls':
+                if (data?.conversation_id) {
+                    this.conversationId = data.conversation_id;
+                }
+                this.pendingToolCalls = Array.isArray(data?.tool_calls) ? data.tool_calls : [];
                 break;
             case 'delta':
                 this.appendStreamText(String(data?.text || ''));

@@ -29,8 +29,24 @@ class AiChatController extends Controller
 
         $prompt = trim((string) $request->input('message', ''));
         $images = array_values((array) $request->input('images', []));
+        $toolResults = array_values((array) $request->input('tool_results', []));
         $context = (array) $request->input('context', []);
         $candles = array_values((array) $request->input('candles', []));
+        $detailedErrors = (bool) $request->user()?->isAdmin();
+
+        if ($toolResults !== []) {
+            $conversationId = $request->integer('conversation_id') ?: null;
+            $conversation = $conversationId ? $chat->findOwnedConversation($request->user(), $conversationId) : null;
+
+            if (! $conversation) {
+                return response()->json(['message' => 'Conversation nahi mili. Page refresh karke dobara try karo.'], 422);
+            }
+
+            $chat->recordToolResults($conversation, $toolResults);
+            $messages = $chat->buildMessages($conversation, '', [], $context, $candles, null, false);
+
+            return $this->streamResponse($config, $conversation, null, $messages, $chat, $detailedErrors);
+        }
 
         // Validates data URLs / file signatures; throws 422 on invalid attachments.
         $normalizedImages = $chat->normalizeImages($images);
@@ -39,7 +55,7 @@ class AiChatController extends Controller
         $messages = $chat->buildMessages($conversation, $prompt, $normalizedImages, $context, $candles);
         $userMessage = $chat->recordUserMessage($conversation, $prompt, $normalizedImages);
 
-        return $this->streamResponse($config, $conversation, $userMessage, $messages, $chat, (bool) $request->user()?->isAdmin());
+        return $this->streamResponse($config, $conversation, $userMessage, $messages, $chat, $detailedErrors);
     }
 
     /**
@@ -48,7 +64,7 @@ class AiChatController extends Controller
     protected function streamResponse(
         AiConfig $config,
         AiConversation $conversation,
-        AiMessage $userMessage,
+        ?AiMessage $userMessage,
         array $messages,
         AiChatService $chat,
         bool $detailedErrors = false,
@@ -76,12 +92,27 @@ class AiChatController extends Controller
 
             $emit('meta', [
                 'conversation_id' => $conversation->id,
-                'user_message_id' => $userMessage->id,
+                'user_message_id' => $userMessage?->id,
                 'model' => $config->model,
             ]);
 
             try {
                 $result = $chat->streamReply($conversation, $config, $messages, $emit);
+                $toolCalls = is_array($result['tool_calls'] ?? null) ? array_values($result['tool_calls']) : [];
+
+                if ($toolCalls !== []) {
+                    $assistant = $chat->completeToolCallMessage($conversation, $result);
+
+                    $emit('tool_calls', [
+                        'conversation_id' => $conversation->id,
+                        'assistant_message_id' => $assistant->id,
+                        'tool_calls' => $toolCalls,
+                        'model' => $result['model'] ?? $config->model,
+                    ]);
+
+                    return;
+                }
+
                 $assistant = $chat->completeAssistantMessage($conversation, $result);
 
                 $emit('done', [

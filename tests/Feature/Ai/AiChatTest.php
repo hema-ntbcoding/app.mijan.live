@@ -74,6 +74,63 @@ class AiChatTest extends TestCase
     }
 
     /**
+     * @param  array<int, array{id: string, name: string, arguments: array<string, mixed>|string}>  $calls
+     */
+    private function toolCallSseBody(array $calls, ?string $preamble = null, string $model = 'deepseek-flash'): string
+    {
+        $lines = [];
+
+        if ($preamble !== null) {
+            $lines[] = 'data: '.json_encode([
+                'id' => 'chatcmpl-test',
+                'object' => 'chat.completion.chunk',
+                'model' => $model,
+                'choices' => [['index' => 0, 'delta' => ['role' => 'assistant', 'content' => $preamble], 'finish_reason' => null]],
+            ], JSON_UNESCAPED_UNICODE);
+            $lines[] = '';
+        }
+
+        foreach ($calls as $index => $call) {
+            $arguments = is_array($call['arguments']) ? json_encode($call['arguments'], JSON_UNESCAPED_UNICODE) : (string) $call['arguments'];
+            $half = intdiv(strlen($arguments), 2);
+
+            foreach ([substr($arguments, 0, $half), substr($arguments, $half)] as $chunkIndex => $chunk) {
+                $toolCallDelta = [
+                    'index' => $index,
+                    'type' => 'function',
+                    'function' => ['arguments' => $chunk],
+                ];
+
+                if ($chunkIndex === 0) {
+                    $toolCallDelta['id'] = $call['id'];
+                    $toolCallDelta['function']['name'] = $call['name'];
+                }
+
+                $lines[] = 'data: '.json_encode([
+                    'id' => 'chatcmpl-test',
+                    'object' => 'chat.completion.chunk',
+                    'model' => $model,
+                    'choices' => [['index' => 0, 'delta' => ['tool_calls' => [$toolCallDelta]], 'finish_reason' => null]],
+                ], JSON_UNESCAPED_UNICODE);
+                $lines[] = '';
+            }
+        }
+
+        $lines[] = 'data: '.json_encode([
+            'id' => 'chatcmpl-test',
+            'object' => 'chat.completion.chunk',
+            'model' => $model,
+            'choices' => [['index' => 0, 'delta' => [], 'finish_reason' => 'tool_calls']],
+            'usage' => ['prompt_tokens' => 30, 'completion_tokens' => 12, 'total_tokens' => 42],
+        ], JSON_UNESCAPED_UNICODE);
+        $lines[] = '';
+        $lines[] = 'data: [DONE]';
+        $lines[] = '';
+
+        return implode("\n", $lines);
+    }
+
+    /**
      * @return array<int, array{event: string, data: mixed}>
      */
     private function parseSse(string $content): array
@@ -252,7 +309,13 @@ class AiChatTest extends TestCase
                 && $data['stream_options']['include_usage'] === true
                 && $data['thinking'] === ['type' => 'disabled']
                 && array_key_exists('temperature', $data)
-                && ! array_key_exists('tools', $data)
+                && is_array($data['tools'] ?? null)
+                && array_unique(array_column($data['tools'], 'type')) === ['function']
+                && array_map(fn ($tool) => $tool['function']['name'], $data['tools']) === ['get_drawings', 'create_drawings', 'update_drawing', 'delete_drawings', 'scan_fvgs', 'scan_swings', 'scan_levels', 'scan_candle_patterns']
+                && str_contains($system, 'Chart drawing tools ARE connected')
+                && str_contains($system, '## Chart drawing tools')
+                && str_contains($system, 'scan_fvgs')
+                && ! str_contains($system, 'NOT connected yet')
                 && str_contains($system, 'You are Mijan AI')
                 && str_contains($system, 'Trader Bot')
                 && ! str_contains(strtolower($system), 'copilot')
@@ -273,6 +336,8 @@ class AiChatTest extends TestCase
                 && str_contains($system, 'Timeframe: 5m')
                 && str_contains($system, 'H 805.25')
                 && str_contains($system, 'Resistance')
+                && str_contains($system, 'time_epoch 1792900000')
+                && str_contains($system, '1792899700,')
                 && str_contains($system, '798.2,801,797.5,800.5,9000')
                 && $last['role'] === 'user'
                 && $last['content'] === 'SBIN ka trend batao';
@@ -431,6 +496,226 @@ class AiChatTest extends TestCase
 
         $assistant = AiMessage::query()->where('role', 'assistant')->firstOrFail();
         $this->assertTrue($assistant->metadata['reasoning'] ?? false);
+        $this->assertSame('Pehle structure dekhta hu.', $assistant->metadata['reasoning_content'] ?? null);
+    }
+
+    public function test_chat_streams_tool_calls_and_persists_pending_assistant_turn(): void
+    {
+        $this->configureAi();
+
+        $arguments = [
+            'drawings' => [[
+                'tool' => 'candle_marker',
+                'points' => [['time' => 1792900000, 'price' => 805.25]],
+                'settings' => ['direction' => 'bearish', 'pattern' => 'hammer', 'label' => 'STH 805.25'],
+            ]],
+        ];
+
+        Http::fake([
+            'https://api.deepseek.com/chat/completions' => Http::response(
+                $this->toolCallSseBody([
+                    ['id' => 'call_abc', 'name' => 'create_drawings', 'arguments' => $arguments],
+                ], 'Chart pe mark kar raha hu.'),
+                200,
+                ['Content-Type' => 'text/event-stream'],
+            ),
+        ]);
+
+        $response = $this->actingAs($this->trader)->postJson(route('ai.chat'), $this->chartPayload('Latest STH mark karo'));
+
+        $response->assertOk();
+        $events = $this->parseSse($response->streamedContent());
+
+        $this->assertSame(['meta', 'delta', 'tool_calls'], array_column($events, 'event'));
+        $this->assertSame('Chart pe mark kar raha hu.', $events[1]['data']['text']);
+
+        $toolEvent = $events[2]['data'];
+        $conversation = AiConversation::query()->firstOrFail();
+
+        $this->assertSame($conversation->id, $toolEvent['conversation_id']);
+        $this->assertCount(1, $toolEvent['tool_calls']);
+        $this->assertSame('call_abc', $toolEvent['tool_calls'][0]['id']);
+        $this->assertSame('create_drawings', $toolEvent['tool_calls'][0]['function']['name']);
+        $this->assertSame($arguments, json_decode($toolEvent['tool_calls'][0]['function']['arguments'], true));
+
+        $messages = AiMessage::query()->where('ai_conversation_id', $conversation->id)->orderBy('id')->get();
+
+        $this->assertSame(['user', 'assistant'], $messages->pluck('role')->all());
+        $this->assertSame('Chart pe mark kar raha hu.', $messages[1]->content);
+        $this->assertSame($toolEvent['assistant_message_id'], $messages[1]->id);
+        $this->assertSame('tool_calls', $messages[1]->metadata['finish_reason']);
+        $this->assertSame('call_abc', $messages[1]->metadata['tool_calls'][0]['id']);
+        $this->assertSame('create_drawings', $messages[1]->metadata['tool_calls'][0]['function']['name']);
+        $this->assertDatabaseCount('ai_messages', 2);
+
+        $data = Http::recorded()->last()[0]->data();
+
+        $this->assertContains('create_drawings', array_map(fn ($tool) => $tool['function']['name'], $data['tools']));
+        $this->assertStringContainsString('Chart drawing tools ARE connected', $data['messages'][0]['content']);
+    }
+
+    public function test_tool_results_continue_chat_with_tool_role_messages_and_final_reply(): void
+    {
+        $this->configureAi();
+
+        Http::fake([
+            'https://api.deepseek.com/chat/completions' => Http::sequence()
+                ->push(
+                    $this->toolCallSseBody([
+                        ['id' => 'call_abc', 'name' => 'create_drawings', 'arguments' => ['drawings' => []]],
+                    ]),
+                    200,
+                    ['Content-Type' => 'text/event-stream'],
+                )
+                ->push(
+                    $this->sseBody([['role' => 'assistant', 'content' => 'Ho gaya — 1 STH mark kar diya.']]),
+                    200,
+                    ['Content-Type' => 'text/event-stream'],
+                ),
+        ]);
+
+        $first = $this->actingAs($this->trader)->postJson(route('ai.chat'), $this->chartPayload('Latest STH mark karo'));
+        $firstEvents = $this->parseSse($first->streamedContent());
+        $conversationId = $firstEvents[0]['data']['conversation_id'];
+        $this->assertSame(['meta', 'tool_calls'], array_column($firstEvents, 'event'));
+
+        $resultPayload = [
+            'ok' => true,
+            'created_count' => 1,
+            'drawings' => [['id' => 91, 'tool' => 'candle_marker', 'points' => [['time' => 1792900000, 'price' => 805.25]]]],
+        ];
+
+        $payload = array_merge($this->chartPayload(''), [
+            'message' => '',
+            'conversation_id' => $conversationId,
+            'tool_results' => [[
+                'tool_call_id' => 'call_abc',
+                'name' => 'create_drawings',
+                'result' => $resultPayload,
+            ]],
+        ]);
+
+        $second = $this->actingAs($this->trader)->postJson(route('ai.chat'), $payload);
+
+        $second->assertOk();
+        $secondEvents = $this->parseSse($second->streamedContent());
+
+        $this->assertSame(['meta', 'delta', 'done'], array_column($secondEvents, 'event'));
+        $this->assertSame($conversationId, $secondEvents[2]['data']['conversation_id']);
+        $this->assertSame('Ho gaya — 1 STH mark kar diya.', $secondEvents[1]['data']['text']);
+
+        $conversation = AiConversation::query()->findOrFail($conversationId);
+        $messages = AiMessage::query()->where('ai_conversation_id', $conversation->id)->orderBy('id')->get();
+
+        $this->assertSame(['user', 'assistant', 'tool', 'assistant'], $messages->pluck('role')->all());
+        $this->assertSame('call_abc', $messages[2]->metadata['tool_call_id']);
+        $this->assertSame('create_drawings', $messages[2]->metadata['name']);
+        $this->assertSame($resultPayload, json_decode($messages[2]->content, true));
+        $this->assertSame('Ho gaya — 1 STH mark kar diya.', $messages[3]->content);
+        $this->assertDatabaseCount('ai_conversations', 1);
+
+        $secondRequest = Http::recorded()->last()[0]->data();
+        $roles = array_column($secondRequest['messages'], 'role');
+
+        $this->assertSame(['system', 'user', 'assistant', 'tool'], $roles);
+
+        $assistantTurn = $secondRequest['messages'][2];
+        $toolTurn = $secondRequest['messages'][3];
+
+        $this->assertArrayHasKey('tool_calls', $assistantTurn);
+        $this->assertNull($assistantTurn['content']);
+        $this->assertSame('call_abc', $assistantTurn['tool_calls'][0]['id']);
+        $this->assertSame('call_abc', $toolTurn['tool_call_id']);
+        $this->assertSame($resultPayload, json_decode($toolTurn['content'], true));
+    }
+
+    public function test_tool_results_must_match_the_pending_tool_calls(): void
+    {
+        $this->configureAi();
+
+        Http::fake([
+            'https://api.deepseek.com/chat/completions' => Http::response(
+                $this->toolCallSseBody([
+                    ['id' => 'call_abc', 'name' => 'delete_drawings', 'arguments' => ['scope' => 'latest']],
+                ]),
+                200,
+                ['Content-Type' => 'text/event-stream'],
+            ),
+        ]);
+
+        $first = $this->actingAs($this->trader)->postJson(route('ai.chat'), ['message' => 'Last drawing hatao']);
+        $conversationId = $this->parseSse($first->streamedContent())[0]['data']['conversation_id'];
+
+        $wrong = $this->actingAs($this->trader)->postJson(route('ai.chat'), [
+            'conversation_id' => $conversationId,
+            'tool_results' => [['tool_call_id' => 'call_wrong', 'name' => 'delete_drawings', 'result' => ['ok' => true]]],
+        ]);
+
+        $wrong->assertStatus(422)->assertJsonValidationErrors('tool_results.0.tool_call_id');
+
+        $missing = $this->actingAs($this->trader)->postJson(route('ai.chat'), [
+            'conversation_id' => $conversationId,
+            'tool_results' => [],
+        ]);
+
+        $missing->assertStatus(422)->assertJsonValidationErrors('message');
+
+        $this->assertSame(0, AiMessage::query()->where('role', 'tool')->count());
+        $this->assertDatabaseCount('ai_conversations', 1);
+    }
+
+    public function test_interrupted_tool_round_is_skipped_in_later_provider_history(): void
+    {
+        $this->configureAi();
+
+        $conversation = AiConversation::create([
+            'user_id' => $this->trader->id,
+            'provider' => 'deepseek',
+            'model' => 'deepseek-flash',
+            'title' => 'Old chat',
+        ]);
+
+        AiMessage::create([
+            'ai_conversation_id' => $conversation->id,
+            'role' => 'user',
+            'content' => 'Draw karo',
+        ]);
+
+        AiMessage::create([
+            'ai_conversation_id' => $conversation->id,
+            'role' => 'assistant',
+            'content' => null,
+            'metadata' => [
+                'finish_reason' => 'tool_calls',
+                'tool_calls' => [[
+                    'id' => 'call_orphan',
+                    'type' => 'function',
+                    'function' => ['name' => 'create_drawings', 'arguments' => '{}'],
+                ]],
+            ],
+        ]);
+
+        Http::fake([
+            'https://api.deepseek.com/chat/completions' => Http::response(
+                $this->sseBody([['role' => 'assistant', 'content' => 'Fresh reply.']]),
+                200,
+                ['Content-Type' => 'text/event-stream'],
+            ),
+        ]);
+
+        $response = $this->actingAs($this->trader)->postJson(route('ai.chat'), [
+            'message' => 'Naya sawal',
+            'conversation_id' => $conversation->id,
+        ]);
+
+        $response->assertOk();
+        $this->parseSse($response->streamedContent());
+
+        $data = Http::recorded()->last()[0]->data();
+        $roles = array_column($data['messages'], 'role');
+
+        $this->assertSame(['system', 'user', 'user'], $roles);
+        $this->assertStringNotContainsString('call_orphan', json_encode($data['messages']));
     }
 
     public function test_ai_chat_rate_limit_is_enforced_per_user(): void

@@ -64,9 +64,10 @@ class DeepSeekProvider
      * Returning false from either callback cancels reading the upstream stream.
      *
      * @param  array<int, array<string, mixed>>  $messages
-     * @return array{content: string, reasoning: ?string, usage: array<string, mixed>, finish_reason: ?string, model: string, refusal: ?string}
+     * @param  array<int, array<string, mixed>>|null  $tools
+     * @return array{content: string, reasoning: ?string, usage: array<string, mixed>, finish_reason: ?string, model: string, refusal: ?string, tool_calls: array<int, array<string, mixed>>}
      */
-    public function chat(AiConfig $config, array $messages, ?callable $onDelta = null, ?callable $onReasoning = null): array
+    public function chat(AiConfig $config, array $messages, ?callable $onDelta = null, ?callable $onReasoning = null, ?array $tools = null): array
     {
         $this->ensureConfigured($config);
 
@@ -84,6 +85,10 @@ class DeepSeekProvider
             $payload['reasoning_effort'] = 'high';
         } else {
             $payload['temperature'] = $config->temperature;
+        }
+
+        if (is_array($tools) && $tools !== []) {
+            $payload['tools'] = array_values($tools);
         }
 
         if ($streaming) {
@@ -121,7 +126,7 @@ class DeepSeekProvider
     }
 
     /**
-     * @return array{content: string, reasoning: ?string, usage: array<string, mixed>, finish_reason: ?string, model: string, refusal: ?string}
+     * @return array{content: string, reasoning: ?string, usage: array<string, mixed>, finish_reason: ?string, model: string, refusal: ?string, tool_calls: array<int, array<string, mixed>>}
      */
     protected function readJson(Response $response, AiConfig $config): array
     {
@@ -145,11 +150,12 @@ class DeepSeekProvider
             'finish_reason' => isset($choice['finish_reason']) ? (string) $choice['finish_reason'] : null,
             'model' => (string) ($payload['model'] ?? $config->model),
             'refusal' => isset($message['refusal']) ? (string) $message['refusal'] : null,
+            'tool_calls' => $this->normalizeToolCalls($message['tool_calls'] ?? []),
         ];
     }
 
     /**
-     * @return array{content: string, reasoning: ?string, usage: array<string, mixed>, finish_reason: ?string, model: string, refusal: ?string}
+     * @return array{content: string, reasoning: ?string, usage: array<string, mixed>, finish_reason: ?string, model: string, refusal: ?string, tool_calls: array<int, array<string, mixed>>}
      */
     protected function readStream(Response $response, AiConfig $config, callable $onDelta, ?callable $onReasoning): array
     {
@@ -160,6 +166,7 @@ class DeepSeekProvider
             'finish_reason' => null,
             'model' => $config->model,
             'refusal' => null,
+            'tool_calls' => [],
             'done' => false,
             'cancelled' => false,
         ];
@@ -233,6 +240,50 @@ class DeepSeekProvider
             if (isset($delta['refusal']) && is_string($delta['refusal']) && $delta['refusal'] !== '') {
                 $state['refusal'] = $delta['refusal'];
             }
+
+            if (isset($delta['tool_calls']) && is_array($delta['tool_calls'])) {
+                foreach ($delta['tool_calls'] as $toolCall) {
+                    if (! is_array($toolCall)) {
+                        continue;
+                    }
+
+                    $index = isset($toolCall['index']) ? (int) $toolCall['index'] : count($state['tool_calls']);
+
+                    if (! isset($state['tool_calls'][$index])) {
+                        $state['tool_calls'][$index] = [
+                            'id' => '',
+                            'type' => 'function',
+                            'function' => ['name' => '', 'arguments' => ''],
+                        ];
+                    }
+
+                    if (! empty($toolCall['id'])) {
+                        $state['tool_calls'][$index]['id'] = (string) $toolCall['id'];
+                    }
+
+                    if (! empty($toolCall['type'])) {
+                        $state['tool_calls'][$index]['type'] = (string) $toolCall['type'];
+                    }
+
+                    $function = is_array($toolCall['function'] ?? null) ? $toolCall['function'] : [];
+
+                    if (isset($function['name']) && is_string($function['name'])) {
+                        $state['tool_calls'][$index]['function']['name'] .= $function['name'];
+                    }
+
+                    if (isset($function['arguments'])) {
+                        $arguments = $function['arguments'];
+
+                        if (is_array($arguments)) {
+                            $arguments = json_encode($arguments) ?: '';
+                        }
+
+                        if (is_string($arguments)) {
+                            $state['tool_calls'][$index]['function']['arguments'] .= $arguments;
+                        }
+                    }
+                }
+            }
         };
 
         $body = $response->toPsrResponse()->getBody();
@@ -285,6 +336,9 @@ class DeepSeekProvider
             }
         }
 
+        $toolCalls = $state['tool_calls'];
+        ksort($toolCalls);
+
         return [
             'content' => $state['content'],
             'reasoning' => $state['reasoning'] !== '' ? $state['reasoning'] : null,
@@ -292,7 +346,50 @@ class DeepSeekProvider
             'finish_reason' => $state['finish_reason'],
             'model' => $state['model'],
             'refusal' => $state['refusal'],
+            'tool_calls' => $this->normalizeToolCalls($toolCalls),
         ];
+    }
+
+    /**
+     * @return array<int, array<string, mixed>>
+     */
+    protected function normalizeToolCalls(mixed $raw): array
+    {
+        if (! is_array($raw)) {
+            return [];
+        }
+
+        $calls = [];
+
+        foreach ($raw as $index => $item) {
+            if (! is_array($item)) {
+                continue;
+            }
+
+            $function = is_array($item['function'] ?? null) ? $item['function'] : [];
+            $name = $function['name'] ?? null;
+
+            if (! is_string($name) || $name === '') {
+                continue;
+            }
+
+            $arguments = $function['arguments'] ?? '';
+
+            if (is_array($arguments)) {
+                $arguments = json_encode($arguments) ?: '';
+            }
+
+            $calls[] = [
+                'id' => (string) (! empty($item['id']) ? $item['id'] : 'call_'.count($calls)),
+                'type' => (string) ($item['type'] ?? 'function'),
+                'function' => [
+                    'name' => $name,
+                    'arguments' => (string) $arguments,
+                ],
+            ];
+        }
+
+        return $calls;
     }
 
     protected function ensureConfigured(AiConfig $config): void
