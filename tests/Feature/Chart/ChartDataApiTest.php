@@ -36,6 +36,14 @@ class ChartDataApiTest extends TestCase
     private function seedRecentMinutes(Symbol $symbol, int $count): CarbonImmutable
     {
         $start = CarbonImmutable::now('UTC')->startOfMinute()->subMinutes($count - 1);
+        $this->seedMinutesEndingAt($symbol, $start->addMinutes($count - 1), $count);
+
+        return $start;
+    }
+
+    private function seedMinutesEndingAt(Symbol $symbol, CarbonImmutable $end, int $count): CarbonImmutable
+    {
+        $start = $end->startOfMinute()->subMinutes($count - 1);
 
         for ($i = 0; $i < $count; $i++) {
             $open = 100 + $i;
@@ -165,6 +173,25 @@ class ChartDataApiTest extends TestCase
             $this->assertGreaterThanOrEqual($candle['open'], $candle['high']);
             $this->assertLessThanOrEqual($candle['open'], $candle['low']);
         }
+    }
+
+    public function test_symbol_candles_fall_back_to_latest_available_data_when_market_is_closed(): void
+    {
+        $btc = $this->btc();
+        $closedAt = CarbonImmutable::now('UTC')->startOfMinute()->subHours(8);
+        $this->seedMinutesEndingAt($btc, $closedAt, 30);
+
+        $url = route('chart.data.candles', ['instrument' => 'symbol:'.$btc->id, 'timeframe' => '1m', 'limit' => 10]);
+        $response = $this->actingAs($this->trader)->getJson($url);
+
+        $response->assertOk()->assertJsonPath('has_more', true);
+        $candles = $response->json('candles');
+        $this->assertCount(10, $candles);
+        $this->assertSame($closedAt->getTimestamp(), end($candles)['time']);
+
+        $older = $this->getJson($url.'&before='.$candles[0]['time'])->assertOk()->json('candles');
+        $this->assertCount(10, $older);
+        $this->assertLessThan($candles[0]['time'], end($older)['time']);
     }
 
     public function test_custom_timeframe_is_accepted_and_invalid_inputs_return_validation_errors(): void

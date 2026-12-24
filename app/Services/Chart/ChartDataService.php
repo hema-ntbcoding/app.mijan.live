@@ -126,6 +126,21 @@ class ChartDataService
             $from = $this->windowStart($to, $tf, $limit + 2);
 
             $all = $this->aggregator->aggregate($symbol, $tf, $from, $to);
+
+            if ($all->isEmpty() && ! $beforeUtc) {
+                $latest = MarketCandle::query()
+                    ->where('symbol_id', $symbol->id)
+                    ->where('timeframe', '1m')
+                    ->where('time', '<=', $to)
+                    ->max('time');
+
+                if ($latest) {
+                    $to = CarbonImmutable::parse($latest, 'UTC');
+                    $from = $this->windowStart($to, $tf, $limit + 2);
+                    $all = $this->aggregator->aggregate($symbol, $tf, $from, $to);
+                }
+            }
+
             $instrument = $this->instrumentPayload($symbol);
             $quote = MarketQuote::where('symbol_id', $symbol->id)->first();
             $quotePayload = $quote ? [
