@@ -307,8 +307,11 @@ export class ChartWorkspace {
             return;
         }
 
-        const right = Math.round(this.chart.priceScale('right').width()) + 6;
+        const axisWidth = Math.round(this.chart.priceScale('right').width());
+        const right = axisWidth + 6;
         const bottom = Math.round(this.chart.timeScale().height()) + 8;
+
+        this.root.style.setProperty('--chart-price-axis-w', `${axisWidth}px`);
 
         if (this.viewControlsEl) {
             this.viewControlsEl.style.right = `${right}px`;
@@ -1090,21 +1093,26 @@ export class ChartWorkspace {
         const sign = change >= 0 ? '+' : '';
         const volumeSource = candle.volume ?? this.candles.find((item) => item.time === candle.time)?.volume;
         const volume = volumeSource !== null && volumeSource !== undefined ? this.formatVolume(volumeSource) : '—';
-        const sep = '<span class="text-slate-300 dark:text-slate-600">·</span>';
+        const sep = '<span class="chart-legend-sep text-slate-300 dark:text-slate-600" aria-hidden="true">·</span>';
+        const pair = (label, valueHtml) => `<span class="chart-legend-pair">${label} ${valueHtml}</span>`;
 
         const parts = [
-            `<span>O <b class="text-slate-700 dark:text-slate-200 tabular-nums">${f(candle.open)}</b></span>`,
-            `<span>H <b class="text-slate-700 dark:text-slate-200 tabular-nums">${f(candle.high)}</b></span>`,
-            `<span>L <b class="text-slate-700 dark:text-slate-200 tabular-nums">${f(candle.low)}</b></span>`,
-            `<span>C <b class="${tone} tabular-nums">${f(candle.close)}</b></span>`,
-            `<span class="${tone} tabular-nums">${sign}${f(change)} (${sign}${pct.toFixed(2)}%)</span>`,
+            pair('O', `<b class="text-slate-700 dark:text-slate-200 tabular-nums">${f(candle.open)}</b>`),
+            sep,
+            pair('H', `<b class="text-slate-700 dark:text-slate-200 tabular-nums">${f(candle.high)}</b>`),
+            sep,
+            pair('L', `<b class="text-slate-700 dark:text-slate-200 tabular-nums">${f(candle.low)}</b>`),
+            sep,
+            pair('C', `<b class="${tone} tabular-nums">${f(candle.close)}</b>`),
+            sep,
+            `<span class="chart-legend-change ${tone} tabular-nums">${sign}${f(change)} (${sign}${pct.toFixed(2)}%)</span>`,
         ];
 
         if (this.volumeVisible) {
-            parts.push(`<span>VOL <b class="text-slate-700 dark:text-slate-200 tabular-nums">${escapeHtml(volume)}</b></span>`);
+            parts.push(sep, `<span class="chart-legend-vol">VOL <b class="text-slate-700 dark:text-slate-200 tabular-nums">${escapeHtml(volume)}</b></span>`);
         }
 
-        this.legendEl.innerHTML = parts.join(sep);
+        this.legendEl.innerHTML = parts.join('');
     }
 
     formatVolume(value) {

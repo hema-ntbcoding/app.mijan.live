@@ -401,6 +401,12 @@ html.chart-fullscreen-lock body {
     transition: left 0.18s ease, max-width 0.18s ease;
 }
 
+.chart-workspace [data-chart-legend] .chart-legend-pair,
+.chart-workspace [data-chart-legend] .chart-legend-change,
+.chart-workspace [data-chart-legend] .chart-legend-vol {
+    white-space: nowrap;
+}
+
 .chart-workspace.is-draw-dock-open [data-chart-legend] {
     left: calc(0.5rem + 2.75rem);
     max-width: calc(100% - 3.5rem);
@@ -415,6 +421,26 @@ html.chart-fullscreen-lock body {
 @media (max-width: 560px) {
     .chart-workspace [data-chart-draw-hint] {
         bottom: calc(2rem + 1.875rem);
+    }
+}
+
+/* Phones (≤640px): the legend wraps cleanly between pairs (separator dots hidden),
+   never crosses into the price scale (JS exposes its width as --chart-price-axis-w)
+   and stays clear of the open drawing dock. */
+@media (max-width: 640px) {
+    .chart-workspace [data-chart-legend] {
+        left: 0.5rem;
+        max-width: calc(100% - var(--chart-price-axis-w, 4.125rem) - 0.25rem - 0.5rem);
+        gap: 0 0.5rem;
+    }
+
+    .chart-workspace.is-draw-dock-open [data-chart-legend] {
+        left: calc(0.5rem + 2.75rem);
+        max-width: calc(100% - var(--chart-price-axis-w, 4.125rem) - 0.25rem - 3.25rem);
+    }
+
+    .chart-workspace [data-chart-legend] .chart-legend-sep {
+        display: none;
     }
 }
 
