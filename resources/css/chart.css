@@ -32,6 +32,24 @@ html.chart-fullscreen-lock body {
 }
 
 /* ==========================================================================
+   Chart workspace — touch devices
+   ========================================================================== */
+
+/* iOS Safari zooms the page when a text field with font-size < 16px gets focus */
+@media (pointer: coarse) {
+    .chart-workspace [data-chart-instrument-search],
+    .chart-workspace [data-chart-custom-timeframe],
+    .chart-workspace [data-chart-text-editor] {
+        font-size: 16px;
+    }
+
+    /* Room for the larger glyphs / placeholder in the custom timeframe field */
+    .chart-workspace [data-chart-custom-timeframe] {
+        width: 7.5rem;
+    }
+}
+
+/* ==========================================================================
    Chart workspace — drawing toolbar (Step 9)
    ========================================================================== */
 

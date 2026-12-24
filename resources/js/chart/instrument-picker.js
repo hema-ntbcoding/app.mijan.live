@@ -27,6 +27,12 @@ export class InstrumentPicker {
             }
         };
 
+        this.onWindowResize = () => {
+            if (this.open) {
+                this.fitPanel();
+            }
+        };
+
         this.triggerEl?.addEventListener('click', () => this.togglePanel());
         this.triggerEl?.addEventListener('keydown', (event) => this.handleTriggerKeyDown(event));
         this.searchEl?.addEventListener('input', () => {
@@ -57,6 +63,7 @@ export class InstrumentPicker {
         });
 
         document.addEventListener('pointerdown', this.onDocumentPointerDown, true);
+        window.addEventListener('resize', this.onWindowResize);
     }
 
     /**
@@ -109,6 +116,7 @@ export class InstrumentPicker {
         this.render();
         this.activeIndex = this.visible.findIndex((inst) => inst.key === this.selectedKey);
         this.syncActive();
+        this.fitPanel();
 
         requestAnimationFrame(() => this.searchEl?.focus());
     }
@@ -130,6 +138,25 @@ export class InstrumentPicker {
         if (focusTrigger) {
             this.triggerEl?.focus();
         }
+    }
+
+    /**
+     * Cap the results list to the space left inside the chart workspace so the panel
+     * is never clipped on short viewports (e.g. landscape phones).
+     */
+    fitPanel() {
+        if (!this.panelEl || !this.listEl) {
+            return;
+        }
+
+        const host = this.pickerEl?.closest('[data-chart-workspace]') || document.documentElement;
+        const hostBottom = host.getBoundingClientRect().bottom;
+        const panelTop = this.panelEl.getBoundingClientRect().top;
+        const searchRow = this.searchEl?.parentElement;
+        const chrome = (searchRow?.offsetHeight || 0) + 20;
+        const available = Math.floor(hostBottom - panelTop - chrome);
+
+        this.listEl.style.maxHeight = `${Math.max(96, Math.min(256, available))}px`;
     }
 
     select(key) {
@@ -315,5 +342,6 @@ export class InstrumentPicker {
 
     destroy() {
         document.removeEventListener('pointerdown', this.onDocumentPointerDown, true);
+        window.removeEventListener('resize', this.onWindowResize);
     }
 }

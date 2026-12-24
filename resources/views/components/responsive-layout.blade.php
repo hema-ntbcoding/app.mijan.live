@@ -3,7 +3,7 @@
     'width'                => '100%',
     'height'               => '100%',
     'minWidth'             => '300px',
-    'minHeight'            => '360px',
+    'minHeight'            => '300px',
     'maxWidth'             => 'none',
     'maxHeight'            => 'none',
     'showScrollbar'        => true,
