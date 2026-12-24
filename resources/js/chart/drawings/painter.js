@@ -288,12 +288,28 @@ function drawZone(ctx, a, b, tone) {
     ctx.stroke();
 }
 
-const POSITION_PILL = { size: 11, padX: 8, padY: 4, lineGap: 3, radius: 5 };
 const POSITION_GREEN = '#0a9981';
 const POSITION_RED = '#f23545';
 
-function wrapPositionSegments(ctx, segments, maxWidth) {
-    ctx.font = `700 ${POSITION_PILL.size}px ${FONT_STACK}`;
+/**
+ * Pill typography follows the drawing's on-screen width, so labels stay proportional while zooming.
+ */
+function positionPillMetrics(rectWidth) {
+    const size = clamp(Math.round(rectWidth / 26), 8, 13);
+
+    return {
+        size,
+        padX: Math.round(size * 0.7),
+        padY: Math.max(2, Math.round(size * 0.36)),
+        lineGap: Math.max(2, Math.round(size * 0.27)),
+        radius: clamp(Math.round(size * 0.45), 3, 6),
+        edgeGap: Math.max(3, Math.round(size * 0.35)),
+        entryGap: Math.max(5, Math.round(size * 0.7)),
+    };
+}
+
+function wrapPositionSegments(ctx, segments, maxWidth, pill) {
+    ctx.font = `700 ${pill.size}px ${FONT_STACK}`;
     const lines = [];
     let current = '';
 
@@ -315,18 +331,42 @@ function wrapPositionSegments(ctx, segments, maxWidth) {
     return lines.length > 0 ? lines : [''];
 }
 
-function positionPillSize(ctx, lines) {
-    ctx.font = `700 ${POSITION_PILL.size}px ${FONT_STACK}`;
+/**
+ * Richest text tier that fits the available width (segments joined by commas, wrapped when needed).
+ */
+function positionPillLines(ctx, tier, maxWidth, pill) {
+    const lines = wrapPositionSegments(ctx, tier, maxWidth, pill);
+
+    return lines.every((line) => ctx.measureText(line).width <= maxWidth) ? lines : null;
+}
+
+/**
+ * Richest fixed-line tier that fits the available width — lines are never merged.
+ */
+function positionPillLineTier(ctx, tiers, maxWidth, pill) {
+    ctx.font = `700 ${pill.size}px ${FONT_STACK}`;
+
+    for (const tier of tiers) {
+        if (tier.every((line) => ctx.measureText(line).width <= maxWidth)) {
+            return tier;
+        }
+    }
+
+    return null;
+}
+
+function positionPillSize(ctx, lines, pill) {
+    ctx.font = `700 ${pill.size}px ${FONT_STACK}`;
 
     return {
-        width: Math.max(...lines.map((line) => ctx.measureText(line).width)) + POSITION_PILL.padX * 2,
-        height: POSITION_PILL.padY * 2 + POSITION_PILL.size + Math.max(0, lines.length - 1) * (POSITION_PILL.size + POSITION_PILL.lineGap),
+        width: Math.max(...lines.map((line) => ctx.measureText(line).width)) + pill.padX * 2,
+        height: pill.padY * 2 + pill.size + Math.max(0, lines.length - 1) * (pill.size + pill.lineGap),
     };
 }
 
-function drawPositionPill(ctx, lines, centerX, top, bg, paneWidth, minLeft = 2) {
-    const { size, padX, padY, lineGap, radius } = POSITION_PILL;
-    const { width, height } = positionPillSize(ctx, lines);
+function drawPositionPill(ctx, lines, centerX, top, bg, paneWidth, minLeft, pill) {
+    const { size, padY, lineGap, radius } = pill;
+    const { width, height } = positionPillSize(ctx, lines, pill);
     let left = centerX - width / 2;
 
     if (paneWidth > 0) {
@@ -382,28 +422,28 @@ function paintPosition(ctx, drawing, points, env) {
     const digits = Math.max(0, Number(env.digits) || 0);
     const insetLeft = Math.max(0, Number(env.insetLeft) || 0);
     const minLeft = insetLeft > 0 ? insetLeft + 2 : 2;
-    const maxTextWidth = Math.max(60, env.paneWidth - insetLeft - POSITION_PILL.padX * 2 - 8);
-    const targetLines = wrapPositionSegments(
-        ctx,
-        [
-            `Target: ${m.reward.toFixed(digits)} (${formatPositionPct(m.rewardPct)}%) ${formatPositionTicks(m.reward, digits)}`,
-            `Amount: ${formatMoney(m.amount + m.rewardAmount)}`,
-            `P&L: ${formatMoney(m.rewardAmount)}`,
-        ],
-        maxTextWidth
-    );
-    const stopLines = wrapPositionSegments(
-        ctx,
-        [
-            `Stop: ${m.risk.toFixed(digits)} (${formatPositionPct(m.riskPct)}%) ${formatPositionTicks(m.risk, digits)}`,
-            `Amount: ${formatMoney(m.amount - m.riskAmount)}`,
-            `P&L: ${formatMoney(-m.riskAmount)}`,
-        ],
-        maxTextWidth
-    );
+    const pill = positionPillMetrics(right - left);
+    const maxTextWidth = Math.max(40, Math.min(right - left - pill.padX * 2 - 2, env.paneWidth - insetLeft - pill.padX * 2 - 8));
 
-    let aboveCursor = top - 4;
-    let belowCursor = bottom + 4;
+    const rewardCore = `${m.reward.toFixed(digits)} (${formatPositionPct(m.rewardPct)}%)`;
+    const riskCore = `${m.risk.toFixed(digits)} (${formatPositionPct(m.riskPct)}%)`;
+    const targetOptions = [
+        [`Target: ${rewardCore} ${formatPositionTicks(m.reward, digits)}`, `Amount: ${formatMoney(m.amount + m.rewardAmount)}`, `P&L: ${formatMoney(m.rewardAmount)}`],
+        [`Target: ${rewardCore}`],
+        [rewardCore],
+    ].map((tier) => positionPillLines(ctx, tier, maxTextWidth, pill));
+    const stopOptions = [
+        [`Stop: ${riskCore} ${formatPositionTicks(m.risk, digits)}`, `Amount: ${formatMoney(m.amount - m.riskAmount)}`, `P&L: ${formatMoney(-m.riskAmount)}`],
+        [`Stop: ${riskCore}`],
+        [riskCore],
+    ].map((tier) => positionPillLines(ctx, tier, maxTextWidth, pill));
+    // Both pills use the same detail level so the pair always looks consistent.
+    const level = targetOptions.findIndex((lines, index) => lines !== null && stopOptions[index] !== null);
+    const targetLines = level >= 0 ? targetOptions[level] : null;
+    const stopLines = level >= 0 ? stopOptions[level] : null;
+
+    let aboveCursor = top - pill.edgeGap;
+    let belowCursor = bottom + pill.edgeGap;
     const placeOutside = (above, height) => {
         if (above) {
             const y = Math.max(2, aboveCursor - height);
@@ -419,57 +459,80 @@ function paintPosition(ctx, drawing, points, env) {
     };
 
     const placed = [];
-    placed.push(
-        drawPositionPill(
-            ctx,
-            targetLines,
-            centerX,
-            placeOutside(target.y <= entry.y, positionPillSize(ctx, targetLines).height),
-            POSITION_GREEN,
-            env.paneWidth,
-            minLeft
-        )
-    );
-    placed.push(
-        drawPositionPill(
-            ctx,
-            stopLines,
-            centerX,
-            placeOutside(stop.y <= entry.y, positionPillSize(ctx, stopLines).height),
-            POSITION_RED,
-            env.paneWidth,
-            minLeft
-        )
-    );
+    const onPaneY = (value) => value >= 0 && value <= env.paneHeight;
+    const onPaneX = right >= 0 && left <= env.paneWidth;
+
+    if (targetLines && onPaneX && onPaneY(target.y)) {
+        placed.push(
+            drawPositionPill(
+                ctx,
+                targetLines,
+                centerX,
+                placeOutside(target.y <= entry.y, positionPillSize(ctx, targetLines, pill).height),
+                POSITION_GREEN,
+                env.paneWidth,
+                minLeft,
+                pill
+            )
+        );
+    }
+
+    if (stopLines && onPaneX && onPaneY(stop.y)) {
+        placed.push(
+            drawPositionPill(
+                ctx,
+                stopLines,
+                centerX,
+                placeOutside(stop.y <= entry.y, positionPillSize(ctx, stopLines, pill).height),
+                POSITION_RED,
+                env.paneWidth,
+                minLeft,
+                pill
+            )
+        );
+    }
 
     const lastPrice = Number(env.lastPrice);
     const qty = m.amount / m.entryPrice;
     const openPnl = Number.isFinite(lastPrice) && lastPrice > 0 ? (lastPrice - m.entryPrice) * m.direction * qty : 0;
-    const midLines = [
-        `Open P&L: ${formatMoney(openPnl)}, Qty: ${formatPositionQty(qty)}`,
-        `Risk/Reward Ratio: ${formatPositionRatio(m.ratio)}`,
-    ];
-    const midSize = positionPillSize(ctx, midLines);
-    const midLeft =
-        env.paneWidth > 0 ? clamp(centerX - midSize.width / 2, minLeft, Math.max(minLeft, env.paneWidth - midSize.width - 2)) : centerX - midSize.width / 2;
-    const maxTop = Math.max(2, env.paneHeight - midSize.height - 2);
-    const midCandidates =
+    const openPnlText = formatMoney(openPnl);
+    const ratioText = formatPositionRatio(m.ratio);
+    const infoLines = positionPillLineTier(
+        ctx,
+        [
+            [`Open P&L: ${openPnlText}, Qty: ${formatPositionQty(qty)}`, `Risk/Reward Ratio: ${ratioText}`],
+            [`Open P&L: ${openPnlText}`, `Risk/Reward Ratio: ${ratioText}`],
+            [`Open P&L: ${openPnlText}`, `R:R ${ratioText}`],
+        ],
+        maxTextWidth,
+        pill
+    );
+
+    if (!infoLines || !onPaneX || !onPaneY(entry.y)) {
+        return;
+    }
+
+    const infoSize = positionPillSize(ctx, infoLines, pill);
+    const infoLeft =
+        env.paneWidth > 0 ? clamp(centerX - infoSize.width / 2, minLeft, Math.max(minLeft, env.paneWidth - infoSize.width - 2)) : centerX - infoSize.width / 2;
+    const maxTop = Math.max(2, env.paneHeight - infoSize.height - 2);
+    const infoCandidates =
         m.direction > 0
-            ? [entry.y + 8, entry.y - 8 - midSize.height, top - 8 - midSize.height, bottom + 8]
-            : [entry.y - 8 - midSize.height, entry.y + 8, bottom + 8, top - 8 - midSize.height];
-    let midTop = clamp(midCandidates[0], 2, maxTop);
+            ? [entry.y + pill.entryGap, entry.y - pill.entryGap - infoSize.height, belowCursor + pill.edgeGap, aboveCursor - pill.edgeGap - infoSize.height]
+            : [entry.y - pill.entryGap - infoSize.height, entry.y + pill.entryGap, aboveCursor - pill.edgeGap - infoSize.height, belowCursor + pill.edgeGap];
+    let infoTop = clamp(infoCandidates[0], 2, maxTop);
 
-    for (const candidate of midCandidates) {
+    for (const candidate of infoCandidates) {
         const y = clamp(candidate, 2, maxTop);
-        const rect = { left: midLeft, top: y, width: midSize.width, height: midSize.height };
+        const rect = { left: infoLeft, top: y, width: infoSize.width, height: infoSize.height };
 
-        if (!placed.some((pill) => pillsOverlap(pill, rect))) {
-            midTop = y;
+        if (!placed.some((other) => pillsOverlap(other, rect))) {
+            infoTop = y;
             break;
         }
     }
 
-    drawPositionPill(ctx, midLines, centerX, midTop, m.direction > 0 ? POSITION_GREEN : POSITION_RED, env.paneWidth, minLeft);
+    drawPositionPill(ctx, infoLines, centerX, infoTop, m.direction > 0 ? POSITION_GREEN : POSITION_RED, env.paneWidth, minLeft, pill);
 }
 
 function formatRatio(ratio) {
