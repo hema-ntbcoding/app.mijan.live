@@ -718,6 +718,128 @@ class AiChatTest extends TestCase
         $this->assertStringNotContainsString('call_orphan', json_encode($data['messages']));
     }
 
+    public function test_disabled_bot_access_blocks_chat_without_consuming_quota_or_calling_provider(): void
+    {
+        $this->configureAi();
+        $this->trader->update(['ai_access_enabled' => false, 'ai_prompt_limit' => 10, 'ai_prompts_used' => 2]);
+
+        $response = $this->actingAs($this->trader)->postJson(route('ai.chat'), ['message' => 'Hello']);
+
+        $response->assertStatus(403)
+            ->assertJsonPath('message', 'Trader Bot access aapke account ke liye disabled hai. Admin se contact karo.');
+
+        Http::assertNothingSent();
+        $this->assertDatabaseCount('ai_conversations', 0);
+        $this->assertDatabaseCount('ai_messages', 0);
+        $this->assertSame(2, $this->trader->fresh()->ai_prompts_used);
+    }
+
+    public function test_prompt_quota_is_enforced_per_user_and_counts_accepted_prompts(): void
+    {
+        $this->configureAi();
+        $this->trader->update(['ai_prompt_limit' => 2, 'ai_prompts_used' => 0]);
+
+        Http::fake(function () {
+            return Http::response(
+                $this->sseBody([['role' => 'assistant', 'content' => 'Ok.']]),
+                200,
+                ['Content-Type' => 'text/event-stream'],
+            );
+        });
+
+        $one = $this->actingAs($this->trader)->postJson(route('ai.chat'), ['message' => 'One'])->assertOk();
+        $this->parseSse($one->streamedContent());
+
+        $two = $this->actingAs($this->trader)->postJson(route('ai.chat'), ['message' => 'Two'])->assertOk();
+        $this->parseSse($two->streamedContent());
+
+        $this->assertSame(2, $this->trader->fresh()->ai_prompts_used);
+
+        $blocked = $this->actingAs($this->trader)->postJson(route('ai.chat'), ['message' => 'Three']);
+
+        $blocked->assertStatus(429)
+            ->assertJsonPath('message', 'Aapki Trader Bot prompt limit poori ho gayi hai (2/2). Admin se limit badhwane ke liye contact karo.');
+
+        $this->assertSame(2, $this->trader->fresh()->ai_prompts_used);
+        $this->assertDatabaseCount('ai_conversations', 2);
+        $this->assertDatabaseCount('ai_messages', 4);
+        Http::assertSentCount(2);
+
+        $otherTrader = User::factory()->create(['ai_access_enabled' => true, 'ai_prompt_limit' => 5]);
+        $this->actingAs($otherTrader)->postJson(route('ai.chat'), ['message' => 'Other user prompt'])->assertOk();
+        $this->assertSame(1, $otherTrader->fresh()->ai_prompts_used);
+    }
+
+    public function test_tool_round_continuation_does_not_consume_extra_quota(): void
+    {
+        $this->configureAi();
+        $this->trader->update(['ai_prompt_limit' => 1, 'ai_prompts_used' => 0]);
+
+        Http::fake([
+            'https://api.deepseek.com/chat/completions' => Http::sequence()
+                ->push(
+                    $this->toolCallSseBody([
+                        ['id' => 'call_quota', 'name' => 'get_drawings', 'arguments' => ['limit' => 5]],
+                    ]),
+                    200,
+                    ['Content-Type' => 'text/event-stream'],
+                )
+                ->push(
+                    $this->sseBody([['role' => 'assistant', 'content' => 'Chart pe koi drawing nahi hai.']]),
+                    200,
+                    ['Content-Type' => 'text/event-stream'],
+                ),
+        ]);
+
+        $first = $this->actingAs($this->trader)->postJson(route('ai.chat'), ['message' => 'Drawings dikhao']);
+        $events = $this->parseSse($first->streamedContent());
+        $conversationId = $events[0]['data']['conversation_id'];
+
+        $this->assertSame(['meta', 'tool_calls'], array_column($events, 'event'));
+        $this->assertSame(1, $this->trader->fresh()->ai_prompts_used);
+
+        $continuation = $this->actingAs($this->trader)->postJson(route('ai.chat'), [
+            'conversation_id' => $conversationId,
+            'tool_results' => [[
+                'tool_call_id' => 'call_quota',
+                'name' => 'get_drawings',
+                'result' => ['ok' => true, 'drawings' => []],
+            ]],
+        ]);
+
+        $continuation->assertOk();
+        $continuationEvents = $this->parseSse($continuation->streamedContent());
+        $this->assertSame(['meta', 'delta', 'done'], array_column($continuationEvents, 'event'));
+        $this->assertSame(1, $this->trader->fresh()->ai_prompts_used);
+
+        $blocked = $this->actingAs($this->trader)->postJson(route('ai.chat'), ['message' => 'Ek aur sawal']);
+
+        $blocked->assertStatus(429);
+        $this->assertSame(1, $this->trader->fresh()->ai_prompts_used);
+        Http::assertSentCount(2);
+    }
+
+    public function test_admin_bot_access_bypasses_trader_quota_and_toggle(): void
+    {
+        $this->configureAi();
+        $admin = User::factory()->admin()->create([
+            'ai_access_enabled' => false,
+            'ai_prompt_limit' => 0,
+            'ai_prompts_used' => 0,
+        ]);
+
+        Http::fake([
+            'https://api.deepseek.com/chat/completions' => Http::response(
+                $this->sseBody([['role' => 'assistant', 'content' => 'Admin ok.']]),
+                200,
+                ['Content-Type' => 'text/event-stream'],
+            ),
+        ]);
+
+        $this->actingAs($admin)->postJson(route('ai.chat'), ['message' => 'Admin test'])->assertOk();
+        $this->assertSame(0, $admin->fresh()->ai_prompts_used);
+    }
+
     public function test_ai_chat_rate_limit_is_enforced_per_user(): void
     {
         config()->set('ai.chat.rate_limit_per_minute', 2);

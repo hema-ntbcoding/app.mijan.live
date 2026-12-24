@@ -10,7 +10,7 @@
             :showCheckboxes="true"
             :searchPlaceholders="['Search USR code...', 'Search username...', 'Search email...', 'Search mobile...']"
             isLoading="*"
-            loadingExcept="toggleLoginAccess"
+            loadingExcept="toggleLoginAccess,toggleBotAccess,updatePromptLimit"
             emptyTitle="No Traders Found"
             emptySubtext="No trader accounts match your active filters."
         >
@@ -22,7 +22,7 @@
                     </div>
                     <div>
                         <h2 class="text-lg font-black leading-tight text-slate-900 dark:text-white">Traders Directory</h2>
-                        <p class="text-xs font-medium text-slate-500 dark:text-slate-400">Manage trader accounts, status, login access and impersonation.</p>
+                        <p class="text-xs font-medium text-slate-500 dark:text-slate-400">Manage trader accounts, status, login access, Trader Bot permissions and impersonation.</p>
                     </div>
                 </div>
             </x-slot:title>
@@ -116,7 +116,83 @@
                             />
                         </x-table.td>
 
-                        {{-- 6. Impersonate --}}
+                        {{-- 6. Trader Bot access toggle --}}
+                        <x-table.td align="center">
+                            @php $botEnabled = (bool) $record->ai_access_enabled; @endphp
+                            <div class="flex flex-col items-center gap-1.5">
+                                <x-toggle
+                                    wire:key="toggle-bot-{{ $tableInstanceId }}-{{ $record->id }}"
+                                    size="sm"
+                                    color-on="bg-emerald-500"
+                                    color-off="bg-slate-300 dark:bg-slate-600"
+                                    :is-active="$botEnabled"
+                                    wire:click="toggleBotAccess({{ $record->id }})"
+                                    data-trader-bot-toggle="{{ $record->id }}"
+                                    aria-label="Toggle Trader Bot access for {{ $record->full_name }}"
+                                    title="Trader Bot access {{ $botEnabled ? 'enabled' : 'disabled' }}"
+                                />
+                                <span class="text-[9px] font-bold uppercase tracking-wider {{ $botEnabled ? 'text-emerald-600 dark:text-emerald-400' : 'text-slate-400 dark:text-slate-500' }}">
+                                    {{ $botEnabled ? 'Allowed' : 'Off' }}
+                                </span>
+                            </div>
+                        </x-table.td>
+
+                        {{-- 7. AI prompt quota: used / lifetime limit ring + inline limit editor --}}
+                        <x-table.td align="left">
+                            @php
+                                $promptLimit = max(0, (int) $record->ai_prompt_limit);
+                                $promptsUsed = max(0, (int) $record->ai_prompts_used);
+                                $promptPct = $promptLimit > 0 ? min(100, (int) round(($promptsUsed / $promptLimit) * 100)) : 100;
+                                $ringRadius = 18;
+                                $ringCircumference = 2 * M_PI * $ringRadius;
+                                $ringOffset = $ringCircumference * (1 - ($promptPct / 100));
+                                $promptFormat = static fn (int $value): string => $value >= 1000
+                                    ? rtrim(rtrim(number_format($value / 1000, 1, '.', ''), '0'), '.').'k'
+                                    : (string) $value;
+                                if (! $botEnabled) {
+                                    $ringColor = '#94a3b8';
+                                    $ringText = 'text-slate-500 dark:text-slate-400';
+                                } elseif ($promptsUsed >= $promptLimit) {
+                                    $ringColor = '#f43f5e';
+                                    $ringText = 'text-rose-600 dark:text-rose-400';
+                                } elseif ($promptPct >= 75) {
+                                    $ringColor = '#f59e0b';
+                                    $ringText = 'text-amber-600 dark:text-amber-400';
+                                } else {
+                                    $ringColor = '#10b981';
+                                    $ringText = 'text-emerald-600 dark:text-emerald-400';
+                                }
+                            @endphp
+                            <div class="flex items-center gap-3" title="{{ $promptsUsed }} of {{ $promptLimit }} prompts used{{ $botEnabled ? '' : ' · Trader Bot disabled' }}">
+                                <div class="relative flex h-12 w-12 shrink-0 items-center justify-center" data-trader-prompts="{{ $record->id }}" data-prompts-used="{{ $promptsUsed }}" data-prompt-limit="{{ $promptLimit }}" data-prompt-percent="{{ $promptPct }}">
+                                    <svg class="h-12 w-12 -rotate-90" viewBox="0 0 48 48" role="img" aria-label="{{ $promptsUsed }} of {{ $promptLimit }} prompts used">
+                                        <circle cx="24" cy="24" r="{{ $ringRadius }}" fill="none" stroke="currentColor" stroke-width="4" class="text-slate-200 dark:text-slate-700" />
+                                        <circle cx="24" cy="24" r="{{ $ringRadius }}" fill="none" stroke="{{ $ringColor }}" stroke-width="4" stroke-linecap="round" stroke-dasharray="{{ number_format($ringCircumference, 2, '.', '') }}" stroke-dashoffset="{{ number_format($ringOffset, 2, '.', '') }}" class="transition-all duration-500" />
+                                    </svg>
+                                    <span class="absolute inset-0 flex items-center justify-center text-[10px] font-black leading-none tracking-tight {{ $ringText }}">
+                                        {{ $promptFormat($promptsUsed) }}/{{ $promptFormat($promptLimit) }}
+                                    </span>
+                                </div>
+                                <div class="flex flex-col gap-1">
+                                    <label for="ai-limit-{{ $record->id }}" class="text-[9px] font-black uppercase tracking-widest text-slate-400 dark:text-slate-500">Limit</label>
+                                    <input id="ai-limit-{{ $record->id }}"
+                                           type="number"
+                                           min="1"
+                                           max="{{ (int) config('ai.chat.max_prompt_limit', 100000) }}"
+                                           step="1"
+                                           inputmode="numeric"
+                                           value="{{ $promptLimit }}"
+                                           wire:key="ai-limit-{{ $tableInstanceId }}-{{ $record->id }}-{{ $promptLimit }}"
+                                           wire:change="updatePromptLimit({{ $record->id }}, $event.target.value)"
+                                           data-trader-prompt-limit="{{ $record->id }}"
+                                           aria-label="Trader Bot prompt limit for {{ $record->full_name }}"
+                                           title="Total prompt limit — change and press Enter / click outside to save"
+                                           class="h-7 w-16 rounded-lg border border-slate-200 bg-slate-50 px-1.5 text-center text-[11px] font-bold text-slate-700 outline-none transition focus:border-indigo-400 focus:bg-white focus:ring-2 focus:ring-indigo-500/15 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100" />
+                                </div>
+                            </div>
+                        </x-table.td>
+
+                        {{-- 8. Impersonate --}}
                         <x-table.td align="center">
                             @can('impersonate', $record)
                                 <a href="{{ route('impersonate.start', $record->id) }}"

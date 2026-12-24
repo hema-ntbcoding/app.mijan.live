@@ -201,6 +201,41 @@ class UserService
     }
 
     /**
+     * Toggle the Trader Bot access flag for a trader.
+     */
+    public function toggleBotAccess(User $target, User $actor): bool
+    {
+        Gate::forUser($actor)->authorize('update', $target);
+
+        $target->ai_access_enabled = ! (bool) $target->ai_access_enabled;
+        $target->save();
+
+        return (bool) $target->ai_access_enabled;
+    }
+
+    /**
+     * Update the per-trader lifetime prompt quota.
+     */
+    public function updatePromptLimit(User $target, mixed $limit, User $actor): int
+    {
+        Gate::forUser($actor)->authorize('update', $target);
+
+        $validator = validator(
+            ['limit' => $limit],
+            ['limit' => ['required', 'integer', 'min:1', 'max:'.max(1, (int) config('ai.chat.max_prompt_limit', 100000))]],
+        );
+
+        if ($validator->fails()) {
+            throw new ValidationException($validator);
+        }
+
+        $target->ai_prompt_limit = (int) $validator->validated()['limit'];
+        $target->save();
+
+        return (int) $target->ai_prompt_limit;
+    }
+
+    /**
      * Bulk status update (policy filtered).
      */
     public function bulkUpdateStatus(array $ids, string $status, User $actor): int

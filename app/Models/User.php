@@ -28,6 +28,9 @@ class User extends Authenticatable
         'role',
         'created_by',
         'status',
+        'ai_access_enabled',
+        'ai_prompt_limit',
+        'ai_prompts_used',
         'first_name',
         'last_name',
         'username',
@@ -55,6 +58,9 @@ class User extends Authenticatable
             'password' => 'hashed',
             'permissions' => 'array',
             'settings' => 'array',
+            'ai_access_enabled' => 'boolean',
+            'ai_prompt_limit' => 'integer',
+            'ai_prompts_used' => 'integer',
         ];
     }
 
@@ -68,6 +74,20 @@ class User extends Authenticatable
             // Follow the viewer's device timezone automatically unless a specific zone is chosen.
             if (empty($user->timezone)) {
                 $user->timezone = 'auto';
+            }
+
+            $attributes = $user->getAttributes();
+
+            if (! array_key_exists('ai_access_enabled', $attributes)) {
+                $user->ai_access_enabled = true;
+            }
+
+            if (! array_key_exists('ai_prompt_limit', $attributes) || $user->ai_prompt_limit === null) {
+                $user->ai_prompt_limit = max(1, (int) config('ai.chat.default_prompt_limit', 50));
+            }
+
+            if (! array_key_exists('ai_prompts_used', $attributes) || $user->ai_prompts_used === null) {
+                $user->ai_prompts_used = 0;
             }
         });
     }

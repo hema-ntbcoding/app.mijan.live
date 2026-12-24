@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Livewire\Common\Profile\PasswordDrawer;
 use App\Livewire\Common\Profile\ProfileInfoDrawer;
 use App\Livewire\Panels\Admin\Traders\Widgets\TraderFormDrawer;
+use App\Livewire\Panels\Admin\Traders\Widgets\TradersTableWidget;
 use App\Models\User;
 use App\Services\UserManagement\UserService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -39,6 +40,9 @@ class TraderManagementTest extends TestCase
         $this->assertSame('trader', $trader->role);
         $this->assertSame($admin->id, $trader->created_by);
         $this->assertTrue($trader->hasPermission('can_login'));
+        $this->assertTrue($trader->ai_access_enabled);
+        $this->assertSame(50, $trader->ai_prompt_limit);
+        $this->assertSame(0, $trader->ai_prompts_used);
     }
 
     public function test_admin_can_update_trader_and_block_login(): void
@@ -74,6 +78,59 @@ class TraderManagementTest extends TestCase
         $service->delete($trader, $admin);
 
         $this->assertSoftDeleted('users', ['id' => $trader->id]);
+    }
+
+    public function test_admin_can_toggle_bot_access_and_update_prompt_limit_from_traders_table(): void
+    {
+        $admin = User::factory()->admin()->create();
+        $trader = User::factory()->create();
+
+        $fresh = $trader->fresh();
+        $this->assertTrue($fresh->ai_access_enabled);
+        $this->assertSame(50, $fresh->ai_prompt_limit);
+        $this->assertSame(0, $fresh->ai_prompts_used);
+
+        $component = Livewire::actingAs($admin)
+            ->test(TradersTableWidget::class)
+            ->assertSee('Bot Access')
+            ->assertSee('AI Prompts')
+            ->assertSee('0/50')
+            ->assertSeeHtml('data-trader-bot-toggle="'.$trader->id.'"')
+            ->call('toggleBotAccess', $trader->id)
+            ->assertDispatched('notify-toast');
+
+        $this->assertFalse($trader->fresh()->ai_access_enabled);
+
+        $component->call('toggleBotAccess', $trader->id)->assertDispatched('notify-toast');
+        $this->assertTrue($trader->fresh()->ai_access_enabled);
+
+        $component->call('updatePromptLimit', $trader->id, 25)->assertDispatched('notify-toast')->assertSee('0/25');
+        $this->assertSame(25, $trader->fresh()->ai_prompt_limit);
+
+        $component->call('updatePromptLimit', $trader->id, 0)->assertDispatched('notify-toast');
+        $this->assertSame(25, $trader->fresh()->ai_prompt_limit);
+
+        $component->call('updatePromptLimit', $trader->id, 100001)->assertDispatched('notify-toast');
+        $this->assertSame(25, $trader->fresh()->ai_prompt_limit);
+
+        $trader->update(['ai_prompts_used' => 24]);
+        $component->call('refreshTableAndGlow', $trader->id)->assertSee('24/25')->assertSeeHtml('data-prompt-percent="96"');
+    }
+
+    public function test_non_admin_cannot_toggle_bot_access_or_update_prompt_limit(): void
+    {
+        $otherTrader = User::factory()->create();
+        $target = User::factory()->create(['ai_access_enabled' => true, 'ai_prompt_limit' => 50]);
+
+        Livewire::actingAs($otherTrader)
+            ->test(TradersTableWidget::class)
+            ->call('toggleBotAccess', $target->id)
+            ->assertDispatched('notify-toast')
+            ->call('updatePromptLimit', $target->id, 999)
+            ->assertDispatched('notify-toast');
+
+        $this->assertTrue($target->fresh()->ai_access_enabled);
+        $this->assertSame(50, $target->fresh()->ai_prompt_limit);
     }
 
     public function test_admin_cannot_manage_another_admin_account(): void

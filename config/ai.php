@@ -45,6 +45,8 @@ return [
         'history_messages' => 16,
         'max_drawings_in_context' => 40,
         'rate_limit_per_minute' => 20,
+        'default_prompt_limit' => (int) env('AI_DEFAULT_PROMPT_LIMIT', 50),
+        'max_prompt_limit' => 100000,
     ],
 
     'suggested_models' => [

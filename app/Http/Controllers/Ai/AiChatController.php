@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Http\Requests\Ai\AiChatRequest;
 use App\Models\AiConversation;
 use App\Models\AiMessage;
+use App\Services\Ai\AiAccessService;
 use App\Services\Ai\AiChatService;
 use App\Services\Ai\AiSettingsService;
 use App\Services\Ai\Data\AiConfig;
@@ -18,7 +19,7 @@ use Throwable;
 
 class AiChatController extends Controller
 {
-    public function chat(AiChatRequest $request, AiSettingsService $settings, AiChatService $chat): JsonResponse|StreamedResponse
+    public function chat(AiChatRequest $request, AiSettingsService $settings, AiChatService $chat, AiAccessService $access): JsonResponse|StreamedResponse
     {
         $config = $settings->config();
 
@@ -35,6 +36,13 @@ class AiChatController extends Controller
         $detailedErrors = (bool) $request->user()?->isAdmin();
 
         if ($toolResults !== []) {
+            try {
+                // Tool-round continuations belong to a prompt that was already counted; don't consume quota again.
+                $access->assertCanUseBot($request->user());
+            } catch (AiException $e) {
+                return response()->json(['message' => $e->getMessage()], $e->status ?: 403);
+            }
+
             $conversationId = $request->integer('conversation_id') ?: null;
             $conversation = $conversationId ? $chat->findOwnedConversation($request->user(), $conversationId) : null;
 
@@ -50,6 +58,12 @@ class AiChatController extends Controller
 
         // Validates data URLs / file signatures; throws 422 on invalid attachments.
         $normalizedImages = $chat->normalizeImages($images);
+
+        try {
+            $access->consumePrompt($request->user());
+        } catch (AiException $e) {
+            return response()->json(['message' => $e->getMessage()], $e->status ?: 403);
+        }
 
         $conversation = $chat->resolveConversation($request->user(), $request->integer('conversation_id') ?: null);
         $messages = $chat->buildMessages($conversation, $prompt, $normalizedImages, $context, $candles);

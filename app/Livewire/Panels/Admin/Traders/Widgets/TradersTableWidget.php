@@ -22,6 +22,8 @@ class TradersTableWidget extends Component
         ['label' => 'Trader', 'align' => 'left'],
         ['label' => 'Status', 'align' => 'left'],
         ['label' => 'Login Access', 'align' => 'center'],
+        ['label' => 'Bot Access', 'align' => 'center'],
+        ['label' => 'AI Prompts', 'align' => 'left'],
         ['label' => 'Login', 'align' => 'center'],
         ['label' => 'Joined', 'align' => 'left'],
         ['label' => 'Actions', 'align' => 'right'],
@@ -84,6 +86,36 @@ class TradersTableWidget extends Component
             $this->dispatch('notify-toast', title: 'Denied', message: 'You are not allowed to modify this account.', type: 'danger');
         } catch (ValidationException $e) {
             $this->dispatch('notify-toast', title: 'Not Allowed', message: $e->validator->errors()->first(), type: 'danger');
+        }
+    }
+
+    public function toggleBotAccess(int $userId): void
+    {
+        $target = User::findOrFail($userId);
+
+        try {
+            $enabled = app(UserService::class)->toggleBotAccess($target, auth()->user());
+
+            $this->dispatch('notify-toast', title: 'Bot Access Updated', message: 'Trader Bot access '.($enabled ? 'enabled' : 'disabled').' for '.$target->full_name.'.', type: 'success');
+        } catch (AuthorizationException) {
+            $this->dispatch('notify-toast', title: 'Denied', message: 'You are not allowed to modify this account.', type: 'danger');
+        } catch (ValidationException $e) {
+            $this->dispatch('notify-toast', title: 'Not Allowed', message: $e->validator->errors()->first(), type: 'danger');
+        }
+    }
+
+    public function updatePromptLimit(int $userId, $limit = null): void
+    {
+        $target = User::findOrFail($userId);
+
+        try {
+            $newLimit = app(UserService::class)->updatePromptLimit($target, $limit, auth()->user());
+
+            $this->dispatch('notify-toast', title: 'Prompt Limit Updated', message: "Trader Bot limit set to {$newLimit} for {$target->full_name}.", type: 'success');
+        } catch (AuthorizationException) {
+            $this->dispatch('notify-toast', title: 'Denied', message: 'You are not allowed to modify this account.', type: 'danger');
+        } catch (ValidationException $e) {
+            $this->dispatch('notify-toast', title: 'Invalid Limit', message: $e->validator->errors()->first(), type: 'danger');
         }
     }
 
