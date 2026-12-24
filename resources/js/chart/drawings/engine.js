@@ -383,6 +383,8 @@ export class DrawingEngine {
             paintHandles(ctx, selected, env);
         }
 
+        this.publishQuickEditAnchor(this.tool === CURSOR_TOOL && selected && this.isVisible(selected) ? selected : null);
+
         if (this.draft) {
             const preview = this.previewDraft();
 
@@ -441,6 +443,39 @@ export class DrawingEngine {
         }
 
         this.host.setAxisLabels?.(labels);
+    }
+
+    /**
+     * Bounding box (pane CSS px) of the selected drawing — the workspace pins a floating
+     * "Edit" pill next to it that opens the properties side panel.
+     */
+    publishQuickEditAnchor(drawing) {
+        if (!drawing) {
+            this.host.setQuickEditAnchor?.(null);
+
+            return;
+        }
+
+        const points = projectPoints(drawing.points, this.mapper);
+
+        if (!points || points.length === 0) {
+            this.host.setQuickEditAnchor?.(null);
+
+            return;
+        }
+
+        if (drawing.tool === 'text') {
+            const box = textChipRect(this.measureCtx, drawing, points[0]);
+
+            this.host.setQuickEditAnchor?.({ left: box.x, right: box.x + box.w, top: box.y, bottom: box.y + box.h });
+
+            return;
+        }
+
+        const xs = points.map((point) => point.x);
+        const ys = points.map((point) => point.y);
+
+        this.host.setQuickEditAnchor?.({ left: Math.min(...xs), right: Math.max(...xs), top: Math.min(...ys), bottom: Math.max(...ys) });
     }
 
     previewDraft() {

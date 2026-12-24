@@ -79,6 +79,9 @@ export class ChartWorkspace {
         this.drawHintEl = root.querySelector('[data-chart-draw-hint]');
         this.drawToastEl = root.querySelector('[data-chart-draw-toast]');
         this.textEditorEl = root.querySelector('[data-chart-text-editor]');
+        this.quickEditBtn = root.querySelector('[data-chart-quick-edit]');
+        this.quickEditRect = null;
+        this.quickEditKey = '';
         this.drawDockEl = root.querySelector('[data-chart-draw-dock]');
         this.drawToggleBtn = root.querySelector('[data-chart-draw-toggle]');
         this.drawDockScrollEl = root.querySelector('[data-chart-draw-dock-scroll]');
@@ -1041,6 +1044,7 @@ export class ChartWorkspace {
             onChange: (state) => this.syncDrawingToolbar(state),
             setChartInteraction: (enabled) => this.setChartInteraction(enabled),
             openProperties: () => this.openDrawingProperties(),
+            setQuickEditAnchor: (rect) => this.positionQuickEdit(rect),
         });
     }
 
@@ -1056,6 +1060,7 @@ export class ChartWorkspace {
         this.redoBtn?.addEventListener('click', () => this.engine.redo());
         this.deleteBtn?.addEventListener('click', () => this.engine.deleteSelected());
         this.propsBtn?.addEventListener('click', () => this.openDrawingProperties());
+        this.quickEditBtn?.addEventListener('click', () => this.openDrawingProperties());
         this.scopeBtn?.addEventListener('click', () => this.engine.toggleScope());
         this.drawToggleBtn?.addEventListener('click', () => this.toggleDrawDock());
         this.drawDockScrollEl?.addEventListener('scroll', () => this.updateDrawDockScrollHint(), { passive: true });
@@ -1368,8 +1373,57 @@ export class ChartWorkspace {
 
             this.propsOpen = false;
             this.engine?.commitSelectedSettings();
+            this.applyQuickEdit();
         };
         window.addEventListener('popup-closed', this.onPopupClosed);
+    }
+
+    /**
+     * Floating "Edit" pill anchored to the selected drawing (top-right of its bounding box).
+     * Gives every selected drawing an always-visible way into the properties side panel,
+     * even when the tools dock is scrolled.
+     */
+    positionQuickEdit(rect) {
+        this.quickEditRect = rect;
+        this.applyQuickEdit();
+    }
+
+    applyQuickEdit() {
+        const btn = this.quickEditBtn;
+
+        if (!btn) {
+            return;
+        }
+
+        const rect = this.quickEditRect;
+        const hidden = !rect || this.propsOpen;
+        const key = hidden ? '' : [rect.left, rect.top, rect.right, rect.bottom].map((value) => Math.round(value)).join(':');
+
+        if (key === this.quickEditKey) {
+            return;
+        }
+
+        this.quickEditKey = key;
+
+        if (hidden) {
+            btn.classList.add('hidden');
+            btn.classList.remove('flex');
+
+            return;
+        }
+
+        btn.classList.remove('hidden');
+        btn.classList.add('flex');
+
+        const canvasRect = this.canvasEl.getBoundingClientRect();
+        const wrapRect = btn.parentElement.getBoundingClientRect();
+        const width = btn.offsetWidth || 56;
+        const height = btn.offsetHeight || 28;
+        const left = canvasRect.left - wrapRect.left + rect.right + 8;
+        const top = canvasRect.top - wrapRect.top + rect.top;
+
+        btn.style.left = `${Math.round(Math.min(Math.max(4, left), Math.max(4, wrapRect.width - width - 4)))}px`;
+        btn.style.top = `${Math.round(Math.min(Math.max(4, top), Math.max(4, wrapRect.height - height - 4)))}px`;
     }
 
     openDrawingProperties() {
@@ -1386,6 +1440,7 @@ export class ChartWorkspace {
         this.propsOpen = true;
         this.syncPropsPanel();
         store.open(DRAW_PROPS_POPUP);
+        this.applyQuickEdit();
     }
 
     closeDrawingProperties() {
