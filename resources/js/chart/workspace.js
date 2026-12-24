@@ -132,6 +132,10 @@ export class ChartWorkspace {
         this.hoverCandle = null;
         this.bidLine = null;
         this.askLine = null;
+        this.drawingAxisLines = [];
+        this.drawingAxisSignature = '';
+        this.pendingAxisLabels = [];
+        this.axisLabelFrame = null;
         this.destroyed = false;
 
         this.onKeydown = (event) => {
@@ -868,6 +872,52 @@ export class ChartWorkspace {
         }
     }
 
+    /**
+     * Drawing price labels (position entry/target/stop, horizontal lines) rendered as native
+     * price-axis tags — same look as the ASK/BID markers — so nothing sits on top of the candles.
+     * The engine calls this on every paint frame; actual price line updates are deferred to rAF.
+     */
+    queueDrawingAxisLabels(labels) {
+        this.pendingAxisLabels = labels;
+
+        if (this.axisLabelFrame !== null) {
+            return;
+        }
+
+        this.axisLabelFrame = window.requestAnimationFrame(() => {
+            this.axisLabelFrame = null;
+            this.applyDrawingAxisLabels(this.pendingAxisLabels || []);
+        });
+    }
+
+    applyDrawingAxisLabels(labels) {
+        if (this.destroyed || !this.candleSeries) {
+            return;
+        }
+
+        const signature = labels.map((label) => `${label.price}:${label.color}`).join('|');
+
+        if (signature === this.drawingAxisSignature) {
+            return;
+        }
+
+        this.drawingAxisSignature = signature;
+        this.drawingAxisLines.forEach((line) => this.candleSeries.removePriceLine(line));
+        this.drawingAxisLines = labels.map((label) =>
+            this.candleSeries.createPriceLine({
+                price: label.price,
+                color: label.color,
+                lineWidth: 1,
+                lineStyle: LineStyle.Solid,
+                lineVisible: false,
+                axisLabelVisible: true,
+                title: '',
+                axisLabelColor: label.color,
+                axisLabelTextColor: '#ffffff',
+            })
+        );
+    }
+
     renderLastLegend() {
         this.renderLegend(this.candles[this.candles.length - 1] || null);
     }
@@ -981,6 +1031,7 @@ export class ChartWorkspace {
             getCandles: () => this.candles,
             getDigits: () => this.digits,
             getPaneInsetLeft: () => this.paneInsetLeft(),
+            setAxisLabels: (labels) => this.queueDrawingAxisLabels(labels),
             isDark: () => isDark(),
             getTimeframe: () => this.timeframeToken,
             getTimeframeMinutes: () => this.timeframeMinutes(),
@@ -1792,6 +1843,13 @@ export class ChartWorkspace {
 
     destroy() {
         this.destroyed = true;
+
+        if (this.axisLabelFrame !== null) {
+            window.cancelAnimationFrame(this.axisLabelFrame);
+            this.axisLabelFrame = null;
+        }
+
+        this.drawingAxisLines = [];
         this.stopLiveTimers();
         this.abortController?.abort();
         clearTimeout(this.drawToastTimer);

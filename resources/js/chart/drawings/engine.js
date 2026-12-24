@@ -3,7 +3,7 @@ import { distance, distanceToSegment, pointInEllipse, pointInRect, pointInRectBo
 import { DrawingLayer } from './layer';
 import { TimePriceMapper, projectPoints } from './mapper';
 import { handleIndexes, paintDrawing, paintHandles, textChipRect } from './painter';
-import { DEFAULT_POSITION_AMOUNT, isPositionToolName } from './position';
+import { DEFAULT_POSITION_AMOUNT, isPositionToolName, positionMetrics } from './position';
 import {
     CURSOR_TOOL,
     DEFAULT_FONT_SIZE,
@@ -21,6 +21,10 @@ import {
 
 const BRUSH_LIMIT = 400;
 const MAX_ACTIONS = 60;
+const AXIS_TAG_ENTRY = '#475569';
+const AXIS_TAG_TARGET = '#0a9981';
+const AXIS_TAG_STOP = '#f23545';
+const AXIS_TAG_MIN_GAP = 15;
 
 function sameSettings(a, b) {
     const left = a || {};
@@ -371,6 +375,8 @@ export class DrawingEngine {
             paintDrawing(ctx, drawing, env, { selected: drawing.id === this.selectedId });
         }
 
+        this.publishAxisLabels(env);
+
         const selected = this.selected;
 
         if (selected && this.isVisible(selected)) {
@@ -388,6 +394,53 @@ export class DrawingEngine {
                 }
             }
         }
+    }
+
+    /**
+     * Price labels that belong on the right price axis (rendered natively by lightweight-charts,
+     * like ASK/BID): position entry / target / stop levels and horizontal line prices.
+     * Overlapping or off-pane labels are dropped so every tag keeps its own row.
+     */
+    publishAxisLabels(env) {
+        const labels = [];
+        const placedY = [];
+        const push = (price, color) => {
+            const value = Number(price);
+            const y = Number.isFinite(value) ? this.mapper.priceToY(value) : null;
+
+            if (y === null || y === undefined || y < 0 || y > env.paneHeight) {
+                return;
+            }
+
+            if (placedY.some((other) => Math.abs(other - y) < AXIS_TAG_MIN_GAP)) {
+                return;
+            }
+
+            placedY.push(y);
+            labels.push({ price: Math.round(value * 1e8) / 1e8, color });
+        };
+
+        for (const drawing of this.visibleDrawings()) {
+            if (isPositionToolName(drawing.tool)) {
+                if (drawing.settings?.showAxisLabels === false) {
+                    continue;
+                }
+
+                const m = positionMetrics(drawing.tool, drawing.points, drawing.settings);
+
+                if (!m) {
+                    continue;
+                }
+
+                push(m.entryPrice, AXIS_TAG_ENTRY);
+                push(m.targetPrice, AXIS_TAG_TARGET);
+                push(m.stopPrice, AXIS_TAG_STOP);
+            } else if (drawing.tool === 'horizontal_line' && drawing.points?.[0]) {
+                push(drawing.points[0].price, drawing.settings?.color || toolDef('horizontal_line')?.color || '#0891b2');
+            }
+        }
+
+        this.host.setAxisLabels?.(labels);
     }
 
     previewDraft() {

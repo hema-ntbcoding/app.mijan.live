@@ -269,7 +269,7 @@
                                 <label class="flex cursor-pointer items-center justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 dark:border-slate-700 dark:bg-slate-800/60">
                                     <span>
                                         <span class="block text-[11px] font-bold text-slate-700 dark:text-slate-200">Price axis labels</span>
-                                        <span class="block text-[10px] font-medium text-slate-400 dark:text-slate-500">Entry, target &amp; stop price tags on the right price line</span>
+                                        <span class="block text-[10px] font-medium text-slate-400 dark:text-slate-500">Entry, target &amp; stop price tags on the price axis</span>
                                     </span>
                                     <input type="checkbox" data-chart-prop-show-axis-labels class="chart-prop-switch" aria-label="Show price axis labels" />
                                 </label>

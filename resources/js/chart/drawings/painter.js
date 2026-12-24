@@ -143,21 +143,6 @@ export function textChipRect(ctx, drawing, point) {
     return { x: point.x, y: point.y - height / 2, w: width, h: height };
 }
 
-function drawTag(ctx, text, rightX, topY, bg) {
-    ctx.font = `700 10px ${FONT_STACK}`;
-
-    const width = ctx.measureText(text).width + 10;
-    const left = Math.max(2, rightX - width);
-
-    roundRectPath(ctx, left, topY, width, 15, 3);
-    ctx.fillStyle = bg;
-    ctx.fill();
-    ctx.fillStyle = '#ffffff';
-    ctx.textAlign = 'left';
-    ctx.textBaseline = 'middle';
-    ctx.fillText(text, left + 5, topY + 8);
-}
-
 // ------------------------------------------------------------------ tool painters
 
 function paintTrendLine(ctx, points, color, lineWidth, state) {
@@ -187,9 +172,6 @@ function paintHorizontalLine(ctx, points, color, lineWidth, env) {
     ctx.moveTo(0, y);
     ctx.lineTo(env.paneWidth, y);
     ctx.stroke();
-
-    const top = y - 17 < 1 ? y + 3 : y - 17;
-    drawTag(ctx, env.priceLabel(points[0].price), env.paneWidth - 4, top, color);
 }
 
 function paintVerticalLine(ctx, points, color, lineWidth, env) {
@@ -428,11 +410,6 @@ function paintPosition(ctx, drawing, points, env) {
     const onPaneY = (value) => value >= 0 && value <= env.paneHeight;
     const onPaneX = right >= 0 && left <= env.paneWidth;
     const showLabels = drawing.settings?.showLabels !== false;
-    const showAxisLabels = drawing.settings?.showAxisLabels !== false;
-
-    if (showAxisLabels) {
-        drawPositionAxisTags(ctx, env, m, digits);
-    }
 
     if (!showLabels) {
         return;
@@ -522,35 +499,6 @@ function paintPosition(ctx, drawing, points, env) {
     const infoTop = clamp(entry.y - infoHeight / 2, 2, Math.max(2, env.paneHeight - infoHeight - 2));
 
     drawPositionPill(ctx, infoLines, centerX, infoTop, m.direction > 0 ? POSITION_GREEN : POSITION_RED, env.paneWidth, minLeft, pill);
-}
-
-/**
- * Entry / target / stop price tags on the right price line (pane edge next to the price scale).
- */
-function drawPositionAxisTags(ctx, env, m, digits) {
-    const placed = [];
-    const tags = [
-        { price: m.entryPrice, color: env.dark ? '#64748b' : '#334155' },
-        { price: m.targetPrice, color: POSITION_GREEN },
-        { price: m.stopPrice, color: POSITION_RED },
-    ];
-
-    for (const tag of tags) {
-        const y = env.mapper.priceToY(tag.price);
-
-        if (y === null || y === undefined || y < 0 || y > env.paneHeight) {
-            continue;
-        }
-
-        const top = clamp(Math.round(y - 7.5), 2, Math.max(2, env.paneHeight - 17));
-
-        if (placed.some((other) => Math.abs(other - top) < 16)) {
-            continue;
-        }
-
-        placed.push(top);
-        drawTag(ctx, tag.price.toFixed(digits), env.paneWidth - 4, top, tag.color);
-    }
 }
 
 function formatRatio(ratio) {
