@@ -1,22 +1,15 @@
-const MODEL_STORAGE_KEY = 'mijan:ai:model';
 const PROMPT_POSITION_KEY = 'mijan:ai:prompt-position';
 const MASCOT_POSITION_KEY = 'mijan:ai:mascot-position';
 const MOBILE_BREAKPOINT = 640;
 const MAX_TEXTAREA_HEIGHT = 118;
-const MODEL_NAMES = {
-    auto: 'Auto',
-    deepseek: 'DeepSeek',
-    gemini: 'Gemini',
-    chatgpt: 'ChatGPT',
-    claude: 'Claude',
-};
 
 /**
  * Mijan AI — floating mascot + Magic Prompt Box shell.
  *
- * Step 1 owns the complete UI/UX (open/close, drag, model picker, context chips, suggestions,
- * composer, mascot expressions + cursor tracking). The model gateway hook can later replace
- * `requestReply()` without touching the visual layer.
+ * Step 1 owns the complete UI/UX (open/close, drag, context chips, suggestions, composer,
+ * mascot expressions + cursor tracking). Provider/model routing stays server-side (admin
+ * controlled) so the chart only ever feels like the Mijan AI bot; `requestReply()` is the
+ * placeholder hook the backend gateway will replace.
  */
 export class MagicPromptBox {
     constructor(workspace) {
@@ -37,11 +30,6 @@ export class MagicPromptBox {
         this.stopBtn = this.layer?.querySelector('[data-ai-stop]');
         this.closeBtn = this.layer?.querySelector('[data-ai-close]');
         this.resetBtn = this.layer?.querySelector('[data-ai-reset]');
-        this.modelWrap = this.layer?.querySelector('[data-ai-model]');
-        this.modelTrigger = this.layer?.querySelector('[data-ai-model-trigger]');
-        this.modelLabel = this.layer?.querySelector('[data-ai-model-label]');
-        this.modelMenu = this.layer?.querySelector('[data-ai-model-menu]');
-        this.modelOptions = [...(this.layer?.querySelectorAll('[data-ai-model-option]') || [])];
         this.symbolLabelEl = this.layer?.querySelector('[data-ai-context-symbol-label]');
         this.timeframeLabelEl = this.layer?.querySelector('[data-ai-context-timeframe-label]');
 
@@ -50,7 +38,6 @@ export class MagicPromptBox {
         this.typingTimer = null;
         this.stateResetTimer = null;
         this.typingEl = null;
-        this.model = 'auto';
         this.lookFrame = null;
         this.pendingLook = null;
         this.mascotDrag = null;
@@ -65,9 +52,7 @@ export class MagicPromptBox {
             return;
         }
 
-        this.loadModel();
         this.bind();
-        this.syncModelUI();
         this.syncContext();
         this.syncComposer();
     }
@@ -92,18 +77,6 @@ export class MagicPromptBox {
         }
     }
 
-    loadModel() {
-        try {
-            const saved = window.localStorage.getItem(MODEL_STORAGE_KEY);
-
-            if (saved && MODEL_NAMES[saved]) {
-                this.model = saved;
-            }
-        } catch (error) {
-            // Keep Auto.
-        }
-    }
-
     // ---------------------------------------------------------------- events
 
     bind() {
@@ -122,23 +95,6 @@ export class MagicPromptBox {
         this.header?.addEventListener('pointerdown', (event) => this.startPanelDrag(event));
         this.closeBtn?.addEventListener('click', () => this.close({ focusMascot: true }));
         this.resetBtn?.addEventListener('click', () => this.resetConversation());
-
-        this.modelTrigger?.addEventListener('click', () => this.toggleModelMenu());
-        this.modelOptions.forEach((option) => {
-            option.addEventListener('click', () => this.selectModel(option.dataset.aiModelOption));
-        });
-        this.onDocPointerDown = (event) => {
-            if (!this.modelMenu || this.modelMenu.hidden) {
-                return;
-            }
-
-            if (this.modelWrap?.contains(event.target)) {
-                return;
-            }
-
-            this.closeModelMenu();
-        };
-        document.addEventListener('pointerdown', this.onDocPointerDown, true);
 
         this.form?.addEventListener('submit', (event) => this.handleSubmit(event));
         this.input?.addEventListener('input', () => {
@@ -220,15 +176,6 @@ export class MagicPromptBox {
 
     handleGlobalKeydown(event) {
         if (event.key === 'Escape') {
-            if (this.modelMenu && !this.modelMenu.hidden) {
-                event.preventDefault();
-                event.stopPropagation();
-                this.closeModelMenu();
-                this.modelTrigger?.focus({ preventScroll: true });
-
-                return;
-            }
-
             if (this.isOpen) {
                 event.preventDefault();
                 event.stopPropagation();
@@ -297,7 +244,6 @@ export class MagicPromptBox {
         }
 
         this.stopThinking({ silent: true });
-        this.closeModelMenu();
         this.panel.hidden = true;
         this.isOpen = false;
         this.mascot.setAttribute('aria-expanded', 'false');
@@ -308,71 +254,6 @@ export class MagicPromptBox {
         if (focusMascot) {
             this.mascot.focus({ preventScroll: true });
         }
-    }
-
-    // ---------------------------------------------------------------- model picker
-
-    toggleModelMenu() {
-        if (!this.modelMenu) {
-            return;
-        }
-
-        if (this.modelMenu.hidden) {
-            this.openModelMenu();
-        } else {
-            this.closeModelMenu();
-        }
-    }
-
-    openModelMenu() {
-        if (!this.modelMenu) {
-            return;
-        }
-
-        this.modelMenu.hidden = false;
-        this.modelTrigger?.setAttribute('aria-expanded', 'true');
-        this.modelWrap?.classList.add('is-open');
-    }
-
-    closeModelMenu() {
-        if (!this.modelMenu) {
-            return;
-        }
-
-        this.modelMenu.hidden = true;
-        this.modelTrigger?.setAttribute('aria-expanded', 'false');
-        this.modelWrap?.classList.remove('is-open');
-    }
-
-    selectModel(id) {
-        if (!MODEL_NAMES[id]) {
-            return;
-        }
-
-        this.model = id;
-
-        try {
-            window.localStorage.setItem(MODEL_STORAGE_KEY, id);
-        } catch (error) {
-            // Keep for this session.
-        }
-
-        this.syncModelUI();
-        this.closeModelMenu();
-        this.modelTrigger?.focus({ preventScroll: true });
-    }
-
-    syncModelUI() {
-        const name = MODEL_NAMES[this.model] || 'Auto';
-
-        if (this.modelLabel) {
-            this.modelLabel.textContent = name;
-        }
-
-        this.modelTrigger?.setAttribute('aria-label', `AI model: ${name}`);
-        this.modelOptions.forEach((option) => {
-            option.setAttribute('aria-selected', option.dataset.aiModelOption === this.model ? 'true' : 'false');
-        });
     }
 
     // ---------------------------------------------------------------- context + mascot state
@@ -904,7 +785,7 @@ export class MagicPromptBox {
             return;
         }
 
-        if (event.target.closest?.('button, [data-ai-model-menu]')) {
+        if (event.target.closest?.('button')) {
             return;
         }
 
@@ -1047,7 +928,6 @@ export class MagicPromptBox {
         this.mascot?.removeEventListener('click', this.onMascotClick);
         this.mascot?.removeEventListener('pointerenter', this.onMascotEnter);
         this.mascot?.removeEventListener('pointerleave', this.onMascotLeave);
-        document.removeEventListener('pointerdown', this.onDocPointerDown, true);
         document.removeEventListener('keydown', this.onKeydown, true);
         window.removeEventListener('pointermove', this.onPointerMove, { passive: true });
         window.removeEventListener('resize', this.onResize);

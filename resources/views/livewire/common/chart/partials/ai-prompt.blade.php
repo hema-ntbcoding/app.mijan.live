@@ -65,40 +65,6 @@
                 <p class="ai-prompt__subtitle" data-ai-status>Chart copilot · built-in tools</p>
             </div>
             <div class="ai-prompt__actions">
-                <div class="ai-model" data-ai-model>
-                    <button type="button" data-ai-model-trigger class="ai-model__trigger" aria-haspopup="listbox" aria-expanded="false" aria-label="AI model: Auto">
-                        <span class="ai-model__spark" aria-hidden="true">✦</span>
-                        <span data-ai-model-label>Auto</span>
-                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6" /></svg>
-                    </button>
-                    <div data-ai-model-menu class="ai-model__menu" role="listbox" aria-label="Choose AI model" hidden>
-                        <button type="button" role="option" class="ai-model__option" data-ai-model-option="auto" data-model-label="Auto" aria-selected="true">
-                            <span class="ai-model__option-icon ai-model__option-icon--auto" aria-hidden="true">✦</span>
-                            <span class="ai-model__option-copy"><strong>Auto <em>Smart route</em></strong><small>Best model for every chart task</small></span>
-                            <svg class="ai-model__check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.2 4.2L19 7" /></svg>
-                        </button>
-                        <button type="button" role="option" class="ai-model__option" data-ai-model-option="deepseek" data-model-label="DeepSeek" aria-selected="false">
-                            <span class="ai-model__option-icon ai-model__option-icon--deepseek" aria-hidden="true">D</span>
-                            <span class="ai-model__option-copy"><strong>DeepSeek <em>Reasoning</em></strong><small>Fast analysis &amp; tool planning</small></span>
-                            <svg class="ai-model__check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.2 4.2L19 7" /></svg>
-                        </button>
-                        <button type="button" role="option" class="ai-model__option" data-ai-model-option="gemini" data-model-label="Gemini" aria-selected="false">
-                            <span class="ai-model__option-icon ai-model__option-icon--gemini" aria-hidden="true">G</span>
-                            <span class="ai-model__option-copy"><strong>Gemini <em>Vision</em></strong><small>Chart images &amp; pattern understanding</small></span>
-                            <svg class="ai-model__check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.2 4.2L19 7" /></svg>
-                        </button>
-                        <button type="button" role="option" class="ai-model__option" data-ai-model-option="chatgpt" data-model-label="ChatGPT" aria-selected="false">
-                            <span class="ai-model__option-icon ai-model__option-icon--chatgpt" aria-hidden="true">C</span>
-                            <span class="ai-model__option-copy"><strong>ChatGPT <em>All-round</em></strong><small>Clear explanations &amp; actions</small></span>
-                            <svg class="ai-model__check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.2 4.2L19 7" /></svg>
-                        </button>
-                        <button type="button" role="option" class="ai-model__option" data-ai-model-option="claude" data-model-label="Claude" aria-selected="false">
-                            <span class="ai-model__option-icon ai-model__option-icon--claude" aria-hidden="true">C</span>
-                            <span class="ai-model__option-copy"><strong>Claude <em>Precise</em></strong><small>Careful chart reasoning</small></span>
-                            <svg class="ai-model__check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.2 4.2L19 7" /></svg>
-                        </button>
-                    </div>
-                </div>
                 <button type="button" data-ai-reset class="ai-icon-btn" aria-label="Start new chat" title="New chat">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12a8 8 0 1 0 2.3-5.6L4 8.6" /><path d="M4 4v4.6h4.6" /></svg>
                 </button>
