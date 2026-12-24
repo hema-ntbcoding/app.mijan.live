@@ -80,7 +80,9 @@ export class ChartWorkspace {
         this.onToolbarResize = null;
         this.viewControlsEl = root.querySelector('[data-chart-view-controls]');
         this.jumpLatestBtn = root.querySelector('[data-chart-jump-latest]');
+        this.modeControlsEl = root.querySelector('[data-chart-mode-controls]');
         this.modeToggleBtn = root.querySelector('[data-chart-view-mode-toggle]');
+        this.modeWatchTimer = null;
         this.viewMode = 'auto';
         this.scrolledBack = false;
         this.gapTrackingReady = false;
@@ -429,13 +431,21 @@ export class ChartWorkspace {
                 this.persistViewport();
             }
         };
-        this.onViewportInteractionEnd = () => this.schedulePersistViewport();
+        this.onViewportInteractionEnd = () => {
+            this.watchManualPriceScale();
+            this.schedulePersistViewport();
+        };
         window.addEventListener('beforeunload', this.onPersistViewport);
         window.addEventListener('pagehide', this.onPersistViewport);
         document.addEventListener('visibilitychange', this.onVisibilityForViewport);
         this.canvasEl?.addEventListener('pointerup', this.onViewportInteractionEnd, { passive: true });
         this.canvasEl?.addEventListener('touchend', this.onViewportInteractionEnd, { passive: true });
         this.canvasEl?.addEventListener('wheel', this.onViewportInteractionEnd, { passive: true });
+
+        // Grabbing / pinching the price scale flips lightweight-charts' own autoScale off —
+        // catch that (even mid-drag) and switch to Free mode so the "Auto" button appears.
+        clearInterval(this.modeWatchTimer);
+        this.modeWatchTimer = window.setInterval(() => this.watchManualPriceScale(), 100);
 
         // Crosshair OHLC legend
         this.chart.subscribeCrosshairMove((param) => {
@@ -1506,16 +1516,40 @@ export class ChartWorkspace {
     syncViewControls() {
         const free = this.freeScale;
 
+        // Auto is the default → no mode button at all; it appears only in Free (manual price scale).
+        if (this.modeControlsEl) {
+            this.modeControlsEl.hidden = !free;
+        }
+
         if (this.modeToggleBtn) {
             this.modeToggleBtn.setAttribute('aria-checked', free ? 'false' : 'true');
-            this.modeToggleBtn.setAttribute('aria-label', free ? 'Chart mode: Free — click for Auto' : 'Chart mode: Auto — click for Free');
+            this.modeToggleBtn.setAttribute('aria-label', free ? 'Chart mode: Free — click for Auto' : 'Chart mode: Auto — price scale auto-fit + latest candle follow');
             this.modeToggleBtn.title = free
                 ? 'Free mode — price scale manual, chart ko upar/niche drag karo · click for Auto'
-                : 'Auto mode — price scale auto-fit + latest candle pe aligned · click for Free';
+                : 'Auto mode — price scale auto-fit + latest candle pe aligned';
+        }
+
+        if (this.viewControlsEl) {
+            this.viewControlsEl.hidden = !this.scrolledBack;
         }
 
         if (this.jumpLatestBtn) {
             this.jumpLatestBtn.hidden = !this.scrolledBack;
+        }
+    }
+
+    /**
+     * Auto mode owns the price scale (autoScale). The moment the user drags the price axis/line,
+     * pinches or price-scales manually, lightweight-charts turns autoScale off — mirror that as a
+     * real Free mode switch (button appears showing "Auto", auto-follow pauses).
+     */
+    watchManualPriceScale() {
+        if (this.destroyed || !this.chart || this.viewMode !== 'auto') {
+            return;
+        }
+
+        if (this.chart.priceScale('right').options().autoScale === false) {
+            this.setViewMode('free');
         }
     }
 
@@ -1659,6 +1693,11 @@ export class ChartWorkspace {
         if (saved.autoScale === false && hasPriceRange) {
             priceScale.applyOptions({ autoScale: false });
             priceScale.setVisibleRange({ from: Number(priceRange.from), to: Number(priceRange.to) });
+
+            // A manual price scale means Free mode now (button shows "Auto" to return).
+            if (this.viewMode !== 'free') {
+                this.setViewMode('free');
+            }
         } else if (saved.autoScale === true) {
             priceScale.applyOptions({ autoScale: true });
         }
@@ -2625,6 +2664,8 @@ export class ChartWorkspace {
         this.viewportSaveTimer = null;
         clearTimeout(this.restoreAlignTimer);
         this.restoreAlignTimer = null;
+        clearInterval(this.modeWatchTimer);
+        this.modeWatchTimer = null;
 
         if (this.onPersistViewport) {
             window.removeEventListener('beforeunload', this.onPersistViewport);

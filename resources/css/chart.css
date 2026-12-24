@@ -270,7 +270,7 @@ html.chart-fullscreen-lock body {
     color: #a7f3d0;
 }
 
-/* Auto <-> Free mode button — compact single label showing only the mode you'll switch TO */
+/* "Auto" return button — only shown in Free mode (manual price scale); hidden by default in Auto */
 .chart-mode-switch {
     position: relative;
     display: inline-flex;
@@ -281,55 +281,30 @@ html.chart-fullscreen-lock body {
     height: 1.25rem;
     padding: 0 0.35rem;
     border-radius: 0.5rem;
+    color: #047857;
+    background-color: #ecfdf5;
+    box-shadow: inset 0 0 0 1px rgb(167 243 208);
     cursor: pointer;
     user-select: none;
     transition: background-color 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
 }
 
-/* Auto is active → button offers Free (amber) */
-.chart-mode-switch[aria-checked="true"] {
-    color: #b45309;
-    background-color: #fffbeb;
-    box-shadow: inset 0 0 0 1px rgb(253 230 138);
-}
-
-.chart-mode-switch[aria-checked="true"]:hover {
-    background-color: #fef3c7;
-}
-
-/* Free is active → button offers Auto (emerald) */
-.chart-mode-switch[aria-checked="false"] {
-    color: #047857;
-    background-color: #ecfdf5;
-    box-shadow: inset 0 0 0 1px rgb(167 243 208);
-}
-
-.chart-mode-switch[aria-checked="false"]:hover {
+.chart-mode-switch:hover {
     background-color: #d1fae5;
 }
 
-.dark .chart-mode-switch[aria-checked="true"] {
-    color: #fcd34d;
-    background-color: rgb(245 158 11 / 0.16);
-    box-shadow: inset 0 0 0 1px rgb(245 158 11 / 0.38);
-}
-
-.dark .chart-mode-switch[aria-checked="true"]:hover {
-    background-color: rgb(245 158 11 / 0.26);
-}
-
-.dark .chart-mode-switch[aria-checked="false"] {
+.dark .chart-mode-switch {
     color: #6ee7b7;
     background-color: rgb(16 185 129 / 0.16);
     box-shadow: inset 0 0 0 1px rgb(16 185 129 / 0.4);
 }
 
-.dark .chart-mode-switch[aria-checked="false"]:hover {
+.dark .chart-mode-switch:hover {
     background-color: rgb(16 185 129 / 0.26);
 }
 
 .chart-mode-switch__label {
-    display: none;
+    display: inline-flex;
     align-items: center;
     justify-content: center;
     font-size: 10px;
@@ -337,11 +312,6 @@ html.chart-fullscreen-lock body {
     line-height: 1;
     letter-spacing: 0.01em;
     pointer-events: none;
-}
-
-.chart-mode-switch[aria-checked="true"] [data-chart-mode-label="free"],
-.chart-mode-switch[aria-checked="false"] [data-chart-mode-label="auto"] {
-    display: inline-flex;
 }
 
 /* ==========================================================================
