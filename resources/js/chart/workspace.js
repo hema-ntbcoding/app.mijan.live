@@ -26,6 +26,7 @@ const VOLUME_STORAGE_KEY = 'mijan:chart:volume';
 const LEGEND_STORAGE_KEY = 'mijan:chart:legend';
 const VIEW_MODE_STORAGE_KEY = 'mijan:chart:view-mode';
 const VIEWPORT_STORAGE_KEY = 'mijan:chart:viewport';
+const FAVORITES_STORAGE_KEY = 'mijan:chart:favorites';
 const CANVAS_SETTINGS_STORAGE_KEY = 'mijan:chart:canvas-settings';
 const CANVAS_SETTINGS_POPUP = 'chart-canvas-settings';
 const DEFAULT_CANVAS_SETTINGS = Object.freeze({
@@ -107,6 +108,12 @@ export class ChartWorkspace {
         this.canvasSettings = { ...DEFAULT_CANVAS_SETTINGS };
         this.canvasEls = null;
         this.canvasSettingsPoint = null;
+        this.favorites = { enabled: false, tools: [], x: null, y: null };
+        this.favoritesEls = null;
+        this.favoriteButtons = [];
+        this.favoritesDrag = null;
+        this.onFavoritesDragMove = null;
+        this.onFavoritesDragEnd = null;
         this.toolbarScrollEl = root.querySelector('[data-chart-toolbar-scroll]');
         this.toolbarPrevBtn = root.querySelector('[data-chart-toolbar-prev]');
         this.toolbarNextBtn = root.querySelector('[data-chart-toolbar-next]');
@@ -261,6 +268,7 @@ export class ChartWorkspace {
         this.initTimeframePicker();
         this.bindEvents();
         this.bindDrawingToolbar();
+        this.initFavorites();
         this.initViewControls();
         this.initToolbar();
         this.syncToolbar();
@@ -668,7 +676,10 @@ export class ChartWorkspace {
         this.toolbarPrevBtn?.addEventListener('click', () => this.stepToolbar(-1));
         this.toolbarNextBtn?.addEventListener('click', () => this.stepToolbar(1));
         this.toolbarScrollEl?.addEventListener('scroll', () => this.updateToolbarScroll(), { passive: true });
-        this.onToolbarResize = () => this.updateToolbarScroll();
+        this.onToolbarResize = () => {
+            this.updateToolbarScroll();
+            this.clampFavoritesPosition();
+        };
         window.addEventListener('resize', this.onToolbarResize);
         this.jumpLatestBtn?.addEventListener('click', () => this.jumpToLatest());
         this.modeToggleBtn?.addEventListener('click', () => this.toggleViewMode());
@@ -1673,9 +1684,11 @@ export class ChartWorkspace {
         this.drawDockOpen = !this.drawDockOpen;
         this.applyDrawDock();
 
-        if (!this.drawDockOpen) {
+        if (!this.drawDockOpen && !this.favorites.enabled) {
             this.engine?.setTool?.('cursor');
         }
+
+        window.requestAnimationFrame(() => this.clampFavoritesPosition());
 
         try {
             window.localStorage.setItem(DRAW_DOCK_STORAGE_KEY, this.drawDockOpen ? '1' : '0');
@@ -1709,6 +1722,13 @@ export class ChartWorkspace {
     syncDrawingToolbar(state) {
         this.toolButtons.forEach((button) => {
             const active = button.dataset.chartTool === state.tool;
+
+            button.classList.toggle('is-active', active);
+            button.setAttribute('aria-pressed', active ? 'true' : 'false');
+        });
+
+        this.favoriteButtons.forEach((button) => {
+            const active = button.dataset.chartFavTool === state.tool;
 
             button.classList.toggle('is-active', active);
             button.setAttribute('aria-pressed', active ? 'true' : 'false');
@@ -2093,6 +2113,379 @@ export class ChartWorkspace {
         this.drawToastEl.classList.remove('hidden');
         clearTimeout(this.drawToastTimer);
         this.drawToastTimer = setTimeout(() => this.drawToastEl?.classList.add('hidden'), 3500);
+    }
+
+    // ---------------------------------------------------------------- favorites floating tools box
+
+    favoriteToolNames() {
+        return this.toolButtons.map((button) => button.dataset.chartTool).filter(Boolean);
+    }
+
+    loadFavorites() {
+        const available = this.favoriteToolNames();
+        const state = { enabled: false, tools: [], x: null, y: null };
+
+        try {
+            const raw = JSON.parse(window.localStorage.getItem(FAVORITES_STORAGE_KEY) || 'null');
+
+            if (raw && typeof raw === 'object') {
+                state.enabled = raw.enabled === true;
+
+                if (Array.isArray(raw.tools)) {
+                    const seen = new Set();
+
+                    for (const tool of raw.tools) {
+                        if (available.includes(tool) && !seen.has(tool)) {
+                            seen.add(tool);
+                            state.tools.push(tool);
+                        }
+                    }
+                }
+
+                if (Number.isFinite(Number(raw.x))) {
+                    state.x = Number(raw.x);
+                }
+
+                if (Number.isFinite(Number(raw.y))) {
+                    state.y = Number(raw.y);
+                }
+            }
+        } catch (error) {
+            // Storage unavailable - start with favorites off.
+        }
+
+        this.favorites = state;
+    }
+
+    saveFavorites() {
+        try {
+            window.localStorage.setItem(FAVORITES_STORAGE_KEY, JSON.stringify(this.favorites));
+        } catch (error) {
+            // Storage unavailable - favorites still work for this session.
+        }
+    }
+
+    starIconMarkup() {
+        return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3.6l2.5 5.1 5.6.8-4 3.9.9 5.6L12 16.4 7 19l.9-5.6-4-3.9 5.6-.8L12 3.6z" /></svg>';
+    }
+
+    createStarButton(tool, label) {
+        const star = document.createElement('button');
+
+        star.type = 'button';
+        star.className = 'chart-tool-fav';
+        star.dataset.chartFavoriteToggle = tool;
+        star.setAttribute('aria-pressed', 'false');
+        star.setAttribute('aria-label', `Add ${label} to favorites`);
+        star.title = `Add ${label} to favorites`;
+        star.innerHTML = this.starIconMarkup();
+        star.addEventListener('click', (event) => {
+            event.preventDefault();
+            event.stopPropagation();
+            this.toggleFavorite(tool);
+        });
+
+        return star;
+    }
+
+    initFavorites() {
+        this.loadFavorites();
+
+        const els = {
+            toggleBtn: this.root.querySelector('[data-chart-favorites-toggle]'),
+            boxEl: this.root.querySelector('[data-chart-favorites-box]'),
+            dragEl: this.root.querySelector('[data-chart-favorites-drag]'),
+            listEl: this.root.querySelector('[data-chart-favorites-list]'),
+            emptyEl: this.root.querySelector('[data-chart-favorites-empty]'),
+            countEl: this.root.querySelector('[data-chart-favorites-count]'),
+            closeBtn: this.root.querySelector('[data-chart-favorites-close]'),
+        };
+
+        this.favoritesEls = els;
+
+        this.toolButtons.forEach((button) => {
+            if (!button.dataset.chartTool) {
+                return;
+            }
+
+            const slot = document.createElement('div');
+            slot.className = 'chart-tool-slot';
+            button.parentNode.insertBefore(slot, button);
+            slot.appendChild(button);
+
+            const def = toolDef(button.dataset.chartTool);
+            const label = def?.label || button.getAttribute('aria-label') || button.dataset.chartTool;
+            slot.appendChild(this.createStarButton(button.dataset.chartTool, label));
+        });
+
+        els.toggleBtn?.addEventListener('click', () => this.setFavoritesEnabled(!this.favorites.enabled));
+        els.closeBtn?.addEventListener('click', () => this.setFavoritesEnabled(false));
+
+        this.onFavoritesDragMove = (event) => this.handleFavoritesDragMove(event);
+        this.onFavoritesDragEnd = (event) => this.handleFavoritesDragEnd(event);
+
+        els.dragEl?.addEventListener('pointerdown', (event) => {
+            if (event.pointerType === 'mouse' && event.button !== 0) {
+                return;
+            }
+
+            if (event.target.closest('[data-chart-favorites-close]') || !els.boxEl) {
+                return;
+            }
+
+            event.preventDefault();
+
+            this.favoritesDrag = {
+                pointerId: event.pointerId,
+                startX: event.clientX,
+                startY: event.clientY,
+                originX: parseFloat(els.boxEl.style.left) || 0,
+                originY: parseFloat(els.boxEl.style.top) || 0,
+            };
+
+            els.boxEl.classList.add('is-dragging');
+            window.addEventListener('pointermove', this.onFavoritesDragMove, true);
+            window.addEventListener('pointerup', this.onFavoritesDragEnd, true);
+            window.addEventListener('pointercancel', this.onFavoritesDragEnd, true);
+        });
+
+        this.applyFavoritesMode();
+    }
+
+    applyFavoritesMode() {
+        const enabled = this.favorites.enabled === true;
+
+        this.drawDockEl?.classList.toggle('is-favorites-mode', enabled);
+
+        if (enabled) {
+            this.favoritesEls?.boxEl?.classList.remove('hidden');
+            this.renderFavoritesBox();
+            this.ensureFavoritesPosition();
+            window.requestAnimationFrame(() => this.clampFavoritesPosition());
+        } else {
+            this.favoritesEls?.boxEl?.classList.add('hidden');
+        }
+
+        this.syncFavoritesUI();
+    }
+
+    setFavoritesEnabled(enabled) {
+        this.favorites.enabled = !!enabled;
+        this.saveFavorites();
+        this.applyFavoritesMode();
+    }
+
+    toggleFavorite(tool) {
+        if (!this.favoriteToolNames().includes(tool)) {
+            return;
+        }
+
+        if (this.favorites.tools.includes(tool)) {
+            this.favorites.tools = this.favorites.tools.filter((item) => item !== tool);
+        } else {
+            this.favorites.tools = [...this.favorites.tools, tool];
+        }
+
+        this.saveFavorites();
+        this.renderFavoritesBox();
+    }
+
+    renderFavoritesBox() {
+        const els = this.favoritesEls;
+
+        if (!els?.listEl) {
+            return;
+        }
+
+        const available = this.favoriteToolNames();
+        this.favorites.tools = this.favorites.tools.filter((tool) => available.includes(tool));
+        els.listEl.textContent = '';
+        this.favoriteButtons = [];
+
+        for (const tool of this.favorites.tools) {
+            const source = this.toolButtons.find((button) => button.dataset.chartTool === tool);
+
+            if (!source) {
+                continue;
+            }
+
+            const def = toolDef(tool);
+            const label = def?.label || source.getAttribute('aria-label') || tool;
+            const slot = document.createElement('div');
+            const btn = document.createElement('button');
+
+            slot.className = 'chart-tool-slot';
+
+            btn.type = 'button';
+            btn.className = 'chart-tool-btn chart-fav-btn';
+            btn.dataset.chartFavTool = tool;
+            btn.title = `${label} - click to use`;
+            btn.setAttribute('aria-label', label);
+            btn.setAttribute('aria-pressed', 'false');
+
+            const sourceSvg = source.querySelector('svg');
+
+            if (sourceSvg) {
+                btn.appendChild(sourceSvg.cloneNode(true));
+            } else {
+                btn.textContent = label.slice(0, 1);
+            }
+
+            btn.addEventListener('click', () => this.engine?.setTool(tool));
+
+            const star = this.createStarButton(tool, label);
+            star.classList.add('is-active');
+            slot.append(btn, star);
+            els.listEl.appendChild(slot);
+            this.favoriteButtons.push(btn);
+        }
+
+        if (els.emptyEl) {
+            els.emptyEl.hidden = this.favorites.tools.length > 0;
+        }
+
+        if (els.countEl) {
+            els.countEl.textContent = String(this.favorites.tools.length);
+        }
+
+        this.syncFavoritesUI();
+
+        if (this.favorites.enabled) {
+            window.requestAnimationFrame(() => this.clampFavoritesPosition());
+        }
+    }
+
+    syncFavoritesUI() {
+        const els = this.favoritesEls;
+
+        if (!els) {
+            return;
+        }
+
+        const enabled = this.favorites.enabled === true;
+        const tool = this.engine?.tool || 'cursor';
+
+        this.drawDockEl?.classList.toggle('is-favorites-mode', enabled);
+
+        if (els.toggleBtn) {
+            els.toggleBtn.classList.toggle('is-active', enabled);
+            els.toggleBtn.setAttribute('aria-pressed', enabled ? 'true' : 'false');
+            els.toggleBtn.setAttribute('aria-label', enabled ? 'Hide favorites box' : 'Show favorites box');
+            els.toggleBtn.title = enabled ? 'Favorites ON - click to hide favorites box' : 'Favorites - pin your most-used tools';
+        }
+
+        this.root.querySelectorAll('[data-chart-favorite-toggle]').forEach((star) => {
+            const key = star.dataset.chartFavoriteToggle;
+            const active = this.favorites.tools.includes(key);
+            const def = toolDef(key);
+            const label = def?.label || key;
+
+            star.classList.toggle('is-active', active);
+            star.setAttribute('aria-pressed', active ? 'true' : 'false');
+            star.setAttribute('aria-label', active ? `Remove ${label} from favorites` : `Add ${label} to favorites`);
+            star.title = active ? `Remove ${label} from favorites` : `Add ${label} to favorites`;
+        });
+
+        this.favoriteButtons.forEach((btn) => {
+            const active = btn.dataset.chartFavTool === tool;
+
+            btn.classList.toggle('is-active', active);
+            btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+        });
+
+        if (els.countEl) {
+            els.countEl.textContent = String(this.favorites.tools.length);
+        }
+
+        if (els.emptyEl) {
+            els.emptyEl.hidden = this.favorites.tools.length > 0;
+        }
+    }
+
+    ensureFavoritesPosition() {
+        const box = this.favoritesEls?.boxEl;
+        const parent = box?.offsetParent;
+
+        if (!box || !parent) {
+            return;
+        }
+
+        if (this.favorites.x === null || this.favorites.y === null) {
+            const parentRect = parent.getBoundingClientRect();
+            const dockRect = this.drawDockEl?.getBoundingClientRect();
+            const dockOpen = this.drawDockOpen && dockRect && dockRect.width > 0;
+            const defaultX = dockOpen ? Math.round(dockRect.right - parentRect.left + 10) : 12;
+
+            this.placeFavoritesBox(defaultX, 12);
+        } else {
+            this.placeFavoritesBox(this.favorites.x, this.favorites.y);
+        }
+    }
+
+    clampFavoritesPosition() {
+        const box = this.favoritesEls?.boxEl;
+
+        if (!box || box.classList.contains('hidden') || !box.offsetParent) {
+            return;
+        }
+
+        const left = parseFloat(box.style.left);
+        const top = parseFloat(box.style.top);
+
+        this.placeFavoritesBox(
+            Number.isFinite(left) ? left : (this.favorites.x ?? 12),
+            Number.isFinite(top) ? top : (this.favorites.y ?? 12),
+        );
+    }
+
+    placeFavoritesBox(x, y) {
+        const box = this.favoritesEls?.boxEl;
+
+        if (!box) {
+            return;
+        }
+
+        const parent = box.offsetParent;
+        const parentWidth = parent?.clientWidth || parent?.offsetWidth || 0;
+        const parentHeight = parent?.clientHeight || parent?.offsetHeight || 0;
+        const maxX = Math.max(4, parentWidth - box.offsetWidth - 4);
+        const maxY = Math.max(4, parentHeight - box.offsetHeight - 4);
+        const left = clamp(Math.round(Number(x) || 0), 4, maxX);
+        const top = clamp(Math.round(Number(y) || 0), 4, maxY);
+
+        box.style.left = `${left}px`;
+        box.style.top = `${top}px`;
+        this.favorites.x = left;
+        this.favorites.y = top;
+    }
+
+    handleFavoritesDragMove(event) {
+        const drag = this.favoritesDrag;
+
+        if (!drag || event.pointerId !== drag.pointerId) {
+            return;
+        }
+
+        event.preventDefault();
+        this.placeFavoritesBox(
+            drag.originX + (event.clientX - drag.startX),
+            drag.originY + (event.clientY - drag.startY),
+        );
+    }
+
+    handleFavoritesDragEnd(event) {
+        const drag = this.favoritesDrag;
+
+        if (!drag || event.pointerId !== drag.pointerId) {
+            return;
+        }
+
+        this.favoritesDrag = null;
+        this.favoritesEls?.boxEl?.classList.remove('is-dragging');
+        window.removeEventListener('pointermove', this.onFavoritesDragMove, true);
+        window.removeEventListener('pointerup', this.onFavoritesDragEnd, true);
+        window.removeEventListener('pointercancel', this.onFavoritesDragEnd, true);
+        this.saveFavorites();
     }
 
     // ---------------------------------------------------------------- canvas settings (right-click)
@@ -3551,6 +3944,19 @@ export class ChartWorkspace {
         this.themeObserver?.disconnect();
         window.removeEventListener('keydown', this.onKeydown);
         document.removeEventListener('fullscreenchange', this.onFullscreenChange);
+
+        if (this.onFavoritesDragMove) {
+            window.removeEventListener('pointermove', this.onFavoritesDragMove, true);
+            this.onFavoritesDragMove = null;
+        }
+
+        if (this.onFavoritesDragEnd) {
+            window.removeEventListener('pointerup', this.onFavoritesDragEnd, true);
+            window.removeEventListener('pointercancel', this.onFavoritesDragEnd, true);
+            this.onFavoritesDragEnd = null;
+        }
+
+        this.favoritesDrag = null;
 
         if (this.expanded) {
             document.documentElement.classList.remove('chart-fullscreen-lock');

@@ -99,6 +99,10 @@
                     </button>
 
                     <div data-chart-draw-dock-scroll class="chart-dock-scroll flex min-h-0 flex-1 flex-col items-center gap-0.5 overflow-y-auto">
+                        <button type="button" data-chart-favorites-toggle aria-label="Show favorites box" aria-pressed="false" title="Favorites - pin your most-used tools" class="chart-tool-btn chart-favorites-toggle">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3.6l2.5 5.1 5.6.8-4 3.9.9 5.6L12 16.4 7 19l.9-5.6-4-3.9 5.6-.8L12 3.6z" /></svg>
+                        </button>
+                        <span class="chart-dock-sep"></span>
                         <button type="button" data-chart-tool="cursor" title="Cursor — select, move and resize drawings" aria-label="Cursor tool" aria-pressed="false" class="chart-tool-btn">
                             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5.5 4.5l12.5 6.2-5.4 1.6-1.6 5.4z" /></svg>
                         </button>
@@ -163,6 +167,27 @@
                     <span data-chart-dock-scrollhint class="chart-dock-scrollhint" hidden aria-hidden="true">
                         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6" /></svg>
                     </span>
+                </div>
+
+                {{-- Favorites floating tools box - draggable, shows only starred shortcuts --}}
+                <div data-chart-favorites-box class="chart-favorites-box absolute z-20 hidden" role="region" aria-label="Favorite drawing tools">
+                    <div data-chart-favorites-drag class="chart-favorites-head" title="Drag to move favorites box">
+                        <span class="chart-favorites-grip" aria-hidden="true">
+                            <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="9" cy="6" r="1.4" /><circle cx="15" cy="6" r="1.4" /><circle cx="9" cy="12" r="1.4" /><circle cx="15" cy="12" r="1.4" /><circle cx="9" cy="18" r="1.4" /><circle cx="15" cy="18" r="1.4" /></svg>
+                        </span>
+                        <span class="chart-favorites-star" aria-hidden="true">
+                            <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 3.6l2.5 5.1 5.6.8-4 3.9.9 5.6L12 16.4 7 19l.9-5.6-4-3.9 5.6-.8L12 3.6z" /></svg>
+                        </span>
+                        <div class="min-w-0 flex-1">
+                            <p class="chart-favorites-title">Favorites</p>
+                            <p class="chart-favorites-sub"><span data-chart-favorites-count>0</span> pinned</p>
+                        </div>
+                        <button type="button" data-chart-favorites-close aria-label="Turn off favorites" title="Turn off favorites" class="chart-favorites-close">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg>
+                        </button>
+                    </div>
+                    <div data-chart-favorites-list class="chart-favorites-list"></div>
+                    <p data-chart-favorites-empty class="chart-favorites-empty">Hover any tool and tap its star to pin it here.</p>
                 </div>
 
                 {{-- Jump to latest: stays floating at the bottom-right of the plot area (only when scrolled back) --}}
