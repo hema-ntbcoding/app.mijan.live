@@ -462,25 +462,26 @@ html.chart-fullscreen-lock body {
 .chart-instrument-sections {
     display: flex;
     flex-direction: column;
-    gap: 0.55rem;
+    gap: 0.65rem;
 }
 
 .chart-instrument-search-row {
     display: flex;
     align-items: center;
-    gap: 0.5rem;
-    height: 2.25rem;
-    padding: 0 0.65rem;
+    gap: 0.55rem;
+    height: 2.75rem;
+    padding: 0 0.65rem 0 0.8rem;
     border: 1px solid #e2e8f0;
-    border-radius: 0.6rem;
+    border-radius: 0.85rem;
     background-color: #f8fafc;
     cursor: text;
-    transition: border-color 0.12s ease, box-shadow 0.12s ease;
+    transition: border-color 0.15s ease, box-shadow 0.15s ease, background-color 0.15s ease;
 }
 
 .chart-instrument-search-row:focus-within {
     border-color: #10b981;
-    box-shadow: 0 0 0 2px rgb(16 185 129 / 0.2);
+    background-color: #fff;
+    box-shadow: 0 0 0 3px rgb(16 185 129 / 0.16);
 }
 
 .chart-instrument-search-row svg {
@@ -490,6 +491,12 @@ html.chart-fullscreen-lock body {
 .dark .chart-instrument-search-row {
     border-color: #334155;
     background-color: #1e293b;
+}
+
+.dark .chart-instrument-search-row:focus-within {
+    border-color: #34d399;
+    background-color: #0f172a;
+    box-shadow: 0 0 0 3px rgb(52 211 153 / 0.14);
 }
 
 .dark .chart-instrument-search-row svg {
@@ -504,7 +511,7 @@ html.chart-fullscreen-lock body {
     border: 0;
     background-color: transparent;
     color: #0f172a;
-    font-size: 11px;
+    font-size: 12px;
     font-weight: 700;
     outline: none;
 }
@@ -516,6 +523,215 @@ html.chart-fullscreen-lock body {
 
 .dark .chart-instrument-search {
     color: #f1f5f9;
+}
+
+.chart-instrument-clear.hidden,
+.chart-instrument-more.hidden,
+.chart-instrument-empty.hidden {
+    display: none !important;
+}
+
+.chart-instrument-clear {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    width: 1.4rem;
+    height: 1.4rem;
+    border: 0;
+    border-radius: 999px;
+    background-color: #e2e8f0;
+    color: #64748b;
+    cursor: pointer;
+    transition: background-color 0.12s ease, color 0.12s ease;
+}
+
+.chart-instrument-clear:hover {
+    background-color: #cbd5e1;
+    color: #0f172a;
+}
+
+.dark .chart-instrument-clear {
+    background-color: #334155;
+    color: #94a3b8;
+}
+
+.dark .chart-instrument-clear:hover {
+    background-color: #475569;
+    color: #f8fafc;
+}
+
+.chart-instrument-kbd {
+    flex-shrink: 0;
+    padding: 0.16rem 0.36rem;
+    border: 1px solid #e2e8f0;
+    border-radius: 0.35rem;
+    background-color: #fff;
+    color: #94a3b8;
+    font-family: inherit;
+    font-size: 8.5px;
+    font-weight: 800;
+    line-height: 1.2;
+    letter-spacing: 0.02em;
+    white-space: nowrap;
+    box-shadow: 0 1px 0 #e2e8f0;
+}
+
+.dark .chart-instrument-kbd {
+    border-color: #334155;
+    background-color: #0f172a;
+    color: #64748b;
+    box-shadow: 0 1px 0 #1e293b;
+}
+
+.chart-instrument-meta-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    padding: 0 0.15rem;
+    min-height: 1.05rem;
+}
+
+.chart-instrument-count {
+    font-size: 9.5px;
+    font-weight: 800;
+    letter-spacing: 0.035em;
+    text-transform: uppercase;
+    color: #64748b;
+}
+
+.dark .chart-instrument-count {
+    color: #94a3b8;
+}
+
+.chart-instrument-hints {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.2rem;
+    font-size: 9px;
+    font-weight: 700;
+    color: #94a3b8;
+    white-space: nowrap;
+}
+
+.chart-instrument-hints kbd {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 1rem;
+    height: 1rem;
+    padding: 0 0.18rem;
+    border: 1px solid #e2e8f0;
+    border-radius: 0.3rem;
+    background-color: #f8fafc;
+    color: #64748b;
+    font-family: inherit;
+    font-size: 8.5px;
+    font-weight: 800;
+}
+
+.dark .chart-instrument-hints kbd {
+    border-color: #334155;
+    background-color: #0f172a;
+    color: #94a3b8;
+}
+
+.chart-instrument-chips {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.35rem;
+    padding: 0 0.05rem;
+}
+
+.chart-instrument-chips::-webkit-scrollbar {
+    display: none;
+}
+
+.chart-instrument-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.28rem;
+    flex-shrink: 0;
+    height: 1.75rem;
+    padding: 0 0.55rem;
+    border: 1px solid #e2e8f0;
+    border-radius: 999px;
+    background-color: #fff;
+    color: #475569;
+    font-size: 10px;
+    font-weight: 800;
+    line-height: 1;
+    cursor: pointer;
+    transition: background-color 0.12s ease, border-color 0.12s ease, color 0.12s ease, box-shadow 0.12s ease;
+}
+
+.chart-instrument-chip:hover {
+    border-color: #cbd5e1;
+    background-color: #f8fafc;
+}
+
+.chart-instrument-chip.is-active {
+    border-color: #059669;
+    background-color: #059669;
+    color: #fff;
+    box-shadow: 0 2px 6px rgb(5 150 105 / 0.22);
+}
+
+.chart-instrument-chip__count {
+    font-size: 8.5px;
+    font-weight: 800;
+    opacity: 0.6;
+}
+
+.chart-instrument-chip__dot {
+    width: 0.38rem;
+    height: 0.38rem;
+    border-radius: 999px;
+    background-color: currentColor;
+}
+
+.chart-instrument-chip__dot[data-source="fyers"] {
+    color: #2563eb;
+}
+
+.chart-instrument-chip__dot[data-source="binance"] {
+    color: #d97706;
+}
+
+.chart-instrument-chip__dot[data-source="exness"] {
+    color: #7c3aed;
+}
+
+.chart-instrument-chip__dot[data-source="custom"] {
+    color: #059669;
+}
+
+.chart-instrument-chip.is-active .chart-instrument-chip__dot {
+    color: #fff;
+}
+
+.dark .chart-instrument-chip {
+    border-color: #334155;
+    background-color: #0f172a;
+    color: #cbd5e1;
+}
+
+.dark .chart-instrument-chip:hover {
+    border-color: #475569;
+    background-color: #1e293b;
+}
+
+.dark .chart-instrument-chip.is-active {
+    border-color: #34d399;
+    background-color: rgb(16 185 129 / 0.16);
+    color: #6ee7b7;
+    box-shadow: none;
+}
+
+.dark .chart-instrument-chip.is-active .chart-instrument-chip__dot {
+    color: #6ee7b7;
 }
 
 .chart-instrument-list {
@@ -553,30 +769,132 @@ html.chart-fullscreen-lock body {
 .instrument-option {
     display: flex;
     align-items: center;
-    gap: 0.55rem;
+    gap: 0.6rem;
     width: 100%;
-    padding: 0.42rem 0.55rem;
-    border-radius: 0.55rem;
+    min-height: 3.05rem;
+    padding: 0.45rem 0.5rem;
+    border: 1px solid transparent;
+    border-radius: 0.8rem;
+    background-color: transparent;
     text-align: left;
     cursor: pointer;
-    transition: background-color 0.12s ease;
+    transition: background-color 0.12s ease, border-color 0.12s ease;
 }
 
 .instrument-option:hover,
 .instrument-option.is-active {
-    background-color: rgb(241 245 249);
+    border-color: #e2e8f0;
+    background-color: #f8fafc;
 }
 
 .instrument-option.is-selected {
+    border-color: rgb(16 185 129 / 0.28);
     background-color: rgb(16 185 129 / 0.08);
 }
 
-.instrument-option__code {
+.instrument-option.is-selected.is-active {
+    background-color: rgb(16 185 129 / 0.12);
+}
+
+.instrument-option__icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
     flex-shrink: 0;
-    font-size: 11px;
+    width: 2.05rem;
+    height: 2.05rem;
+    border-radius: 0.65rem;
+    background-color: #f1f5f9;
+    color: #475569;
+    font-size: 9.5px;
+    font-weight: 900;
+    letter-spacing: 0.025em;
+}
+
+.instrument-option__icon[data-source="fyers"] {
+    background-color: #dbeafe;
+    color: #1d4ed8;
+}
+
+.instrument-option__icon[data-source="binance"] {
+    background-color: #fef3c7;
+    color: #b45309;
+}
+
+.instrument-option__icon[data-source="exness"] {
+    background-color: #ede9fe;
+    color: #6d28d9;
+}
+
+.instrument-option__icon[data-source="custom"] {
+    background-color: #d1fae5;
+    color: #047857;
+}
+
+.instrument-option__body {
+    display: flex;
+    flex-direction: column;
+    gap: 0.14rem;
+    flex: 1;
+    min-width: 0;
+}
+
+.instrument-option__top {
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+    min-width: 0;
+}
+
+.instrument-option__code {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 12px;
     font-weight: 800;
     letter-spacing: 0.01em;
     color: #0f172a;
+}
+
+.instrument-option__badge {
+    flex-shrink: 0;
+    margin-left: auto;
+    padding: 0.16rem 0.38rem;
+    border: 1px solid #e2e8f0;
+    border-radius: 0.4rem;
+    background-color: #f8fafc;
+    color: #64748b;
+    font-size: 8px;
+    font-weight: 800;
+    line-height: 1.2;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    white-space: nowrap;
+}
+
+.instrument-option__badge[data-source="fyers"] {
+    border-color: #bfdbfe;
+    background-color: #eff6ff;
+    color: #1d4ed8;
+}
+
+.instrument-option__badge[data-source="binance"] {
+    border-color: #fde68a;
+    background-color: #fffbeb;
+    color: #b45309;
+}
+
+.instrument-option__badge[data-source="exness"] {
+    border-color: #ddd6fe;
+    background-color: #f5f3ff;
+    color: #6d28d9;
+}
+
+.instrument-option__badge[data-source="custom"] {
+    border-color: #a7f3d0;
+    background-color: #ecfdf5;
+    color: #047857;
 }
 
 .instrument-option__meta {
@@ -589,41 +907,240 @@ html.chart-fullscreen-lock body {
     color: #64748b;
 }
 
+.instrument-option__hit {
+    padding: 0 0.08rem;
+    border-radius: 0.2rem;
+    background-color: rgb(16 185 129 / 0.18);
+    color: inherit;
+}
+
 .instrument-option__check {
     display: none;
-    margin-left: auto;
+    align-items: center;
+    justify-content: center;
     flex-shrink: 0;
-    color: #059669;
+    width: 1.2rem;
+    height: 1.2rem;
+    margin-left: 0.1rem;
+    border-radius: 999px;
+    background-color: #10b981;
+    color: #fff;
 }
 
 .instrument-option__check svg {
-    width: 0.85rem;
-    height: 0.85rem;
+    width: 0.72rem;
+    height: 0.72rem;
 }
 
 .instrument-option.is-selected .instrument-option__check {
     display: inline-flex;
 }
 
+.chart-instrument-more {
+    width: 100%;
+    height: 2.35rem;
+    margin-top: 0.1rem;
+    border: 1px dashed #cbd5e1;
+    border-radius: 0.7rem;
+    background-color: transparent;
+    color: #475569;
+    font-size: 10.5px;
+    font-weight: 800;
+    cursor: pointer;
+    transition: background-color 0.12s ease, border-color 0.12s ease, color 0.12s ease;
+}
+
+.chart-instrument-more:hover {
+    border-color: #10b981;
+    background-color: #f0fdf4;
+    color: #047857;
+}
+
+.chart-instrument-empty {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 0.35rem;
+    margin-top: 0.1rem;
+    padding: 1.6rem 0.85rem;
+    border: 1px dashed #e2e8f0;
+    border-radius: 0.85rem;
+    background-color: #f8fafc;
+    text-align: center;
+}
+
+.chart-instrument-empty__icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 2.35rem;
+    height: 2.35rem;
+    margin-bottom: 0.15rem;
+    border: 1px solid #e2e8f0;
+    border-radius: 999px;
+    background-color: #fff;
+    color: #94a3b8;
+}
+
+.chart-instrument-empty__icon svg {
+    width: 1.05rem;
+    height: 1.05rem;
+}
+
+.chart-instrument-empty__title {
+    margin: 0;
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 11.5px;
+    font-weight: 800;
+    color: #334155;
+}
+
+.chart-instrument-empty__text {
+    margin: 0;
+    max-width: 15rem;
+    font-size: 10px;
+    font-weight: 600;
+    line-height: 1.45;
+    color: #94a3b8;
+}
+
+.chart-instrument-empty__btn {
+    height: 1.95rem;
+    margin-top: 0.35rem;
+    padding: 0 0.75rem;
+    border: 0;
+    border-radius: 0.55rem;
+    background-color: #059669;
+    color: #fff;
+    font-size: 10px;
+    font-weight: 800;
+    cursor: pointer;
+    transition: background-color 0.12s ease;
+}
+
+.chart-instrument-empty__btn:hover {
+    background-color: #047857;
+}
+
 .dark .instrument-option:hover,
 .dark .instrument-option.is-active {
-    background-color: rgb(30 41 59);
+    border-color: #334155;
+    background-color: #1e293b;
 }
 
 .dark .instrument-option.is-selected {
+    border-color: rgb(52 211 153 / 0.3);
     background-color: rgb(16 185 129 / 0.14);
+}
+
+.dark .instrument-option.is-selected.is-active {
+    background-color: rgb(16 185 129 / 0.18);
+}
+
+.dark .instrument-option__icon {
+    background-color: #1e293b;
+    color: #cbd5e1;
+}
+
+.dark .instrument-option__icon[data-source="fyers"] {
+    background-color: rgb(59 130 246 / 0.16);
+    color: #93c5fd;
+}
+
+.dark .instrument-option__icon[data-source="binance"] {
+    background-color: rgb(245 158 11 / 0.16);
+    color: #fcd34d;
+}
+
+.dark .instrument-option__icon[data-source="exness"] {
+    background-color: rgb(139 92 246 / 0.16);
+    color: #c4b5fd;
+}
+
+.dark .instrument-option__icon[data-source="custom"] {
+    background-color: rgb(16 185 129 / 0.16);
+    color: #6ee7b7;
 }
 
 .dark .instrument-option__code {
     color: #f1f5f9;
 }
 
+.dark .instrument-option__badge {
+    border-color: #334155;
+    background-color: #0f172a;
+    color: #94a3b8;
+}
+
+.dark .instrument-option__badge[data-source="fyers"] {
+    border-color: rgb(59 130 246 / 0.32);
+    background-color: rgb(59 130 246 / 0.12);
+    color: #93c5fd;
+}
+
+.dark .instrument-option__badge[data-source="binance"] {
+    border-color: rgb(245 158 11 / 0.32);
+    background-color: rgb(245 158 11 / 0.12);
+    color: #fcd34d;
+}
+
+.dark .instrument-option__badge[data-source="exness"] {
+    border-color: rgb(139 92 246 / 0.32);
+    background-color: rgb(139 92 246 / 0.12);
+    color: #c4b5fd;
+}
+
+.dark .instrument-option__badge[data-source="custom"] {
+    border-color: rgb(16 185 129 / 0.32);
+    background-color: rgb(16 185 129 / 0.12);
+    color: #6ee7b7;
+}
+
 .dark .instrument-option__meta {
     color: #94a3b8;
 }
 
+.dark .instrument-option__hit {
+    background-color: rgb(52 211 153 / 0.22);
+    color: #ecfdf5;
+}
+
 .dark .instrument-option__check {
-    color: #34d399;
+    background-color: #34d399;
+    color: #052e16;
+}
+
+.dark .chart-instrument-more {
+    border-color: #334155;
+    color: #cbd5e1;
+}
+
+.dark .chart-instrument-more:hover {
+    border-color: #34d399;
+    background-color: rgb(16 185 129 / 0.1);
+    color: #6ee7b7;
+}
+
+.dark .chart-instrument-empty {
+    border-color: #334155;
+    background-color: rgb(15 23 42 / 0.6);
+}
+
+.dark .chart-instrument-empty__icon {
+    border-color: #334155;
+    background-color: #0f172a;
+    color: #64748b;
+}
+
+.dark .chart-instrument-empty__title {
+    color: #e2e8f0;
+}
+
+.dark .chart-instrument-empty__text {
+    color: #64748b;
 }
 
 /* ==========================================================================
@@ -1335,18 +1852,23 @@ html.chart-fullscreen-lock body {
     }
 
     [data-chart-instrument-popup] .chart-instrument-search-row {
-        height: 2.6rem;
-        border-radius: 0.7rem;
+        height: 2.75rem;
+        border-radius: 0.8rem;
     }
 
     [data-chart-instrument-popup] .chart-instrument-search {
         font-size: 16px;
     }
 
+    [data-chart-instrument-popup] .chart-instrument-kbd,
+    [data-chart-instrument-popup] .chart-instrument-hints {
+        display: none;
+    }
+
     [data-chart-instrument-popup] .instrument-option {
         gap: 0.6rem;
-        padding: 0.6rem 0.65rem;
-        border-radius: 0.65rem;
+        padding: 0.55rem 0.55rem;
+        border-radius: 0.75rem;
     }
 
     [data-chart-instrument-popup] .instrument-option__code {

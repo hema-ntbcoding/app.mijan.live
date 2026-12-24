@@ -660,15 +660,15 @@
 
             {{-- Instrument picker: shared x-popup drawer — right-side drawer on desktop, draggable bottom sheet on mobile --}}
             <div data-chart-instrument-popup>
-                <x-popup name="chart-instrument-picker" :drawer="true" :mobile-sheet="true" size="sm" :title="false" :closable="false">
+                <x-popup name="chart-instrument-picker" :drawer="true" :mobile-sheet="true" size="md" :title="false" :closable="false">
                     <x-slot:header>
                         <div class="flex items-center gap-2.5 border-b border-slate-100 bg-white px-3.5 pb-2.5 pt-7 sm:pt-2.5 dark:border-slate-800 dark:bg-slate-900">
                             <span class="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-emerald-500/10 text-emerald-600 ring-1 ring-emerald-500/20 dark:text-emerald-400">
                                 <x-heroicon-o-magnifying-glass class="h-4 w-4" />
                             </span>
                             <div class="min-w-0 flex-1">
-                                <h3 id="modal-title-chart-instrument-picker" class="truncate text-sm font-black tracking-tight text-slate-800 dark:text-white">Instrument</h3>
-                                <p class="mt-0.5 truncate text-[10px] font-bold tracking-wide text-slate-400 uppercase dark:text-slate-500">Chart symbol · currently <span data-chart-instrument-current class="text-emerald-700 dark:text-emerald-400">{{ $defaultInstrumentLabel }}</span></p>
+                                <h3 id="modal-title-chart-instrument-picker" class="truncate text-sm font-black tracking-tight text-slate-800 dark:text-white">Search markets</h3>
+                                <p class="mt-0.5 truncate text-[10px] font-bold tracking-wide text-slate-400 uppercase dark:text-slate-500">Quick switch · currently <span data-chart-instrument-current class="text-emerald-700 dark:text-emerald-400">{{ $defaultInstrumentLabel }}</span></p>
                             </div>
                             <button type="button" data-chart-instrument-close @click="$store.popup.close('chart-instrument-picker')" aria-label="Close instrument picker" title="Close"
                                     class="flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-full text-slate-400 transition hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200">
@@ -678,12 +678,29 @@
                     </x-slot:header>
 
                     <div class="chart-instrument-sections">
-                        <label class="chart-instrument-search-row">
+                        <div data-chart-instrument-search-row class="chart-instrument-search-row">
                             <svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="M20.5 20.5l-3.6-3.6" /></svg>
-                            <input data-chart-instrument-search type="text" inputmode="search" autocomplete="off" spellcheck="false" placeholder="Search symbol or dataset…" aria-label="Search chart instrument" class="chart-instrument-search" />
-                        </label>
+                            <input data-chart-instrument-search type="text" inputmode="search" autocomplete="off" spellcheck="false" placeholder="Search symbol, company or exchange…" aria-label="Search chart instrument" class="chart-instrument-search" />
+                            <button type="button" data-chart-instrument-clear class="chart-instrument-clear hidden" aria-label="Clear search" title="Clear search">
+                                <svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg>
+                            </button>
+                            <kbd data-chart-instrument-kbd class="chart-instrument-kbd">Ctrl K</kbd>
+                        </div>
+                        <div class="chart-instrument-meta-row">
+                            <span data-chart-instrument-count class="chart-instrument-count" aria-live="polite">Loading markets…</span>
+                            <span class="chart-instrument-hints" aria-hidden="true"><kbd>↑</kbd><kbd>↓</kbd> navigate <kbd>↵</kbd> select</span>
+                        </div>
+                        <div data-chart-instrument-chips class="chart-instrument-chips" role="group" aria-label="Filter instruments by provider"></div>
                         <div data-chart-instrument-list role="listbox" aria-label="Chart instruments" class="chart-instrument-list"></div>
-                        <div data-chart-instrument-empty class="chart-instrument-empty hidden">No instrument matches your search.</div>
+                        <button type="button" data-chart-instrument-more class="chart-instrument-more hidden">Show more</button>
+                        <div data-chart-instrument-empty class="chart-instrument-empty hidden">
+                            <span class="chart-instrument-empty__icon" aria-hidden="true">
+                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7" /><path d="M20.5 20.5l-3.6-3.6" /><path d="M8.5 11h5" /></svg>
+                            </span>
+                            <p data-chart-instrument-empty-title class="chart-instrument-empty__title">No instruments found</p>
+                            <p data-chart-instrument-empty-text class="chart-instrument-empty__text">Try a different symbol or clear the filters.</p>
+                            <button type="button" data-chart-instrument-reset class="chart-instrument-empty__btn">Clear filters</button>
+                        </div>
                     </div>
                 </x-popup>
             </div>
