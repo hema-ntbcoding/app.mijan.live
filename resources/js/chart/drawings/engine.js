@@ -476,8 +476,8 @@ export class DrawingEngine {
     }
 
     /**
-     * Bounding box (pane CSS px) of the selected drawing — the workspace pins a floating
-     * "Edit" pill next to it that opens the properties side panel.
+     * Tells the workspace whether a drawing is selected (non-null anchor) — the floating
+     * "Edit" pill sits at the bottom centre of the chart and opens the properties panel.
      */
     publishQuickEditAnchor(drawing) {
         if (!drawing) {

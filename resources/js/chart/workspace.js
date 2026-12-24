@@ -1379,9 +1379,9 @@ export class ChartWorkspace {
     }
 
     /**
-     * Floating "Edit" pill anchored to the selected drawing (top-right of its bounding box).
-     * Gives every selected drawing an always-visible way into the properties side panel,
-     * even when the tools dock is scrolled.
+     * Floating "Edit" pill for the selected drawing. Its anchor only signals that something
+     * is selected — the pill itself always sits at the bottom centre of the chart, so it
+     * shows up in the same spot for every tool instead of chasing the drawing around.
      */
     positionQuickEdit(rect) {
         this.quickEditRect = rect;
@@ -1395,9 +1395,10 @@ export class ChartWorkspace {
             return;
         }
 
-        const rect = this.quickEditRect;
-        const hidden = !rect || this.propsOpen;
-        const key = hidden ? '' : [rect.left, rect.top, rect.right, rect.bottom].map((value) => Math.round(value)).join(':');
+        const hidden = !this.quickEditRect || this.propsOpen;
+        const wrap = btn.parentElement;
+        const tz = this.timezoneEl?.getBoundingClientRect();
+        const key = hidden ? '' : `${wrap.clientWidth}x${wrap.clientHeight}:${Math.round(tz?.left ?? 0)}:${Math.round(tz?.top ?? 0)}`;
 
         if (key === this.quickEditKey) {
             return;
@@ -1414,16 +1415,37 @@ export class ChartWorkspace {
 
         btn.classList.remove('hidden');
         btn.classList.add('flex');
+        this.placeQuickEdit();
+    }
 
-        const canvasRect = this.canvasEl.getBoundingClientRect();
+    placeQuickEdit() {
+        const btn = this.quickEditBtn;
+
+        if (!btn) {
+            return;
+        }
+
         const wrapRect = btn.parentElement.getBoundingClientRect();
         const width = btn.offsetWidth || 56;
         const height = btn.offsetHeight || 28;
-        const left = canvasRect.left - wrapRect.left + rect.right + 8;
-        const top = canvasRect.top - wrapRect.top + rect.top;
+        const axisHeight = this.chart?.timeScale?.().height?.() || 28;
+        let left = (wrapRect.width - width) / 2;
+        let top = wrapRect.height - height - axisHeight - 8;
 
-        btn.style.left = `${Math.round(Math.min(Math.max(4, left), Math.max(4, wrapRect.width - width - 4)))}px`;
-        btn.style.top = `${Math.round(Math.min(Math.max(4, top), Math.max(4, wrapRect.height - height - 4)))}px`;
+        const tzRect = this.timezoneEl?.getBoundingClientRect();
+
+        if (tzRect && tzRect.width > 0) {
+            const tzLeft = tzRect.left - wrapRect.left;
+            const tzRight = tzRect.right - wrapRect.left;
+            const tzTop = tzRect.top - wrapRect.top;
+
+            if (left < tzRight + 6 && left + width > tzLeft - 6 && top + height > tzTop - 6) {
+                top = tzTop - height - 6;
+            }
+        }
+
+        btn.style.left = `${Math.round(Math.max(4, Math.min(left, Math.max(4, wrapRect.width - width - 4))))}px`;
+        btn.style.top = `${Math.round(Math.max(4, top))}px`;
     }
 
     openDrawingProperties() {

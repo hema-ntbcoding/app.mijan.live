@@ -183,7 +183,7 @@
                 <input data-chart-text-editor type="text" maxlength="200" placeholder="Type note…" aria-label="Drawing text note"
                        class="absolute z-30 hidden h-7 w-48 rounded-md border border-blue-500 bg-white px-2 text-xs font-semibold text-slate-800 shadow-lg ring-2 ring-blue-500/25 outline-none dark:bg-slate-800 dark:text-slate-100" />
 
-                {{-- Floating "Edit" pill for the selected drawing (opens the properties side panel) --}}
+                {{-- Floating "Edit" pill — always bottom-centre of the chart while a drawing is selected (opens the properties side panel) --}}
                 <button type="button" data-chart-quick-edit title="Edit drawing properties" aria-label="Edit drawing properties"
                         class="chart-quick-edit absolute z-30 hidden h-7 cursor-pointer items-center gap-1 rounded-full border border-slate-200 bg-white px-2.5 text-[11px] font-bold text-slate-700 shadow-lg transition hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100 dark:hover:bg-slate-800">
                     <svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 8h9M16.5 8H21M3 16h4.5M12 16h9" /><circle cx="14.25" cy="8" r="2.1" /><circle cx="9.75" cy="16" r="2.1" /></svg>
