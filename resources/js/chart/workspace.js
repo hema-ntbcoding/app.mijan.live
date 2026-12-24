@@ -1514,6 +1514,10 @@ export class ChartWorkspace {
         if (this.jumpLatestBtn) {
             this.jumpLatestBtn.hidden = !value;
         }
+
+        if (this.viewControlsEl) {
+            this.viewControlsEl.hidden = !value;
+        }
     }
 
     cancelViewAnimation() {

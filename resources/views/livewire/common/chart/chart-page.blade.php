@@ -162,11 +162,15 @@
                     </span>
                 </div>
 
-                {{-- Chart view controls: jump to latest (only when scrolled back) · Auto / Free mode switch --}}
-                <div data-chart-view-controls class="chart-view-controls absolute z-20" role="group" aria-label="Chart view controls">
+                {{-- Jump to latest: stays floating at the bottom-right of the plot area (only when scrolled back) --}}
+                <div data-chart-view-controls class="chart-view-controls absolute z-20" role="group" aria-label="Chart view controls" hidden>
                     <button type="button" data-chart-jump-latest hidden aria-label="Jump to latest candle" title="Jump to latest candle" class="chart-view-btn chart-view-btn--jump">
                         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12h11" /><path d="M11 6l6 6-6 6" /><path d="M20 5v14" /></svg>
                     </button>
+                </div>
+
+                {{-- Auto / Free mode switch: parked in the empty bottom-right axis corner (below the last price label) so it no longer covers the plot --}}
+                <div data-chart-mode-controls class="chart-view-controls chart-mode-corner absolute z-20" role="group" aria-label="Chart scale mode">
                     <button type="button" data-chart-view-mode-toggle role="switch" aria-checked="true" aria-label="Chart mode: Auto — click for Free" title="Auto mode — price scale auto-fit + latest candle pe aligned · click for Free mode" class="chart-mode-switch">
                         <span class="chart-mode-switch__thumb" aria-hidden="true"></span>
                         <span class="chart-mode-switch__label" data-chart-mode-label="auto">Auto</span>

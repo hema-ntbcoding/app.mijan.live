@@ -72,6 +72,8 @@ class ChartPageTest extends TestCase
             ->assertDontSee('data-chart-live-price', false)
             ->assertSee('data-chart-volume-toggle', false)
             ->assertSee('data-chart-view-controls', false)
+            ->assertSee('data-chart-mode-controls', false)
+            ->assertSee('chart-mode-corner', false)
             ->assertSee('data-chart-view-mode-toggle', false)
             ->assertDontSee('data-chart-timezone', false)
             ->assertDontSee('data-chart-countdown', false)
