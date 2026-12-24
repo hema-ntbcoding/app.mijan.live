@@ -80,7 +80,7 @@ export const TOOL_STYLE = {
     long_position: { position: true, labels: true },
     short_position: { position: true, labels: true },
     fib_retracement: { color: true, fill: true, fib: true },
-    rectangle: { color: true, width: true, fill: true },
+    rectangle: { color: true, width: true, fill: true, rectangle: true },
     circle: { color: true, width: true, fill: true },
     brush: { color: true, width: true },
     pin_point: { color: true, pin: true },
@@ -154,6 +154,10 @@ export function defaultSettings(tool) {
 
     if (tool === 'fib_retracement') {
         return { ...base, fibLevels: [...FIB_LEVELS] };
+    }
+
+    if (tool === 'rectangle') {
+        return { ...base, extendLeft: false, extendRight: false, showPriceLabels: true };
     }
 
     if (tool === 'pin_point') {

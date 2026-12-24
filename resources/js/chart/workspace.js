@@ -2051,6 +2051,9 @@ export class ChartWorkspace {
             colorCustomEl: popupEl?.querySelector('[data-chart-prop-color-custom]'),
             widthBtns: popupEl ? Array.from(popupEl.querySelectorAll('[data-chart-prop-width]')) : [],
             fillEl: popupEl?.querySelector('[data-chart-prop-fill]'),
+            rectExtendLeftEl: popupEl?.querySelector('[data-chart-prop-extend-left]'),
+            rectExtendRightEl: popupEl?.querySelector('[data-chart-prop-extend-right]'),
+            rectShowPriceLabelsEl: popupEl?.querySelector('[data-chart-prop-show-price-labels]'),
             textEl: popupEl?.querySelector('[data-chart-prop-text]'),
             fontSizeEl: popupEl?.querySelector('[data-chart-prop-fontsize]'),
             fontSizeValueEl: popupEl?.querySelector('[data-chart-prop-fontsize-value]'),
@@ -2185,6 +2188,16 @@ export class ChartWorkspace {
 
         els.fillEl?.addEventListener('change', (event) => {
             this.engine?.applySelectedSettings({ fill: event.target.checked });
+        });
+
+        els.rectExtendLeftEl?.addEventListener('change', (event) => {
+            this.engine?.applySelectedSettings({ extendLeft: event.target.checked });
+        });
+        els.rectExtendRightEl?.addEventListener('change', (event) => {
+            this.engine?.applySelectedSettings({ extendRight: event.target.checked });
+        });
+        els.rectShowPriceLabelsEl?.addEventListener('change', (event) => {
+            this.engine?.applySelectedSettings({ showPriceLabels: event.target.checked });
         });
 
         els.pinPriceEl?.addEventListener('change', (event) => {
@@ -2453,6 +2466,18 @@ export class ChartWorkspace {
 
         if (els.fillEl) {
             els.fillEl.checked = drawing.settings?.fill !== false;
+        }
+
+        if (els.rectExtendLeftEl) {
+            els.rectExtendLeftEl.checked = drawing.settings?.extendLeft === true;
+        }
+
+        if (els.rectExtendRightEl) {
+            els.rectExtendRightEl.checked = drawing.settings?.extendRight === true;
+        }
+
+        if (els.rectShowPriceLabelsEl) {
+            els.rectShowPriceLabelsEl.checked = drawing.settings?.showPriceLabels !== false;
         }
 
         if (els.showLabelsEl) {

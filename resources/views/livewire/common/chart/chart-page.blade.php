@@ -396,6 +396,33 @@
                             </label>
                         </section>
 
+                        <section data-chart-prop-section="rectangle" hidden>
+                            <span class="chart-prop-label">Rectangle</span>
+                            <div class="mt-1.5 space-y-1.5">
+                                <label class="flex cursor-pointer items-center justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 dark:border-slate-700 dark:bg-slate-800/60">
+                                    <span>
+                                        <span class="block text-[11px] font-bold text-slate-700 dark:text-slate-200">Extend left</span>
+                                        <span class="block text-[10px] font-medium text-slate-400 dark:text-slate-500">Stretch the box to the left chart edge</span>
+                                    </span>
+                                    <input type="checkbox" data-chart-prop-extend-left class="chart-prop-switch" aria-label="Extend rectangle to left" />
+                                </label>
+                                <label class="flex cursor-pointer items-center justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 dark:border-slate-700 dark:bg-slate-800/60">
+                                    <span>
+                                        <span class="block text-[11px] font-bold text-slate-700 dark:text-slate-200">Extend right</span>
+                                        <span class="block text-[10px] font-medium text-slate-400 dark:text-slate-500">Stretch the box to the right chart edge</span>
+                                    </span>
+                                    <input type="checkbox" data-chart-prop-extend-right class="chart-prop-switch" aria-label="Extend rectangle to right" />
+                                </label>
+                                <label class="flex cursor-pointer items-center justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 dark:border-slate-700 dark:bg-slate-800/60">
+                                    <span>
+                                        <span class="block text-[11px] font-bold text-slate-700 dark:text-slate-200">Price labels</span>
+                                        <span class="block text-[10px] font-medium text-slate-400 dark:text-slate-500">Show top &amp; bottom prices on the price axis</span>
+                                    </span>
+                                    <input type="checkbox" data-chart-prop-show-price-labels class="chart-prop-switch" aria-label="Show rectangle price labels" />
+                                </label>
+                            </div>
+                        </section>
+
                         <section data-chart-prop-section="fib" hidden>
                             <div class="mb-1.5 flex items-center justify-between gap-2">
                                 <span class="chart-prop-label">Fibonacci levels</span>

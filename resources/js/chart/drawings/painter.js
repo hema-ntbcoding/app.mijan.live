@@ -600,12 +600,18 @@ function paintFib(ctx, points, color, env, fill, levels) {
     }
 }
 
-function paintRectangle(ctx, points, color, lineWidth, fill) {
+function paintRectangle(ctx, drawing, points, color, lineWidth, fill, env, state) {
     const [a, b] = points;
-    const left = Math.min(a.x, b.x);
+    const settings = drawing.settings || {};
+    const left = settings.extendLeft === true ? 0 : Math.min(a.x, b.x);
+    const right = settings.extendRight === true ? env.paneWidth : Math.max(a.x, b.x);
     const top = Math.min(a.y, b.y);
-    const width = Math.abs(b.x - a.x);
+    const width = Math.max(0, right - left);
     const height = Math.abs(b.y - a.y);
+
+    if (state.draft) {
+        ctx.setLineDash([5, 4]);
+    }
 
     roundRectPath(ctx, left, top, width, height, 2);
 
@@ -1100,7 +1106,7 @@ export function paintDrawing(ctx, drawing, env, state = {}) {
             paintFib(ctx, points, color, env, fill, fibLevelsFor(drawing.settings));
             break;
         case 'rectangle':
-            paintRectangle(ctx, points, color, lineWidth, fill);
+            paintRectangle(ctx, drawing, points, color, lineWidth, fill, env, state);
             break;
         case 'circle':
             paintEllipse(ctx, points, color, lineWidth, fill);

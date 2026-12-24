@@ -195,6 +195,36 @@ class ChartDrawingApiTest extends TestCase
             ->assertJsonPath('drawing.settings.fill', false);
     }
 
+    public function test_rectangle_extend_and_price_label_settings_are_validated_and_persisted(): void
+    {
+        $id = $this->actingAs($this->trader)
+            ->postJson(route('chart.data.drawings.store'), $this->payload([
+                'tool' => 'rectangle',
+                'settings' => ['extendLeft' => true, 'extendRight' => '1', 'showPriceLabels' => false],
+            ]))
+            ->assertCreated()
+            ->assertJsonPath('drawing.settings.extendLeft', true)
+            ->assertJsonPath('drawing.settings.extendRight', true)
+            ->assertJsonPath('drawing.settings.showPriceLabels', false)
+            ->json('drawing.id');
+
+        $this->actingAs($this->trader)
+            ->putJson(route('chart.data.drawings.update', $id), [
+                'settings' => ['extendLeft' => '0', 'extendRight' => false, 'showPriceLabels' => true],
+            ])
+            ->assertOk()
+            ->assertJsonPath('drawing.settings.extendLeft', false)
+            ->assertJsonPath('drawing.settings.extendRight', false)
+            ->assertJsonPath('drawing.settings.showPriceLabels', true);
+
+        $this->actingAs($this->trader)
+            ->putJson(route('chart.data.drawings.update', $id), [
+                'settings' => ['extendRight' => 'maybe'],
+            ])
+            ->assertStatus(422)
+            ->assertJsonValidationErrors('settings.extendRight');
+    }
+
     public function test_text_note_content_and_font_size_can_be_updated(): void
     {
         $id = $this->actingAs($this->trader)

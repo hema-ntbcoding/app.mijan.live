@@ -2,7 +2,7 @@ import { createDrawing, createDrawingsBatch, deleteDrawing, deleteDrawingsBatch,
 import { distance, distanceToSegment, pointInEllipse, pointInRect, pointInRectBox, pointToPolyline } from './geometry';
 import { DrawingLayer } from './layer';
 import { TimePriceMapper, projectPoints } from './mapper';
-import { candleMarkerLayout, fvgLabelLayout, handleIndexes, paintDrawing, paintHandles, pinPointLayout, textChipRect } from './painter';
+import { candleMarkerLayout, drawingColor, fvgLabelLayout, handleIndexes, paintDrawing, paintHandles, pinPointLayout, textChipRect } from './painter';
 import { DEFAULT_POSITION_AMOUNT, isPositionToolName, positionMetrics } from './position';
 import {
     CURSOR_TOOL,
@@ -547,6 +547,12 @@ export class DrawingEngine {
                 push(m.stopPrice, AXIS_TAG_STOP);
             } else if (drawing.tool === 'horizontal_line' && drawing.points?.[0]) {
                 push(drawing.points[0].price, drawing.settings?.color || toolDef('horizontal_line')?.color || '#64748b');
+            } else if (drawing.tool === 'rectangle' && drawing.settings?.showPriceLabels !== false && drawing.points?.length >= 2) {
+                const color = drawingColor(drawing);
+                const prices = [drawing.points[0].price, drawing.points[1].price].sort((a, b) => b - a);
+
+                push(prices[0], color);
+                push(prices[1], color);
             }
         }
 
@@ -717,8 +723,13 @@ export class DrawingEngine {
             case 'vertical_line':
                 return Math.abs(x - points[0].x) <= tol;
             case 'price_range':
-            case 'rectangle':
                 return pointInRect(x, y, points[0].x, points[0].y, points[1].x, points[1].y, tol);
+            case 'rectangle': {
+                const left = drawing.settings?.extendLeft === true ? 0 : Math.min(points[0].x, points[1].x);
+                const right = drawing.settings?.extendRight === true ? this.paneSize.width : Math.max(points[0].x, points[1].x);
+
+                return pointInRect(x, y, left, points[0].y, right, points[1].y, tol);
+            }
             case 'circle':
                 return pointInEllipse(x, y, points[0].x, points[0].y, points[1].x, points[1].y, tol);
             case 'fib_retracement':
@@ -1888,6 +1899,12 @@ export class DrawingEngine {
 
         if (drawing.tool === 'fib_retracement') {
             patch.fibLevels = [...FIB_LEVELS];
+        }
+
+        if (drawing.tool === 'rectangle') {
+            patch.extendLeft = false;
+            patch.extendRight = false;
+            patch.showPriceLabels = true;
         }
 
         if (drawing.tool === 'pin_point') {
