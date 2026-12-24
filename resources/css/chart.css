@@ -331,6 +331,16 @@ html.chart-fullscreen-lock body {
     overscroll-behavior: contain;
 }
 
+/* Collapsed dock: single toggle button parked bottom-left (above the time axis,
+   mirroring the Auto / Free view controls on the right) so it never covers the
+   middle of the chart. */
+.chart-draw-dock.is-collapsed {
+    top: auto;
+    bottom: 2.125rem;
+    translate: none;
+    transform: none;
+}
+
 .chart-dock-toggle {
     color: #475569;
     border-radius: 0.55rem;
