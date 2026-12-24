@@ -25,6 +25,7 @@ class ChartDataController extends Controller
         $data = $request->validate([
             'q' => ['sometimes', 'nullable', 'string', 'max:80'],
             'source' => ['sometimes', 'nullable', 'string', 'max:30'],
+            'type' => ['sometimes', 'nullable', 'string', 'max:20'],
             'limit' => ['sometimes', 'nullable', 'integer', 'min:1', 'max:100'],
             'offset' => ['sometimes', 'nullable', 'integer', 'min:0'],
         ]);
@@ -35,6 +36,7 @@ class ChartDataController extends Controller
             (int) ($data['limit'] ?? 60),
             (int) ($data['offset'] ?? 0),
             $request->user(),
+            $data['type'] ?? null,
         ));
     }
 

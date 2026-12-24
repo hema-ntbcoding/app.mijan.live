@@ -211,6 +211,14 @@ class FyersSymbolSyncService
             return MarketType::Index;
         }
 
+        $derivativeSegment = str_contains($segment, '_FO')
+            || str_contains($segment, '_CD')
+            || in_array($segment, ['MCX_COM', 'BSE_FO', 'BSE_CD'], true);
+
+        if ($derivativeSegment && preg_match('/(CE|PE)$/', $upper)) {
+            return MarketType::Options;
+        }
+
         if (str_contains($segment, '_FO')) {
             return MarketType::Futures;
         }

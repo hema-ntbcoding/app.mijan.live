@@ -637,11 +637,41 @@ html.chart-fullscreen-lock body {
     color: #94a3b8;
 }
 
-.chart-instrument-chips {
+.chart-instrument-filter {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.45rem;
+    min-width: 0;
+}
+
+.chart-instrument-filter.hidden {
+    display: none !important;
+}
+
+.chart-instrument-filter__label {
+    flex-shrink: 0;
+    width: 2.4rem;
+    padding-top: 0.45rem;
+    font-size: 8.5px;
+    font-weight: 800;
+    line-height: 1.1;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: #94a3b8;
+}
+
+.dark .chart-instrument-filter__label {
+    color: #64748b;
+}
+
+.chart-instrument-chips,
+.chart-instrument-types {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
     gap: 0.35rem;
+    flex: 1;
+    min-width: 0;
     padding: 0 0.05rem;
 }
 
@@ -732,6 +762,26 @@ html.chart-fullscreen-lock body {
 
 .dark .chart-instrument-chip.is-active .chart-instrument-chip__dot {
     color: #6ee7b7;
+}
+
+.chart-instrument-chip--type {
+    height: 1.6rem;
+    padding: 0 0.5rem;
+    font-size: 9.5px;
+}
+
+.chart-instrument-chip--type.is-active {
+    border-color: #2563eb;
+    background-color: #2563eb;
+    color: #fff;
+    box-shadow: 0 2px 6px rgb(37 99 235 / 0.22);
+}
+
+.dark .chart-instrument-chip--type.is-active {
+    border-color: #60a5fa;
+    background-color: rgb(59 130 246 / 0.18);
+    color: #93c5fd;
+    box-shadow: none;
 }
 
 .chart-instrument-list {

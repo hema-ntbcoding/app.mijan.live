@@ -25,14 +25,14 @@ class InstrumentSearchTest extends TestCase
         $this->trader = User::factory()->create(['role' => 'trader']);
     }
 
-    private function fyersSymbol(string $ticker, string $name, DataSource $source): Symbol
+    private function fyersSymbol(string $ticker, string $name, DataSource $source, MarketType $marketType = MarketType::Equity): Symbol
     {
         return Symbol::create([
             'data_source_id' => $source->id,
             'code' => $ticker,
             'provider_symbol' => $ticker,
             'name' => $name,
-            'market_type' => MarketType::Equity,
+            'market_type' => $marketType,
             'digits' => 2,
             'point' => 0.01,
             'is_active' => true,
@@ -96,6 +96,38 @@ class InstrumentSearchTest extends TestCase
         $facets = collect($response->json('facets'))->keyBy('key');
         $this->assertSame(1, $facets['exness']['count']);
         $this->assertSame(2, $facets['binance']['count']);
+    }
+
+    public function test_type_filter_separates_options_futures_and_other_segments(): void
+    {
+        $source = DataSource::create(['code' => 'fyers', 'name' => 'Fyers', 'type' => 'broker', 'is_active' => true]);
+        $this->fyersSymbol('NSE:NIFTY26DEC25200CE', 'NIFTY 25200 CE', $source, MarketType::Options);
+        $this->fyersSymbol('NSE:NIFTY26DECFUT', 'NIFTY FUT', $source, MarketType::Futures);
+        $this->fyersSymbol('NSE:NIFTY50-INDEX', 'NIFTY 50', $source, MarketType::Index);
+
+        $options = $this->actingAs($this->trader)->getJson(route('chart.data.search', [
+            'source' => 'fyers',
+            'type' => 'options',
+        ]));
+
+        $options->assertOk()
+            ->assertJsonPath('total', 1)
+            ->assertJsonPath('items.0.code', 'NSE:NIFTY26DEC25200CE')
+            ->assertJsonPath('items.0.market_type', 'options');
+
+        $types = collect($options->json('types'))->keyBy('key');
+        $this->assertSame(1, $types['options']['count']);
+        $this->assertSame(1, $types['futures']['count']);
+        $this->assertSame(1, $types['index']['count']);
+
+        $providerCounts = collect($options->json('facets'))->keyBy('key');
+        $this->assertSame(1, $providerCounts['fyers']['count']);
+        $this->assertSame(0, $providerCounts['binance']['count']);
+
+        $this->actingAs($this->trader)->getJson(route('chart.data.search', [
+            'source' => 'binance',
+            'type' => 'options',
+        ]))->assertOk()->assertJsonPath('total', 0)->assertJsonPath('items', []);
     }
 
     public function test_chart_config_does_not_embed_the_full_catalog(): void

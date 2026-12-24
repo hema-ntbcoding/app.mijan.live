@@ -271,6 +271,36 @@ class FyersIntegrationTest extends TestCase
         $this->assertDatabaseHas('data_sources', ['code' => 'fyers', 'is_active' => true]);
     }
 
+    public function test_symbol_master_sync_classifies_options_and_futures(): void
+    {
+        Http::fake([
+            'https://public.fyers.in/sym_details/NSE_FO_sym_master.json' => Http::response([
+                'NSE:NIFTY26DEC25200CE' => [
+                    'symTicker' => 'NSE:NIFTY26DEC25200CE',
+                    'symDetails' => 'NIFTY 25200 CE',
+                    'tradeStatus' => 1,
+                    'tickSize' => 0.05,
+                    'minLotSize' => 75,
+                    'currencyCode' => 'INR',
+                ],
+                'NSE:NIFTY26DECFUT' => [
+                    'symTicker' => 'NSE:NIFTY26DECFUT',
+                    'symDetails' => 'NIFTY FUT',
+                    'tradeStatus' => 1,
+                    'tickSize' => 0.05,
+                    'minLotSize' => 75,
+                    'currencyCode' => 'INR',
+                ],
+            ]),
+        ]);
+
+        $results = app(FyersSymbolSyncService::class)->sync(['NSE_FO']);
+
+        $this->assertSame(2, $results['NSE_FO']['count']);
+        $this->assertDatabaseHas('symbols', ['code' => 'NSE:NIFTY26DEC25200CE', 'market_type' => 'options']);
+        $this->assertDatabaseHas('symbols', ['code' => 'NSE:NIFTY26DECFUT', 'market_type' => 'futures']);
+    }
+
     public function test_callback_route_exchanges_code_with_valid_state(): void
     {
         Http::fake([

@@ -157,6 +157,7 @@ class ChartDataService
         int $limit = 60,
         int $offset = 0,
         ?User $user = null,
+        ?string $type = null,
     ): array {
         $limit = max(1, min($limit, 100));
         $offset = max(0, $offset);
@@ -164,6 +165,8 @@ class ChartDataService
         $tokens = array_values(array_filter(preg_split('/\s+/', strtolower($rawQuery)) ?: []));
         $source = strtolower(trim((string) $source));
         $source = ($source === '' || $source === 'all') ? null : $source;
+        $type = strtolower(trim((string) $type));
+        $type = ($type === '' || $type === 'all') ? null : $type;
 
         $symbolsBase = fn () => DB::table('symbols')
             ->join('data_sources', 'data_sources.id', '=', 'symbols.data_source_id')
@@ -184,28 +187,43 @@ class ChartDataService
             return $builder;
         };
 
-        $facetCounts = $applyTokens($symbolsBase())
-            ->select('data_sources.code as source_code', DB::raw('count(*) as aggregate'))
-            ->groupBy('data_sources.code')
-            ->pluck('aggregate', 'source_code')
-            ->map(fn ($count) => (int) $count)
-            ->all();
+        // One grouped scan builds the provider x market-type count matrix used for both chip rows
+        // plus totals — no extra count scans across the 140k+ catalog.
+        $matrixRows = $applyTokens($symbolsBase())
+            ->select(
+                'data_sources.code as source_code',
+                'symbols.market_type as market_type',
+                DB::raw('count(*) as aggregate'),
+            )
+            ->groupBy('data_sources.code', 'symbols.market_type')
+            ->get();
+
+        $matrix = [];
+
+        foreach ($matrixRows as $row) {
+            $matrix[(string) $row->source_code][(string) $row->market_type] = (int) $row->aggregate;
+        }
 
         $facets = DataSource::query()
             ->where('is_active', true)
             ->where('code', '!=', 'custom')
             ->get(['code', 'name'])
-            ->map(fn (DataSource $dataSource) => [
-                'key' => $dataSource->code,
-                'label' => $dataSource->name,
-                'count' => $facetCounts[$dataSource->code] ?? 0,
-            ])
+            ->map(function (DataSource $dataSource) use ($matrix, $type) {
+                $counts = $matrix[$dataSource->code] ?? [];
+                $count = $type === null ? array_sum($counts) : (int) ($counts[$type] ?? 0);
+
+                return [
+                    'key' => $dataSource->code,
+                    'label' => $dataSource->name,
+                    'count' => $count,
+                ];
+            })
             ->all();
 
         $allDatasets = $this->accessibleDatasets($user)->orderByDesc('id')->get();
-        $matchingDatasets = $allDatasets
-            ->filter(fn (ChartDataset $dataset) => $this->datasetMatchesQuery($dataset, $tokens))
-            ->values();
+        $matchingDatasets = $type === null
+            ? $allDatasets->filter(fn (ChartDataset $dataset) => $this->datasetMatchesQuery($dataset, $tokens))->values()
+            : collect();
 
         if ($allDatasets->isNotEmpty()) {
             $facets[] = ['key' => 'custom', 'label' => 'Datasets', 'count' => $matchingDatasets->count()];
@@ -213,14 +231,61 @@ class ChartDataService
 
         usort($facets, fn (array $a, array $b) => ($b['count'] <=> $a['count']) ?: strcmp($a['label'], $b['label']));
         $totalInstruments = array_sum(array_column($facets, 'count'));
-        $facetTotalSymbols = array_sum($facetCounts);
 
-        // Derived from the facet group query — avoids an extra full catalog count scan.
-        $symbolsTotal = match (true) {
-            $source === null => $facetTotalSymbols,
-            $source === 'custom' => 0,
-            default => (int) ($facetCounts[$source] ?? 0),
-        };
+        $typeLabels = [
+            'options' => 'Options',
+            'futures' => 'Futures',
+            'equity' => 'Equity',
+            'index' => 'Index',
+            'commodity' => 'Commodity',
+            'currency' => 'Currency',
+            'forex' => 'Forex',
+            'crypto' => 'Crypto',
+            'metal' => 'Metal',
+        ];
+        $typeCounts = [];
+
+        foreach ($matrix as $sourceCode => $counts) {
+            if ($source !== null && $sourceCode !== $source) {
+                continue;
+            }
+
+            foreach ($counts as $marketType => $count) {
+                $typeCounts[$marketType] = ($typeCounts[$marketType] ?? 0) + $count;
+            }
+        }
+
+        $typeFacets = [];
+
+        foreach ($typeLabels as $key => $label) {
+            $count = (int) ($typeCounts[$key] ?? 0);
+
+            if ($count > 0 || $key === $type) {
+                $typeFacets[] = ['key' => $key, 'label' => $label, 'count' => $count];
+            }
+        }
+
+        foreach ($typeCounts as $key => $count) {
+            if (! isset($typeLabels[$key]) && $count > 0) {
+                $typeFacets[] = ['key' => $key, 'label' => ucfirst((string) $key), 'count' => (int) $count];
+            }
+        }
+
+        $symbolsTotal = 0;
+
+        foreach ($matrix as $sourceCode => $counts) {
+            if ($source !== null && $sourceCode !== $source) {
+                continue;
+            }
+
+            foreach ($counts as $marketType => $count) {
+                if ($type !== null && $marketType !== $type) {
+                    continue;
+                }
+
+                $symbolsTotal += $count;
+            }
+        }
 
         $mapSymbol = fn ($row) => [
             'key' => 'symbol:'.$row->id,
@@ -228,16 +293,21 @@ class ChartDataService
             'id' => (int) $row->id,
             'code' => $row->code,
             'name' => $row->name,
+            'market_type' => $row->market_type,
             'source' => $row->source,
             'source_name' => $row->source_name,
             'digits' => (int) $row->digits,
         ];
 
-        $matchedSymbolsBuilder = function () use ($applyTokens, $symbolsBase, $source) {
+        $matchedSymbolsBuilder = function () use ($applyTokens, $symbolsBase, $source, $type) {
             $builder = $applyTokens($symbolsBase());
 
             if ($source !== null) {
                 $builder->where('data_sources.code', $source);
+            }
+
+            if ($type !== null) {
+                $builder->where('symbols.market_type', $type);
             }
 
             return $builder;
@@ -248,6 +318,7 @@ class ChartDataService
                 'symbols.id',
                 'symbols.code',
                 'symbols.name',
+                'symbols.market_type',
                 'symbols.digits',
                 'data_sources.code as source',
                 'data_sources.name as source_name',
@@ -346,6 +417,7 @@ class ChartDataService
             'next_offset' => $nextOffset,
             'has_more' => $hasMore,
             'facets' => $facets,
+            'types' => $typeFacets,
         ];
     }
 
@@ -619,6 +691,7 @@ class ChartDataService
             'id' => $symbol->id,
             'code' => $symbol->code,
             'name' => $symbol->name,
+            'market_type' => $symbol->market_type?->value,
             'source' => $symbol->source?->code,
             'source_name' => $symbol->source?->name,
             'digits' => (int) $symbol->digits,
@@ -636,6 +709,7 @@ class ChartDataService
             'id' => $dataset->id,
             'code' => strtoupper((string) $dataset->symbol_label),
             'name' => $dataset->name,
+            'market_type' => 'synthetic',
             'source' => 'custom',
             'source_name' => 'Custom / Generated',
             'digits' => 2,

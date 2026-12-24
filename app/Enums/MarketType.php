@@ -11,6 +11,7 @@ enum MarketType: string
     case Synthetic = 'synthetic';
     case Equity = 'equity';
     case Futures = 'futures';
+    case Options = 'options';
     case Commodity = 'commodity';
     case Currency = 'currency';
 }

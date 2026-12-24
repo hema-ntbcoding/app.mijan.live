@@ -690,7 +690,14 @@
                             <span data-chart-instrument-count class="chart-instrument-count" aria-live="polite">Loading markets…</span>
                             <span class="chart-instrument-hints" aria-hidden="true"><kbd>↑</kbd><kbd>↓</kbd> navigate <kbd>↵</kbd> select</span>
                         </div>
-                        <div data-chart-instrument-chips class="chart-instrument-chips" role="group" aria-label="Filter instruments by provider"></div>
+                        <div class="chart-instrument-filter">
+                            <span class="chart-instrument-filter__label">Market</span>
+                            <div data-chart-instrument-chips class="chart-instrument-chips" role="group" aria-label="Filter instruments by provider"></div>
+                        </div>
+                        <div class="chart-instrument-filter">
+                            <span class="chart-instrument-filter__label">Type</span>
+                            <div data-chart-instrument-types class="chart-instrument-types" role="group" aria-label="Filter instruments by type"></div>
+                        </div>
                         <div data-chart-instrument-list role="listbox" aria-label="Chart instruments" class="chart-instrument-list"></div>
                         <div data-chart-instrument-loading class="chart-instrument-loading hidden" aria-hidden="true">
                             <span class="chart-instrument-loading__row"></span>

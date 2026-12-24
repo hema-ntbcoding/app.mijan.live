@@ -17,6 +17,8 @@ export class InstrumentPicker {
         this.kbdEl = this.popupEl?.querySelector('[data-chart-instrument-kbd]');
         this.countEl = this.popupEl?.querySelector('[data-chart-instrument-count]');
         this.chipsEl = this.popupEl?.querySelector('[data-chart-instrument-chips]');
+        this.typesEl = this.popupEl?.querySelector('[data-chart-instrument-types]');
+        this.typesRowEl = this.typesEl?.closest('.chart-instrument-filter') || null;
         this.listEl = this.popupEl?.querySelector('[data-chart-instrument-list]');
         this.loadingEl = this.popupEl?.querySelector('[data-chart-instrument-loading]');
         this.moreEl = this.popupEl?.querySelector('[data-chart-instrument-more]');
@@ -33,9 +35,11 @@ export class InstrumentPicker {
         this.selectedKey = null;
         this.activeIndex = -1;
         this.activeSource = 'all';
+        this.activeType = 'all';
         this.visible = [];
         this.results = [];
         this.facets = [];
+        this.types = [];
         this.totalMatches = 0;
         this.nextOffset = 0;
         this.hasMore = false;
@@ -85,6 +89,29 @@ export class InstrumentPicker {
             }
 
             this.activeSource = source;
+
+            if (source === 'custom') {
+                this.activeType = 'all';
+            }
+
+            this.activeIndex = -1;
+            this.runSearch({ reset: true });
+            this.searchEl?.focus({ preventScroll: true });
+        };
+        this.onTypeClick = (event) => {
+            const chip = event.target.closest('[data-instrument-type]');
+
+            if (!chip) {
+                return;
+            }
+
+            const type = chip.dataset.instrumentType || 'all';
+
+            if (type === this.activeType) {
+                return;
+            }
+
+            this.activeType = type;
             this.activeIndex = -1;
             this.runSearch({ reset: true });
             this.searchEl?.focus({ preventScroll: true });
@@ -134,6 +161,7 @@ export class InstrumentPicker {
         this.searchEl?.addEventListener('keydown', this.onSearchKeydown);
         this.clearEl?.addEventListener('click', this.onClearClick);
         this.chipsEl?.addEventListener('click', this.onChipClick);
+        this.typesEl?.addEventListener('click', this.onTypeClick);
         this.moreEl?.addEventListener('click', this.onMoreClick);
         this.resetEl?.addEventListener('click', this.onResetClick);
         this.listEl?.addEventListener('click', this.onListClick);
@@ -162,6 +190,7 @@ export class InstrumentPicker {
                     type: item.type === 'dataset' ? 'dataset' : 'symbol',
                     code: String(item.code),
                     name: String(item.name || ''),
+                    market_type: item.market_type ? String(item.market_type) : null,
                     source: String(item.source || (item.type === 'dataset' ? 'custom' : 'other')),
                     source_name: String(item.source_name || ''),
                     digits: Number(item.digits) || 2,
@@ -182,6 +211,7 @@ export class InstrumentPicker {
             type: inst.type === 'dataset' ? 'dataset' : 'symbol',
             code: String(inst.code),
             name: String(inst.name || ''),
+            market_type: inst.market_type ? String(inst.market_type) : null,
             source: String(inst.source || (inst.type === 'dataset' ? 'custom' : 'other')),
             source_name: String(inst.source_name || ''),
             digits: Number(inst.digits) || 2,
@@ -212,6 +242,10 @@ export class InstrumentPicker {
 
     sourceLabel(key) {
         return this.facets.find((source) => source.key === key)?.label || key;
+    }
+
+    typeLabel(key) {
+        return this.types.find((type) => type.key === key)?.label || key;
     }
 
     scheduleSearch() {
@@ -264,6 +298,10 @@ export class InstrumentPicker {
             params.set('source', this.activeSource);
         }
 
+        if (this.activeType !== 'all') {
+            params.set('type', this.activeType);
+        }
+
         try {
             const response = await fetch(`${this.searchUrl}?${params.toString()}`, {
                 headers: { Accept: 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
@@ -289,6 +327,7 @@ export class InstrumentPicker {
 
             const items = Array.isArray(payload?.items) ? payload.items : [];
             this.facets = Array.isArray(payload?.facets) ? payload.facets : this.facets;
+            this.types = Array.isArray(payload?.types) ? payload.types : this.types;
             this.totalMatches = Number(payload?.total) || 0;
             this.hasMore = Boolean(payload?.has_more);
             this.nextOffset = Number(payload?.next_offset ?? this.nextOffset + items.length);
@@ -319,6 +358,7 @@ export class InstrumentPicker {
         }
 
         this.activeSource = 'all';
+        this.activeType = 'all';
         this.activeIndex = -1;
         this.clearEl?.classList.add('hidden');
         this.runSearch({ reset: true });
@@ -449,9 +489,11 @@ export class InstrumentPicker {
         }
 
         this.activeSource = 'all';
+        this.activeType = 'all';
         this.activeIndex = -1;
         this.results = [];
         this.facets = [];
+        this.types = [];
         this.totalMatches = 0;
         this.hasMore = false;
         this.nextOffset = 0;
@@ -530,12 +572,15 @@ export class InstrumentPicker {
         const rawQuery = (this.searchEl?.value || '').trim();
         const tokens = rawQuery.toLowerCase().split(/\s+/).filter(Boolean);
         this.renderChips();
+        this.renderTypes();
 
         const recentItems =
             tokens.length === 0
                 ? this.recent
                       .filter(
-                          (item) => this.activeSource === 'all' || (item.source || 'other') === this.activeSource,
+                          (item) =>
+                              (this.activeSource === 'all' || (item.source || 'other') === this.activeSource) &&
+                              (this.activeType === 'all' || item.market_type === this.activeType),
                       )
                       .slice(0, 6)
                 : [];
@@ -697,8 +742,9 @@ export class InstrumentPicker {
                         : this.totalMatches === 1
                           ? 'instrument'
                           : 'instruments';
-                const scope = this.activeSource === 'all' ? '' : ` · ${this.sourceLabel(this.activeSource)}`;
-                this.countEl.textContent = `${count} ${noun}${scope}`;
+                const sourceScope = this.activeSource === 'all' ? '' : ` · ${this.sourceLabel(this.activeSource)}`;
+                const typeScope = this.activeType === 'all' ? '' : ` · ${this.typeLabel(this.activeType)}`;
+                this.countEl.textContent = `${count} ${noun}${sourceScope}${typeScope}`;
             }
         }
 
@@ -717,7 +763,10 @@ export class InstrumentPicker {
         }
 
         const total = this.facets.reduce((sum, facet) => sum + (Number(facet.count) || 0), 0);
-        const chips = [{ key: 'all', label: 'All', count: total }, ...this.facets];
+        const visibleFacets = this.facets.filter(
+            (facet) => (Number(facet.count) || 0) > 0 || facet.key === this.activeSource,
+        );
+        const chips = [{ key: 'all', label: 'All', count: total }, ...visibleFacets];
         const fragment = document.createDocumentFragment();
 
         for (const source of chips) {
@@ -749,6 +798,45 @@ export class InstrumentPicker {
         }
 
         this.chipsEl.appendChild(fragment);
+    }
+
+    renderTypes() {
+        if (!this.typesEl) {
+            return;
+        }
+
+        this.typesEl.textContent = '';
+        this.typesRowEl?.classList.toggle('hidden', this.types.length === 0);
+
+        if (this.types.length === 0) {
+            return;
+        }
+
+        const total = this.types.reduce((sum, type) => sum + (Number(type.count) || 0), 0);
+        const chips = [{ key: 'all', label: 'All', count: total }, ...this.types];
+        const fragment = document.createDocumentFragment();
+
+        for (const type of chips) {
+            const active = type.key === this.activeType;
+            const button = document.createElement('button');
+            button.type = 'button';
+            button.className = 'chart-instrument-chip chart-instrument-chip--type' + (active ? ' is-active' : '');
+            button.dataset.instrumentType = type.key;
+            button.setAttribute('aria-pressed', active ? 'true' : 'false');
+
+            const label = document.createElement('span');
+            label.className = 'chart-instrument-chip__label';
+            label.textContent = type.label;
+
+            const count = document.createElement('span');
+            count.className = 'chart-instrument-chip__count';
+            count.textContent = (Number(type.count) || 0).toLocaleString();
+
+            button.append(label, count);
+            fragment.appendChild(button);
+        }
+
+        this.typesEl.appendChild(fragment);
     }
 
     syncActive() {
@@ -839,6 +927,7 @@ export class InstrumentPicker {
         this.searchEl?.removeEventListener('keydown', this.onSearchKeydown);
         this.clearEl?.removeEventListener('click', this.onClearClick);
         this.chipsEl?.removeEventListener('click', this.onChipClick);
+        this.typesEl?.removeEventListener('click', this.onTypeClick);
         this.moreEl?.removeEventListener('click', this.onMoreClick);
         this.resetEl?.removeEventListener('click', this.onResetClick);
         this.listEl?.removeEventListener('click', this.onListClick);
