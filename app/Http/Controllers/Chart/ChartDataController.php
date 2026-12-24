@@ -20,6 +20,24 @@ class ChartDataController extends Controller
         return response()->json($service->instruments($request->user()));
     }
 
+    public function search(Request $request, ChartDataService $service): JsonResponse
+    {
+        $data = $request->validate([
+            'q' => ['sometimes', 'nullable', 'string', 'max:80'],
+            'source' => ['sometimes', 'nullable', 'string', 'max:30'],
+            'limit' => ['sometimes', 'nullable', 'integer', 'min:1', 'max:100'],
+            'offset' => ['sometimes', 'nullable', 'integer', 'min:0'],
+        ]);
+
+        return response()->json($service->searchInstruments(
+            (string) ($data['q'] ?? ''),
+            $data['source'] ?? null,
+            (int) ($data['limit'] ?? 60),
+            (int) ($data['offset'] ?? 0),
+            $request->user(),
+        ));
+    }
+
     public function candles(Request $request, ChartDataService $service): JsonResponse
     {
         $data = $request->validate([

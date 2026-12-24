@@ -936,6 +936,47 @@ html.chart-fullscreen-lock body {
     display: inline-flex;
 }
 
+.chart-instrument-loading.hidden {
+    display: none !important;
+}
+
+.chart-instrument-loading {
+    display: flex;
+    flex-direction: column;
+    gap: 0.35rem;
+    padding: 0.15rem 0;
+}
+
+.chart-instrument-loading__row {
+    display: block;
+    height: 3.05rem;
+    border-radius: 0.8rem;
+    background: linear-gradient(90deg, #f1f5f9 0%, #e2e8f0 45%, #f1f5f9 90%);
+    background-size: 200% 100%;
+    animation: chart-instrument-shimmer 1.15s ease-in-out infinite;
+}
+
+.dark .chart-instrument-loading__row {
+    background: linear-gradient(90deg, #1e293b 0%, #334155 45%, #1e293b 90%);
+    background-size: 200% 100%;
+}
+
+@keyframes chart-instrument-shimmer {
+    0% {
+        background-position: 100% 0;
+    }
+
+    100% {
+        background-position: -100% 0;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .chart-instrument-loading__row {
+        animation: none;
+    }
+}
+
 .chart-instrument-more {
     width: 100%;
     height: 2.35rem;

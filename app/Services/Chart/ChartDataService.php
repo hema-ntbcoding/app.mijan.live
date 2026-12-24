@@ -4,6 +4,7 @@ namespace App\Services\Chart;
 
 use App\Enums\DatasetVisibility;
 use App\Models\ChartDataset;
+use App\Models\DataSource;
 use App\Models\MarketCandle;
 use App\Models\MarketQuote;
 use App\Models\Symbol;
@@ -16,6 +17,7 @@ use Carbon\CarbonImmutable;
 use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
 
 /**
@@ -35,11 +37,13 @@ class ChartDataService
      */
     public function instruments(?User $user = null): array
     {
+        // Legacy/list endpoint: bounded so a large synced catalog (100k+ Fyers symbols) never
+        // gets hydrated into memory. The chart uses chartConfig() + searchInstruments() instead.
         $symbols = Symbol::with('source')
             ->active()
             ->whereHas('source', fn (Builder $query) => $query->where('is_active', true))
-            ->orderBy('sort_order')
-            ->orderBy('code')
+            ->orderBy('id')
+            ->limit(max(1, (int) config('market.chart.instruments_list_limit', 500)))
             ->get()
             ->map(fn (Symbol $symbol) => $this->instrumentPayload($symbol))
             ->values();
@@ -62,6 +66,374 @@ class ChartDataService
             ],
             'custom_timeframes' => $this->customTimeframeConfig(),
         ];
+    }
+
+    /**
+     * Lightweight chart boot config: never embeds the full symbol catalog. The picker loads
+     * results through searchInstruments() while a small initial set keeps first paint + tests happy.
+     *
+     * @return array<string, mixed>
+     */
+    public function chartConfig(?User $user = null): array
+    {
+        $datasets = $this->accessibleDatasets($user)
+            ->orderByDesc('id')
+            ->limit(50)
+            ->get()
+            ->map(fn (ChartDataset $dataset) => $this->datasetPayload($dataset))
+            ->values();
+
+        $defaultSymbol = $this->resolveDefaultSymbol();
+        $symbols = Symbol::with('source')
+            ->active()
+            ->whereHas('source', fn (Builder $query) => $query->where('is_active', true))
+            ->orderBy('id')
+            ->limit(12)
+            ->get()
+            ->map(fn (Symbol $symbol) => $this->instrumentPayload($symbol))
+            ->values();
+
+        if ($defaultSymbol) {
+            $payload = $this->instrumentPayload($defaultSymbol);
+
+            if (! $symbols->contains(fn (array $symbol) => $symbol['key'] === $payload['key'])) {
+                $symbols->prepend($payload);
+            }
+        }
+
+        $defaultInstrument = $defaultSymbol
+            ? 'symbol:'.$defaultSymbol->id
+            : ($datasets->first()['key'] ?? $symbols->first()['key'] ?? null);
+
+        return [
+            'symbols' => $symbols->values()->all(),
+            'datasets' => $datasets->all(),
+            'timeframes' => array_keys((array) config('market.timeframes', [])),
+            'default_instrument' => $defaultInstrument,
+            'default_timeframe' => (string) config('market.chart.default_timeframe', '1m'),
+            'limits' => [
+                'default' => (int) config('market.candles.default_limit', 300),
+                'max' => (int) config('market.candles.max_limit', 1500),
+            ],
+            'custom_timeframes' => $this->customTimeframeConfig(),
+        ];
+    }
+
+    protected function resolveDefaultSymbol(): ?Symbol
+    {
+        $activeSymbols = fn () => Symbol::with('source')
+            ->active()
+            ->whereHas('source', fn (Builder $query) => $query->where('is_active', true));
+
+        $preferred = strtoupper((string) config('market.default_symbol', ''));
+
+        if ($preferred !== '' && ($match = $activeSymbols()->where('code', $preferred)->first())) {
+            return $match;
+        }
+
+        $withCandles = MarketCandle::query()
+            ->select('symbol_id')
+            ->distinct()
+            ->limit(500)
+            ->pluck('symbol_id');
+
+        if ($withCandles->isNotEmpty() && ($match = $activeSymbols()->whereIn('id', $withCandles)->orderBy('sort_order')->orderBy('code')->first())) {
+            return $match;
+        }
+
+        return $activeSymbols()->orderBy('sort_order')->orderBy('code')->first();
+    }
+
+    /**
+     * Server-side instrument search for large provider catalogs (Fyers 100k+ symbols).
+     * Matches all tokens against ticker / company name / provider, ranks best matches first and
+     * returns provider facet counts for the current query.
+     *
+     * @return array<string, mixed>
+     */
+    public function searchInstruments(
+        string $query = '',
+        ?string $source = null,
+        int $limit = 60,
+        int $offset = 0,
+        ?User $user = null,
+    ): array {
+        $limit = max(1, min($limit, 100));
+        $offset = max(0, $offset);
+        $rawQuery = trim($query);
+        $tokens = array_values(array_filter(preg_split('/\s+/', strtolower($rawQuery)) ?: []));
+        $source = strtolower(trim((string) $source));
+        $source = ($source === '' || $source === 'all') ? null : $source;
+
+        $symbolsBase = fn () => DB::table('symbols')
+            ->join('data_sources', 'data_sources.id', '=', 'symbols.data_source_id')
+            ->where('symbols.is_active', true)
+            ->where('data_sources.is_active', true);
+
+        $applyTokens = function ($builder) use ($tokens) {
+            foreach ($tokens as $token) {
+                $like = '%'.$token.'%';
+                $builder->where(function ($sub) use ($like) {
+                    $sub->where('symbols.code', 'like', $like)
+                        ->orWhere('symbols.name', 'like', $like)
+                        ->orWhere('data_sources.code', 'like', $like)
+                        ->orWhere('data_sources.name', 'like', $like);
+                });
+            }
+
+            return $builder;
+        };
+
+        $facetCounts = $applyTokens($symbolsBase())
+            ->select('data_sources.code as source_code', DB::raw('count(*) as aggregate'))
+            ->groupBy('data_sources.code')
+            ->pluck('aggregate', 'source_code')
+            ->map(fn ($count) => (int) $count)
+            ->all();
+
+        $facets = DataSource::query()
+            ->where('is_active', true)
+            ->where('code', '!=', 'custom')
+            ->get(['code', 'name'])
+            ->map(fn (DataSource $dataSource) => [
+                'key' => $dataSource->code,
+                'label' => $dataSource->name,
+                'count' => $facetCounts[$dataSource->code] ?? 0,
+            ])
+            ->all();
+
+        $allDatasets = $this->accessibleDatasets($user)->orderByDesc('id')->get();
+        $matchingDatasets = $allDatasets
+            ->filter(fn (ChartDataset $dataset) => $this->datasetMatchesQuery($dataset, $tokens))
+            ->values();
+
+        if ($allDatasets->isNotEmpty()) {
+            $facets[] = ['key' => 'custom', 'label' => 'Datasets', 'count' => $matchingDatasets->count()];
+        }
+
+        usort($facets, fn (array $a, array $b) => ($b['count'] <=> $a['count']) ?: strcmp($a['label'], $b['label']));
+        $totalInstruments = array_sum(array_column($facets, 'count'));
+        $facetTotalSymbols = array_sum($facetCounts);
+
+        // Derived from the facet group query — avoids an extra full catalog count scan.
+        $symbolsTotal = match (true) {
+            $source === null => $facetTotalSymbols,
+            $source === 'custom' => 0,
+            default => (int) ($facetCounts[$source] ?? 0),
+        };
+
+        $mapSymbol = fn ($row) => [
+            'key' => 'symbol:'.$row->id,
+            'type' => 'symbol',
+            'id' => (int) $row->id,
+            'code' => $row->code,
+            'name' => $row->name,
+            'source' => $row->source,
+            'source_name' => $row->source_name,
+            'digits' => (int) $row->digits,
+        ];
+
+        $matchedSymbolsBuilder = function () use ($applyTokens, $symbolsBase, $source) {
+            $builder = $applyTokens($symbolsBase());
+
+            if ($source !== null) {
+                $builder->where('data_sources.code', $source);
+            }
+
+            return $builder;
+        };
+
+        $selectSymbols = function ($builder) {
+            return $builder->select(
+                'symbols.id',
+                'symbols.code',
+                'symbols.name',
+                'symbols.digits',
+                'data_sources.code as source',
+                'data_sources.name as source_name',
+            );
+        };
+
+        // Specific queries return a manageable match set — rank it in PHP (no expensive SQL filesort).
+        $rankLimit = max(100, (int) config('market.chart.search_rank_limit', 2000));
+        $sqlRankLimit = max($rankLimit, (int) config('market.chart.search_sql_rank_limit', 20000));
+
+        $fetchSymbolsOrdered = function (int $start, int $take) use ($matchedSymbolsBuilder, $selectSymbols, $mapSymbol, $rawQuery, $symbolsTotal, $sqlRankLimit): array {
+            if ($take <= 0) {
+                return [];
+            }
+
+            $builder = $matchedSymbolsBuilder();
+
+            if ($rawQuery === '') {
+                $builder->orderByRaw("CASE WHEN data_sources.code IN ('exness', 'binance') THEN 0 ELSE 1 END")
+                    ->orderBy('data_sources.code')
+                    ->orderBy('symbols.code');
+            } elseif ($symbolsTotal <= $sqlRankLimit) {
+                // Broad matches still fit a light SQL sort: indices first, then NSE, then shortest ticker.
+                $builder->orderByRaw('CASE WHEN symbols.code LIKE ? THEN 0 ELSE 1 END', ['%-INDEX'])
+                    ->orderByRaw('CASE WHEN symbols.code LIKE ? THEN 0 ELSE 1 END', ['NSE:%'])
+                    ->orderByRaw('CHAR_LENGTH(symbols.code)')
+                    ->orderBy('symbols.code');
+            } else {
+                // Huge result sets page through primary-key order instead of filesorting 100k+ rows.
+                $builder->orderBy('symbols.id');
+            }
+
+            return $selectSymbols($builder)
+                ->offset($start)
+                ->limit($take)
+                ->get()
+                ->map($mapSymbol)
+                ->all();
+        };
+
+        $rankedSymbols = null;
+
+        if ($rawQuery !== '' && $source !== 'custom' && $symbolsTotal > 0 && $symbolsTotal <= $rankLimit) {
+            $rows = $selectSymbols($matchedSymbolsBuilder())->get()->map($mapSymbol)->all();
+            $rankedSymbols = $this->rankSymbolPayloads($rows, $rawQuery);
+        }
+
+        $items = [];
+        $nextOffset = $offset;
+        $total = 0;
+        $hasMore = false;
+        $datasetsTotal = ($source === null || $source === 'custom') ? $matchingDatasets->count() : 0;
+
+        if ($source === 'custom') {
+            $datasetSlice = $matchingDatasets->slice($offset, $limit)->values();
+            $items = $datasetSlice->map(fn (ChartDataset $dataset) => $this->datasetPayload($dataset))->all();
+            $total = $datasetsTotal;
+            $nextOffset = $offset + count($items);
+            $hasMore = $nextOffset < $total;
+        } elseif ($source === null) {
+            $total = $symbolsTotal + $datasetsTotal;
+
+            if ($offset < $symbolsTotal) {
+                $take = min($limit, $symbolsTotal - $offset);
+                $symbolItems = $rankedSymbols !== null
+                    ? array_slice($rankedSymbols, $offset, $take)
+                    : $fetchSymbolsOrdered($offset, $take);
+            } else {
+                $symbolItems = [];
+            }
+
+            $remaining = $limit - count($symbolItems);
+            $datasetStart = max(0, $offset - $symbolsTotal);
+            $datasetSlice = ($datasetsTotal > 0 && $remaining > 0 && $offset + count($symbolItems) >= $symbolsTotal)
+                ? $matchingDatasets->slice($datasetStart, $remaining)->values()
+                : collect();
+            $datasetItems = $datasetSlice->map(fn (ChartDataset $dataset) => $this->datasetPayload($dataset))->all();
+            $items = array_merge($symbolItems, $datasetItems);
+            $nextOffset = $offset + count($items);
+            $hasMore = $nextOffset < $total;
+        } else {
+            $items = $rankedSymbols !== null
+                ? array_slice($rankedSymbols, $offset, $limit)
+                : $fetchSymbolsOrdered($offset, $limit);
+            $total = $symbolsTotal;
+            $nextOffset = $offset + count($items);
+            $hasMore = $nextOffset < $total;
+        }
+
+        return [
+            'items' => $items,
+            'total' => $total,
+            'total_instruments' => $totalInstruments,
+            'limit' => $limit,
+            'offset' => $offset,
+            'next_offset' => $nextOffset,
+            'has_more' => $hasMore,
+            'facets' => $facets,
+        ];
+    }
+
+    /**
+     * @param  array<int, array<string, mixed>>  $items
+     * @return array<int, array<string, mixed>>
+     */
+    protected function rankSymbolPayloads(array $items, string $query): array
+    {
+        $phrase = strtolower(trim($query));
+        $tokens = array_values(array_filter(preg_split('/\s+/', $phrase) ?: []));
+
+        $score = function (array $item) use ($phrase, $tokens): int {
+            $code = strtolower((string) ($item['code'] ?? ''));
+            $name = strtolower((string) ($item['name'] ?? ''));
+            $local = str_contains($code, ':') ? substr($code, strpos($code, ':') + 1) : $code;
+            $bare = preg_replace('/-(eq|index|be|bl)$/', '', $local) ?? $local;
+
+            if ($code === $phrase || $bare === $phrase) {
+                return 0;
+            }
+
+            if (str_starts_with($code, $phrase) || str_starts_with($bare, $phrase)) {
+                return 1;
+            }
+
+            if (str_starts_with($local, $phrase) || str_contains($local, $phrase)) {
+                return 2;
+            }
+
+            if (str_contains($code.' '.$name, $phrase)) {
+                return 3;
+            }
+
+            $words = preg_split('/[^a-z0-9]+/', $code.' '.$name) ?: [];
+            $allTokensMatch = true;
+
+            foreach ($tokens as $token) {
+                $tokenMatched = false;
+
+                foreach ($words as $word) {
+                    if (str_starts_with($word, $token)) {
+                        $tokenMatched = true;
+                        break;
+                    }
+                }
+
+                if (! $tokenMatched) {
+                    $allTokensMatch = false;
+                    break;
+                }
+            }
+
+            return $allTokensMatch ? 4 : 5;
+        };
+
+        usort($items, function (array $a, array $b) use ($score): int {
+            $codeA = strtoupper((string) ($a['code'] ?? ''));
+            $codeB = strtoupper((string) ($b['code'] ?? ''));
+
+            return $score($a) <=> $score($b)
+                ?: (str_ends_with($codeA, '-INDEX') ? 0 : 1) <=> (str_ends_with($codeB, '-INDEX') ? 0 : 1)
+                ?: (str_starts_with($codeA, 'NSE:') ? 0 : 1) <=> (str_starts_with($codeB, 'NSE:') ? 0 : 1)
+                ?: strlen($codeA) <=> strlen($codeB)
+                ?: strcmp($codeA, $codeB);
+        });
+
+        return array_values($items);
+    }
+
+    /**
+     * @param  array<int, string>  $tokens
+     */
+    protected function datasetMatchesQuery(ChartDataset $dataset, array $tokens): bool
+    {
+        if ($tokens === []) {
+            return true;
+        }
+
+        $haystack = strtolower($dataset->name.' '.$dataset->symbol_label.' custom dataset');
+
+        foreach ($tokens as $token) {
+            if (! str_contains($haystack, $token)) {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     /**

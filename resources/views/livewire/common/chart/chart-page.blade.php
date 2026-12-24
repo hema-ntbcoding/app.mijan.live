@@ -692,6 +692,12 @@
                         </div>
                         <div data-chart-instrument-chips class="chart-instrument-chips" role="group" aria-label="Filter instruments by provider"></div>
                         <div data-chart-instrument-list role="listbox" aria-label="Chart instruments" class="chart-instrument-list"></div>
+                        <div data-chart-instrument-loading class="chart-instrument-loading hidden" aria-hidden="true">
+                            <span class="chart-instrument-loading__row"></span>
+                            <span class="chart-instrument-loading__row"></span>
+                            <span class="chart-instrument-loading__row"></span>
+                            <span class="chart-instrument-loading__row"></span>
+                        </div>
                         <button type="button" data-chart-instrument-more class="chart-instrument-more hidden">Show more</button>
                         <div data-chart-instrument-empty class="chart-instrument-empty hidden">
                             <span class="chart-instrument-empty__icon" aria-hidden="true">

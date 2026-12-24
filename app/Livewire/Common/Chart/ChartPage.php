@@ -9,9 +9,10 @@ class ChartPage extends CorePanelComponent
 {
     public function render()
     {
-        $config = app(ChartDataService::class)->instruments(auth()->user());
+        $config = app(ChartDataService::class)->chartConfig(auth()->user());
         $config['dataUrl'] = route('chart.data.candles');
         $config['liveUrl'] = route('chart.data.live');
+        $config['searchUrl'] = route('chart.data.search');
         $config['drawingsUrl'] = route('chart.data.drawings.index');
 
         return view('livewire.common.chart.chart-page', [

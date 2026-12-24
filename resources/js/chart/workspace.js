@@ -401,6 +401,7 @@ export class ChartWorkspace {
                 source: symbol.source || 'other',
                 source_name: symbol.source_name || '',
                 type: 'symbol',
+                digits: Number(symbol.digits) || 2,
                 badge: symbol.source_name || '',
                 keywords: 'live symbol',
             })),
@@ -411,6 +412,7 @@ export class ChartWorkspace {
                 source: dataset.source || 'custom',
                 source_name: dataset.source_name || '',
                 type: 'dataset',
+                digits: Number(dataset.digits) || 2,
                 badge: 'Custom',
                 keywords: 'dataset custom',
             })),
@@ -419,6 +421,7 @@ export class ChartWorkspace {
         this.instrumentPicker = new InstrumentPicker({
             root: this.root,
             instruments,
+            searchUrl: this.config.searchUrl || '/chart/data/search',
             onSelect: (key) => {
                 if (this.instrument === key) {
                     return;
@@ -462,7 +465,7 @@ export class ChartWorkspace {
         const next = String(key || '').trim();
         const known = [...(this.config.symbols || []), ...(this.config.datasets || [])].find((entry) => entry.key === next);
 
-        if (!known) {
+        if (!known && !/^(symbol|dataset):\d+$/.test(next)) {
             return Promise.reject(new Error(`Unknown instrument: ${next}`));
         }
 
@@ -485,7 +488,10 @@ export class ChartWorkspace {
      */
     getChartContext({ includeDrawings = true } = {}) {
         const entries = [...(this.config.symbols || []), ...(this.config.datasets || [])];
-        const instrumentMeta = entries.find((entry) => entry.key === this.instrument) || null;
+        const instrumentMeta =
+            this.instrumentMeta?.key === this.instrument
+                ? this.instrumentMeta
+                : entries.find((entry) => entry.key === this.instrument) || null;
         const last = this.candles[this.candles.length - 1] || null;
         let range = null;
 
@@ -870,6 +876,7 @@ export class ChartWorkspace {
             this.hasMore = !!payload.has_more;
             this.candles = (payload.candles || []).map((candle) => ({ ...candle }));
             this.liveEnabled = payload.instrument?.type === 'symbol';
+            this.instrumentMeta = payload.instrument || this.instrumentMeta || null;
             this.setDigits(payload.instrument?.digits ?? 2);
 
             if (payload.instrument?.key) {

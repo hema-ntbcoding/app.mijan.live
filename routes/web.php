@@ -16,6 +16,7 @@ Route::get('/', function () {
 // Chart data API (session auth — consumed by the chart engine on panel pages)
 Route::middleware('auth')->prefix('chart/data')->name('chart.data.')->group(function () {
     Route::get('/instruments', [ChartDataController::class, 'instruments'])->name('instruments');
+    Route::get('/search', [ChartDataController::class, 'search'])->name('search');
     Route::get('/candles', [ChartDataController::class, 'candles'])->name('candles');
     Route::get('/live', [ChartDataController::class, 'live'])->name('live');
 

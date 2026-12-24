@@ -15,7 +15,8 @@ class MarketFyersSyncSymbolsCommand extends Command
 
     public function handle(FyersSymbolSyncService $service): int
     {
-        @ini_set('memory_limit', '512M');
+        // NSE_FO symbol master is very large (~100MB JSON) — keep enough headroom for decode + upsert rows.
+        @ini_set('memory_limit', '1024M');
 
         $segments = array_values(array_filter(array_map('trim', explode(',', (string) $this->option('segments')))));
         $limit = max(0, (int) $this->option('limit'));

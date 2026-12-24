@@ -6,7 +6,7 @@
  * bottom sheet on mobile. Inside: live search, grouped results and keyboard navigation.
  */
 export class InstrumentPicker {
-    constructor({ root, instruments, onSelect }) {
+    constructor({ root, instruments, onSelect, searchUrl = null }) {
         this.popupEl = root.querySelector('[data-chart-instrument-popup]');
         this.triggerEl = root.querySelector('[data-chart-instrument-trigger]');
         this.labelEl = root.querySelector('[data-chart-instrument-label]');
@@ -18,6 +18,7 @@ export class InstrumentPicker {
         this.countEl = this.popupEl?.querySelector('[data-chart-instrument-count]');
         this.chipsEl = this.popupEl?.querySelector('[data-chart-instrument-chips]');
         this.listEl = this.popupEl?.querySelector('[data-chart-instrument-list]');
+        this.loadingEl = this.popupEl?.querySelector('[data-chart-instrument-loading]');
         this.moreEl = this.popupEl?.querySelector('[data-chart-instrument-more]');
         this.emptyEl = this.popupEl?.querySelector('[data-chart-instrument-empty]');
         this.emptyTitleEl = this.popupEl?.querySelector('[data-chart-instrument-empty-title]');
@@ -25,6 +26,7 @@ export class InstrumentPicker {
         this.resetEl = this.popupEl?.querySelector('[data-chart-instrument-reset]');
 
         this.instruments = instruments || [];
+        this.searchUrl = searchUrl;
         this.onSelect = onSelect;
         this.isOpen = false;
         this.popupName = 'chart-instrument-picker';
@@ -32,11 +34,19 @@ export class InstrumentPicker {
         this.activeIndex = -1;
         this.activeSource = 'all';
         this.visible = [];
+        this.results = [];
+        this.facets = [];
         this.totalMatches = 0;
-        this.renderLimit = 60;
-        this.renderStep = 60;
-        this.recentKeys = this.loadRecent();
-        this.sources = this.collectSources();
+        this.nextOffset = 0;
+        this.hasMore = false;
+        this.loading = false;
+        this.searchError = null;
+        this.searchSeq = 0;
+        this.searchAbort = null;
+        this.searchTimer = null;
+        this.searchDelay = 140;
+        this.pageSize = 60;
+        this.recent = this.loadRecent();
 
         if (this.kbdEl) {
             const isMac = /Mac|iPhone|iPad/.test(window.navigator?.platform || '');
@@ -46,9 +56,9 @@ export class InstrumentPicker {
         this.onTriggerClick = () => this.toggle();
         this.onTriggerKeydown = (event) => this.handleTriggerKeyDown(event);
         this.onSearchInput = () => {
-            this.activeIndex = -1;
-            this.renderLimit = this.renderStep;
-            this.render();
+            const query = (this.searchEl?.value || '').trim();
+            this.clearEl?.classList.toggle('hidden', query.length === 0);
+            this.scheduleSearch();
         };
         this.onSearchKeydown = (event) => this.handleSearchKeyDown(event);
         this.onSearchRowClick = (event) => {
@@ -76,13 +86,15 @@ export class InstrumentPicker {
 
             this.activeSource = source;
             this.activeIndex = -1;
-            this.renderLimit = this.renderStep;
-            this.render();
+            this.runSearch({ reset: true });
             this.searchEl?.focus({ preventScroll: true });
         };
         this.onMoreClick = () => {
-            this.renderLimit += this.renderStep;
-            this.render();
+            if (this.loading || !this.hasMore) {
+                return;
+            }
+
+            this.runSearch({ append: true });
         };
         this.onResetClick = () => this.clearSearch(true);
         this.onGlobalKeydown = (event) => this.handleGlobalKeyDown(event);
@@ -139,48 +151,166 @@ export class InstrumentPicker {
             const raw = window.localStorage.getItem('mijan:chart:recent-instruments');
             const parsed = raw ? JSON.parse(raw) : [];
 
-            return Array.isArray(parsed) ? parsed.filter((key) => typeof key === 'string').slice(0, 6) : [];
+            if (!Array.isArray(parsed)) {
+                return [];
+            }
+
+            return parsed
+                .filter((item) => item && typeof item === 'object' && item.key && item.code)
+                .map((item) => ({
+                    key: String(item.key),
+                    type: item.type === 'dataset' ? 'dataset' : 'symbol',
+                    code: String(item.code),
+                    name: String(item.name || ''),
+                    source: String(item.source || (item.type === 'dataset' ? 'custom' : 'other')),
+                    source_name: String(item.source_name || ''),
+                    digits: Number(item.digits) || 2,
+                }))
+                .slice(0, 6);
         } catch {
             return [];
         }
     }
 
-    rememberRecent(key) {
-        if (!key) {
+    rememberRecent(inst) {
+        if (!inst?.key || !inst?.code) {
             return;
         }
 
-        this.recentKeys = [key, ...this.recentKeys.filter((item) => item !== key)].slice(0, 6);
+        const entry = {
+            key: String(inst.key),
+            type: inst.type === 'dataset' ? 'dataset' : 'symbol',
+            code: String(inst.code),
+            name: String(inst.name || ''),
+            source: String(inst.source || (inst.type === 'dataset' ? 'custom' : 'other')),
+            source_name: String(inst.source_name || ''),
+            digits: Number(inst.digits) || 2,
+        };
+
+        this.recent = [entry, ...this.recent.filter((item) => item.key !== entry.key)].slice(0, 6);
 
         try {
-            window.localStorage.setItem('mijan:chart:recent-instruments', JSON.stringify(this.recentKeys));
+            window.localStorage.setItem('mijan:chart:recent-instruments', JSON.stringify(this.recent));
         } catch {
             // Recent history is a convenience; private mode/storage limits must never break switching.
         }
     }
 
-    collectSources() {
-        const map = new Map();
-
-        for (const inst of this.instruments) {
-            const key = inst.source || 'other';
-
-            if (!map.has(key)) {
-                map.set(key, {
-                    key,
-                    label: key === 'custom' ? 'Datasets' : inst.source_name || key,
-                    count: 0,
-                });
-            }
-
-            map.get(key).count += 1;
+    findInstrument(key) {
+        if (!key) {
+            return null;
         }
 
-        return [...map.values()].sort((a, b) => b.count - a.count || a.label.localeCompare(b.label));
+        return (
+            this.instruments.find((item) => item.key === key) ||
+            this.results.find((item) => item.key === key) ||
+            this.recent.find((item) => item.key === key) ||
+            this.visible.find((item) => item.key === key) ||
+            null
+        );
     }
 
     sourceLabel(key) {
-        return this.sources.find((source) => source.key === key)?.label || key;
+        return this.facets.find((source) => source.key === key)?.label || key;
+    }
+
+    scheduleSearch() {
+        clearTimeout(this.searchTimer);
+        this.searchTimer = window.setTimeout(() => {
+            this.searchTimer = null;
+            this.runSearch({ reset: true });
+        }, this.searchDelay);
+    }
+
+    async runSearch({ reset = false, append = false } = {}) {
+        if (append && (this.loading || !this.hasMore)) {
+            return;
+        }
+
+        clearTimeout(this.searchTimer);
+        this.searchTimer = null;
+
+        if (!this.searchUrl) {
+            this.loading = false;
+            this.searchError = 'Search endpoint is not configured.';
+            this.render();
+
+            return;
+        }
+
+        if (!append) {
+            this.searchAbort?.abort();
+            this.results = [];
+            this.activeIndex = -1;
+            this.hasMore = false;
+            this.nextOffset = 0;
+            this.totalMatches = 0;
+        }
+
+        const seq = ++this.searchSeq;
+        this.loading = true;
+        this.searchError = null;
+        this.searchAbort = new AbortController();
+        this.render();
+
+        const query = (this.searchEl?.value || '').trim();
+        const params = new URLSearchParams({
+            q: query,
+            limit: String(this.pageSize),
+            offset: String(append ? this.nextOffset : 0),
+        });
+
+        if (this.activeSource !== 'all') {
+            params.set('source', this.activeSource);
+        }
+
+        try {
+            const response = await fetch(`${this.searchUrl}?${params.toString()}`, {
+                headers: { Accept: 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
+                credentials: 'same-origin',
+                signal: this.searchAbort.signal,
+            });
+
+            let payload = null;
+
+            try {
+                payload = await response.json();
+            } catch {
+                payload = null;
+            }
+
+            if (!response.ok) {
+                throw new Error(payload?.message || `Search failed (${response.status})`);
+            }
+
+            if (seq !== this.searchSeq) {
+                return;
+            }
+
+            const items = Array.isArray(payload?.items) ? payload.items : [];
+            this.facets = Array.isArray(payload?.facets) ? payload.facets : this.facets;
+            this.totalMatches = Number(payload?.total) || 0;
+            this.hasMore = Boolean(payload?.has_more);
+            this.nextOffset = Number(payload?.next_offset ?? this.nextOffset + items.length);
+
+            if (append) {
+                const seen = new Set(this.results.map((item) => item.key));
+                this.results = [...this.results, ...items.filter((item) => !seen.has(item.key))];
+            } else {
+                this.results = items;
+            }
+
+            this.loading = false;
+            this.render();
+        } catch (error) {
+            if (error?.name === 'AbortError' || seq !== this.searchSeq) {
+                return;
+            }
+
+            this.loading = false;
+            this.searchError = error?.message || 'Search failed. Please try again.';
+            this.render();
+        }
     }
 
     clearSearch(focus = false) {
@@ -190,8 +320,8 @@ export class InstrumentPicker {
 
         this.activeSource = 'all';
         this.activeIndex = -1;
-        this.renderLimit = this.renderStep;
-        this.render();
+        this.clearEl?.classList.add('hidden');
+        this.runSearch({ reset: true });
 
         if (focus) {
             this.searchEl?.focus({ preventScroll: true });
@@ -222,54 +352,6 @@ export class InstrumentPicker {
             event.preventDefault();
             this.openPanel();
         }
-    }
-
-    /**
-     * Ranking for instant local search: exact ticker > ticker prefix > local ticker > phrase hit > name/keyword hit.
-     * Returns -1 when every token must be present but at least one is missing.
-     */
-    scoreInstrument(inst, tokens, phrase) {
-        if (tokens.length === 0) {
-            return 100;
-        }
-
-        const code = String(inst.code || '').toLowerCase();
-        const name = String(inst.name || '').toLowerCase();
-        const source = `${inst.source || ''} ${inst.source_name || ''}`.toLowerCase();
-        const keywords = String(inst.keywords || '').toLowerCase();
-        const local = code.includes(':') ? code.slice(code.indexOf(':') + 1) : code;
-        const bare = local.replace(/-(eq|index|be|bl)$/, '');
-        const haystack = `${code} ${name} ${source} ${keywords}`;
-        const words = haystack.split(/[^a-z0-9]+/).filter(Boolean);
-        const matched = tokens.every(
-            (token) => code.includes(token) || words.some((word) => word.startsWith(token)),
-        );
-
-        if (!matched) {
-            return -1;
-        }
-
-        if (code === phrase || bare === phrase) {
-            return 0;
-        }
-
-        if (code.startsWith(phrase) || bare.startsWith(phrase)) {
-            return 1;
-        }
-
-        if (local.startsWith(phrase) || local.includes(phrase)) {
-            return 2;
-        }
-
-        if (haystack.includes(phrase)) {
-            return 3;
-        }
-
-        if (tokens.every((token) => words.some((word) => word.startsWith(token)))) {
-            return 4;
-        }
-
-        return 5;
     }
 
     highlight(text, tokens) {
@@ -314,7 +396,7 @@ export class InstrumentPicker {
      * Update the trigger label + selected state (optionally with payload meta from the API).
      */
     setValue(key, meta = null) {
-        const known = this.instruments.find((item) => item.key === key);
+        const known = this.findInstrument(key);
         const inst = known || meta || { key, code: key || 'Select instrument' };
         const label = inst.code || key || 'Select instrument';
 
@@ -368,10 +450,15 @@ export class InstrumentPicker {
 
         this.activeSource = 'all';
         this.activeIndex = -1;
-        this.renderLimit = this.renderStep;
+        this.results = [];
+        this.facets = [];
+        this.totalMatches = 0;
+        this.hasMore = false;
+        this.nextOffset = 0;
+        this.searchError = null;
+        this.clearEl?.classList.add('hidden');
         this.render();
-        this.activeIndex = this.visible.findIndex((inst) => inst.key === this.selectedKey);
-        this.syncActive();
+        this.runSearch({ reset: true });
 
         // Desktop right-side drawer: focus the search box once the slide-in settles.
         if (window.matchMedia && !window.matchMedia('(max-width: 639px)').matches) {
@@ -403,6 +490,12 @@ export class InstrumentPicker {
 
     handleClosed() {
         this.isOpen = false;
+        this.searchSeq++;
+        this.searchAbort?.abort();
+        this.searchAbort = null;
+        this.loading = false;
+        clearTimeout(this.searchTimer);
+        this.searchTimer = null;
         this.triggerEl?.setAttribute('aria-expanded', 'false');
         this.triggerEl?.classList.remove('is-open');
 
@@ -412,7 +505,7 @@ export class InstrumentPicker {
     }
 
     select(key) {
-        const inst = this.instruments.find((item) => item.key === key);
+        const inst = this.findInstrument(key);
 
         if (!inst) {
             return;
@@ -420,7 +513,7 @@ export class InstrumentPicker {
 
         const unchanged = this.selectedKey === key;
 
-        this.rememberRecent(key);
+        this.rememberRecent(inst);
         this.close();
         this.setValue(key, inst);
 
@@ -436,61 +529,19 @@ export class InstrumentPicker {
 
         const rawQuery = (this.searchEl?.value || '').trim();
         const tokens = rawQuery.toLowerCase().split(/\s+/).filter(Boolean);
-        const phrase = tokens.join(' ');
         this.renderChips();
 
-        const matches = [];
-
-        for (const inst of this.instruments) {
-            const source = inst.source || 'other';
-
-            if (this.activeSource !== 'all' && source !== this.activeSource) {
-                continue;
-            }
-
-            const score = this.scoreInstrument(inst, tokens, phrase);
-
-            if (score >= 0) {
-                matches.push({ inst, score });
-            }
-        }
-
-        if (tokens.length > 0) {
-            matches.sort((a, b) => {
-                const aIndex = String(a.inst.code || '').toUpperCase().endsWith('-INDEX') ? 0 : 1;
-                const bIndex = String(b.inst.code || '').toUpperCase().endsWith('-INDEX') ? 0 : 1;
-
-                return (
-                    a.score - b.score ||
-                    aIndex - bIndex ||
-                    String(a.inst.code || '').length - String(b.inst.code || '').length ||
-                    String(a.inst.code || '').localeCompare(String(b.inst.code || ''))
-                );
-            });
-        }
-
-        let rest = matches.map((entry) => entry.inst);
-        let recentItems = [];
-
-        if (tokens.length === 0 && this.recentKeys.length > 0) {
-            const byKey = new Map(rest.map((inst) => [inst.key, inst]));
-            const seen = new Set();
-
-            for (const key of this.recentKeys) {
-                const inst = byKey.get(key);
-
-                if (inst && !seen.has(key)) {
-                    recentItems.push(inst);
-                    seen.add(key);
-                }
-            }
-
-            rest = rest.filter((inst) => !seen.has(inst.key));
-        }
-
-        this.totalMatches = matches.length;
-        const restLimited = rest.slice(0, this.renderLimit);
-        this.visible = [...recentItems, ...restLimited];
+        const recentItems =
+            tokens.length === 0
+                ? this.recent
+                      .filter(
+                          (item) => this.activeSource === 'all' || (item.source || 'other') === this.activeSource,
+                      )
+                      .slice(0, 6)
+                : [];
+        const recentKeys = new Set(recentItems.map((item) => item.key));
+        const remoteItems = this.results.filter((item) => !recentKeys.has(item.key));
+        this.visible = [...recentItems, ...remoteItems];
 
         if (this.activeIndex >= this.visible.length) {
             this.activeIndex = this.visible.length ? this.visible.length - 1 : -1;
@@ -505,7 +556,7 @@ export class InstrumentPicker {
             groups.push({ label: 'Recent', items: recentItems });
         }
 
-        if (restLimited.length > 0) {
+        if (remoteItems.length > 0) {
             let label = 'All instruments';
 
             if (tokens.length > 0) {
@@ -514,7 +565,7 @@ export class InstrumentPicker {
                 label = `${this.sourceLabel(this.activeSource)} instruments`;
             }
 
-            groups.push({ label, items: restLimited });
+            groups.push({ label, items: remoteItems });
         }
 
         const fragment = document.createDocumentFragment();
@@ -586,33 +637,41 @@ export class InstrumentPicker {
 
         this.listEl.appendChild(fragment);
 
-        const remaining = rest.length - restLimited.length;
+        const remaining = Math.max(0, this.totalMatches - this.results.length);
 
         if (this.moreEl) {
-            this.moreEl.classList.toggle('hidden', remaining <= 0);
+            const showMore = !this.loading && this.hasMore && remaining > 0;
+            this.moreEl.classList.toggle('hidden', !showMore);
 
-            if (remaining > 0) {
-                const nextCount = Math.min(this.renderStep, remaining);
+            if (showMore) {
+                const nextCount = Math.min(this.pageSize, remaining);
                 this.moreEl.textContent = `Show ${nextCount} more · ${remaining.toLocaleString()} remaining`;
             }
         }
 
-        const hasResults = this.visible.length > 0;
+        const showSkeleton = this.loading && this.results.length === 0;
+        this.loadingEl?.classList.toggle('hidden', !showSkeleton);
+
+        const showEmpty = !this.loading && this.visible.length === 0;
 
         if (this.emptyEl) {
-            this.emptyEl.classList.toggle('hidden', hasResults);
+            this.emptyEl.classList.toggle('hidden', !showEmpty);
 
-            if (!hasResults) {
+            if (showEmpty) {
                 if (this.emptyTitleEl) {
-                    this.emptyTitleEl.textContent = rawQuery
-                        ? `No matches for “${rawQuery}”`
-                        : 'No instruments available';
+                    this.emptyTitleEl.textContent = this.searchError
+                        ? 'Search unavailable'
+                        : rawQuery
+                          ? `No matches for “${rawQuery}”`
+                          : 'No instruments available';
                 }
 
                 if (this.emptyTextEl) {
-                    this.emptyTextEl.textContent = rawQuery
-                        ? 'Try a shorter ticker, company name, or switch the provider filter.'
-                        : 'Sync a market provider or import a dataset to start searching.';
+                    this.emptyTextEl.textContent = this.searchError
+                        ? this.searchError
+                        : rawQuery
+                          ? 'Try a shorter ticker, company name, or switch the provider filter.'
+                          : 'Sync a market provider or import a dataset to start searching.';
                 }
 
                 this.resetEl?.classList.toggle('hidden', !rawQuery && this.activeSource === 'all');
@@ -622,10 +681,25 @@ export class InstrumentPicker {
 
     renderSummary(rawQuery, tokens) {
         if (this.countEl) {
-            const count = this.totalMatches.toLocaleString();
-            const noun = tokens.length > 0 ? (this.totalMatches === 1 ? 'match' : 'matches') : this.totalMatches === 1 ? 'instrument' : 'instruments';
-            const scope = this.activeSource === 'all' ? '' : ` · ${this.sourceLabel(this.activeSource)}`;
-            this.countEl.textContent = `${count} ${noun}${scope}`;
+            if (this.loading && this.results.length === 0) {
+                this.countEl.textContent = 'Searching markets…';
+            } else if (this.loading) {
+                this.countEl.textContent = 'Loading more…';
+            } else if (this.searchError) {
+                this.countEl.textContent = 'Search unavailable';
+            } else {
+                const count = this.totalMatches.toLocaleString();
+                const noun =
+                    tokens.length > 0
+                        ? this.totalMatches === 1
+                            ? 'match'
+                            : 'matches'
+                        : this.totalMatches === 1
+                          ? 'instrument'
+                          : 'instruments';
+                const scope = this.activeSource === 'all' ? '' : ` · ${this.sourceLabel(this.activeSource)}`;
+                this.countEl.textContent = `${count} ${noun}${scope}`;
+            }
         }
 
         this.clearEl?.classList.toggle('hidden', rawQuery.length === 0);
@@ -637,7 +711,13 @@ export class InstrumentPicker {
         }
 
         this.chipsEl.textContent = '';
-        const chips = [{ key: 'all', label: 'All', count: this.instruments.length }, ...this.sources];
+
+        if (this.facets.length === 0) {
+            return;
+        }
+
+        const total = this.facets.reduce((sum, facet) => sum + (Number(facet.count) || 0), 0);
+        const chips = [{ key: 'all', label: 'All', count: total }, ...this.facets];
         const fragment = document.createDocumentFragment();
 
         for (const source of chips) {
@@ -662,7 +742,7 @@ export class InstrumentPicker {
 
             const count = document.createElement('span');
             count.className = 'chart-instrument-chip__count';
-            count.textContent = source.count.toLocaleString();
+            count.textContent = (Number(source.count) || 0).toLocaleString();
 
             button.append(label, count);
             fragment.appendChild(button);
@@ -748,6 +828,10 @@ export class InstrumentPicker {
     }
 
     destroy() {
+        clearTimeout(this.searchTimer);
+        this.searchTimer = null;
+        this.searchAbort?.abort();
+        this.searchAbort = null;
         this.triggerEl?.removeEventListener('click', this.onTriggerClick);
         this.triggerEl?.removeEventListener('keydown', this.onTriggerKeydown);
         this.searchRowEl?.removeEventListener('click', this.onSearchRowClick);
