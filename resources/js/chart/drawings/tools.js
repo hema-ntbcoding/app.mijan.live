@@ -37,8 +37,8 @@ export const TOOL_STYLE = {
     horizontal_line: { color: true, width: true },
     vertical_line: { color: true, width: true },
     price_range: {},
-    long_position: { position: true },
-    short_position: { position: true },
+    long_position: { position: true, labels: true },
+    short_position: { position: true, labels: true },
     fib_retracement: { color: true, fill: true },
     rectangle: { color: true, width: true, fill: true },
     circle: { color: true, width: true, fill: true },
@@ -103,7 +103,7 @@ export function defaultSettings(tool) {
     };
 
     if (isPositionToolName(tool)) {
-        return { ...base, amount: DEFAULT_POSITION_AMOUNT, slMode: 'percent', tpMode: 'percent' };
+        return { ...base, amount: DEFAULT_POSITION_AMOUNT, slMode: 'percent', tpMode: 'percent', showLabels: true, showAxisLabels: true };
     }
 
     return base;

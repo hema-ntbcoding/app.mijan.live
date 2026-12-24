@@ -256,6 +256,26 @@
                             </div>
                         </section>
 
+                        <section data-chart-prop-section="labels" hidden>
+                            <span class="chart-prop-label">Labels</span>
+                            <div class="mt-1.5 space-y-1.5">
+                                <label class="flex cursor-pointer items-center justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 dark:border-slate-700 dark:bg-slate-800/60">
+                                    <span>
+                                        <span class="block text-[11px] font-bold text-slate-700 dark:text-slate-200">Chart labels</span>
+                                        <span class="block text-[10px] font-medium text-slate-400 dark:text-slate-500">Target, stop &amp; entry info pills</span>
+                                    </span>
+                                    <input type="checkbox" data-chart-prop-show-labels class="chart-prop-switch" aria-label="Show chart labels" />
+                                </label>
+                                <label class="flex cursor-pointer items-center justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 dark:border-slate-700 dark:bg-slate-800/60">
+                                    <span>
+                                        <span class="block text-[11px] font-bold text-slate-700 dark:text-slate-200">Price axis labels</span>
+                                        <span class="block text-[10px] font-medium text-slate-400 dark:text-slate-500">Entry, target &amp; stop price tags on the right price line</span>
+                                    </span>
+                                    <input type="checkbox" data-chart-prop-show-axis-labels class="chart-prop-switch" aria-label="Show price axis labels" />
+                                </label>
+                            </div>
+                        </section>
+
                         <section data-chart-prop-section="color" hidden>
                             <div class="mb-1.5 flex items-center justify-between">
                                 <span class="chart-prop-label">Color</span>

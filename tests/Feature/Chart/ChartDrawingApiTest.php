@@ -220,20 +220,24 @@ class ChartDrawingApiTest extends TestCase
             ->postJson(route('chart.data.drawings.store'), $this->payload([
                 'tool' => 'long_position',
                 'points' => $points,
-                'settings' => ['color' => '#10b981', 'width' => 1, 'amount' => 2500.5, 'slMode' => 'points', 'tpMode' => 'amount'],
+                'settings' => ['color' => '#10b981', 'width' => 1, 'amount' => 2500.5, 'slMode' => 'points', 'tpMode' => 'amount', 'showLabels' => false, 'showAxisLabels' => false],
             ]))
             ->assertCreated()
             ->assertJsonPath('drawing.settings.amount', 2500.5)
             ->assertJsonPath('drawing.settings.slMode', 'points')
             ->assertJsonPath('drawing.settings.tpMode', 'amount')
+            ->assertJsonPath('drawing.settings.showLabels', false)
+            ->assertJsonPath('drawing.settings.showAxisLabels', false)
             ->json('drawing.id');
 
         $this->actingAs($this->trader)
-            ->putJson(route('chart.data.drawings.update', $id), ['settings' => ['amount' => 5000, 'tpMode' => 'percent']])
+            ->putJson(route('chart.data.drawings.update', $id), ['settings' => ['amount' => 5000, 'tpMode' => 'percent', 'showAxisLabels' => true]])
             ->assertOk()
             ->assertJsonPath('drawing.settings.amount', 5000)
             ->assertJsonPath('drawing.settings.slMode', 'points')
-            ->assertJsonPath('drawing.settings.tpMode', 'percent');
+            ->assertJsonPath('drawing.settings.tpMode', 'percent')
+            ->assertJsonPath('drawing.settings.showLabels', false)
+            ->assertJsonPath('drawing.settings.showAxisLabels', true);
 
         $bad = [
             ['settings' => ['amount' => 0]],
@@ -241,6 +245,8 @@ class ChartDrawingApiTest extends TestCase
             ['settings' => ['amount' => 'abc']],
             ['settings' => ['slMode' => 'pips']],
             ['settings' => ['tpMode' => 'ratio']],
+            ['settings' => ['showLabels' => 'maybe']],
+            ['settings' => ['showAxisLabels' => 'nope']],
         ];
 
         foreach ($bad as $override) {

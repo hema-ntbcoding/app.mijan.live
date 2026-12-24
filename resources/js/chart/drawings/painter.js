@@ -289,6 +289,8 @@ function drawZone(ctx, left, right, yA, yB, tone) {
 
 const POSITION_GREEN = '#0a9981';
 const POSITION_RED = '#f23545';
+/** Compact labels must still fit on tiny boxes, so their measuring width never drops below this. */
+const POSITION_MIN_TEXT_WIDTH = 66;
 
 /**
  * Pill typography follows the drawing's on-screen width, so labels stay proportional while zooming.
@@ -303,7 +305,6 @@ function positionPillMetrics(rectWidth) {
         lineGap: Math.max(2, Math.round(size * 0.27)),
         radius: clamp(Math.round(size * 0.45), 3, 6),
         edgeGap: Math.max(3, Math.round(size * 0.35)),
-        entryGap: Math.max(5, Math.round(size * 0.7)),
     };
 }
 
@@ -386,10 +387,6 @@ function drawPositionPill(ctx, lines, centerX, top, bg, paneWidth, minLeft, pill
     return { left, top, width, height };
 }
 
-function pillsOverlap(a, b) {
-    return !(a.left + a.width + 2 < b.left || b.left + b.width + 2 < a.left || a.top + a.height + 2 < b.top || b.top + b.height + 2 < a.top);
-}
-
 function paintPosition(ctx, drawing, points, env) {
     const tool = drawing.tool;
     const [entry, target, stop] = points;
@@ -423,7 +420,23 @@ function paintPosition(ctx, drawing, points, env) {
     const insetLeft = Math.max(0, Number(env.insetLeft) || 0);
     const minLeft = insetLeft > 0 ? insetLeft + 2 : 2;
     const pill = positionPillMetrics(right - left);
-    const maxTextWidth = Math.max(40, Math.min(right - left - pill.padX * 2 - 2, env.paneWidth - insetLeft - pill.padX * 2 - 8));
+    // Never squeeze labels below the compact tier: small boxes still show them (they may overhang the box).
+    const maxTextWidth = Math.max(
+        POSITION_MIN_TEXT_WIDTH,
+        Math.min(right - left - pill.padX * 2 - 2, env.paneWidth - insetLeft - pill.padX * 2 - 8)
+    );
+    const onPaneY = (value) => value >= 0 && value <= env.paneHeight;
+    const onPaneX = right >= 0 && left <= env.paneWidth;
+    const showLabels = drawing.settings?.showLabels !== false;
+    const showAxisLabels = drawing.settings?.showAxisLabels !== false;
+
+    if (showAxisLabels) {
+        drawPositionAxisTags(ctx, env, m, digits);
+    }
+
+    if (!showLabels) {
+        return;
+    }
 
     const rewardCore = `${m.reward.toFixed(digits)} (${formatPositionPct(m.rewardPct)}%)`;
     const riskCore = `${m.risk.toFixed(digits)} (${formatPositionPct(m.riskPct)}%)`;
@@ -458,37 +471,29 @@ function paintPosition(ctx, drawing, points, env) {
         return y;
     };
 
-    const placed = [];
-    const onPaneY = (value) => value >= 0 && value <= env.paneHeight;
-    const onPaneX = right >= 0 && left <= env.paneWidth;
-
     if (targetLines && onPaneX && onPaneY(target.y)) {
-        placed.push(
-            drawPositionPill(
-                ctx,
-                targetLines,
-                centerX,
-                placeOutside(target.y <= entry.y, positionPillSize(ctx, targetLines, pill).height),
-                POSITION_GREEN,
-                env.paneWidth,
-                minLeft,
-                pill
-            )
+        drawPositionPill(
+            ctx,
+            targetLines,
+            centerX,
+            placeOutside(target.y <= entry.y, positionPillSize(ctx, targetLines, pill).height),
+            POSITION_GREEN,
+            env.paneWidth,
+            minLeft,
+            pill
         );
     }
 
     if (stopLines && onPaneX && onPaneY(stop.y)) {
-        placed.push(
-            drawPositionPill(
-                ctx,
-                stopLines,
-                centerX,
-                placeOutside(stop.y <= entry.y, positionPillSize(ctx, stopLines, pill).height),
-                POSITION_RED,
-                env.paneWidth,
-                minLeft,
-                pill
-            )
+        drawPositionPill(
+            ctx,
+            stopLines,
+            centerX,
+            placeOutside(stop.y <= entry.y, positionPillSize(ctx, stopLines, pill).height),
+            POSITION_RED,
+            env.paneWidth,
+            minLeft,
+            pill
         );
     }
 
@@ -512,27 +517,40 @@ function paintPosition(ctx, drawing, points, env) {
         return;
     }
 
-    const infoSize = positionPillSize(ctx, infoLines, pill);
-    const infoLeft =
-        env.paneWidth > 0 ? clamp(centerX - infoSize.width / 2, minLeft, Math.max(minLeft, env.paneWidth - infoSize.width - 2)) : centerX - infoSize.width / 2;
-    const maxTop = Math.max(2, env.paneHeight - infoSize.height - 2);
-    const infoCandidates =
-        m.direction > 0
-            ? [entry.y + pill.entryGap, entry.y - pill.entryGap - infoSize.height, belowCursor + pill.edgeGap, aboveCursor - pill.edgeGap - infoSize.height]
-            : [entry.y - pill.entryGap - infoSize.height, entry.y + pill.entryGap, aboveCursor - pill.edgeGap - infoSize.height, belowCursor + pill.edgeGap];
-    let infoTop = clamp(infoCandidates[0], 2, maxTop);
-
-    for (const candidate of infoCandidates) {
-        const y = clamp(candidate, 2, maxTop);
-        const rect = { left: infoLeft, top: y, width: infoSize.width, height: infoSize.height };
-
-        if (!placed.some((other) => pillsOverlap(other, rect))) {
-            infoTop = y;
-            break;
-        }
-    }
+    // The info pill stays centred on the entry line (vertically centred on the line as well).
+    const infoHeight = positionPillSize(ctx, infoLines, pill).height;
+    const infoTop = clamp(entry.y - infoHeight / 2, 2, Math.max(2, env.paneHeight - infoHeight - 2));
 
     drawPositionPill(ctx, infoLines, centerX, infoTop, m.direction > 0 ? POSITION_GREEN : POSITION_RED, env.paneWidth, minLeft, pill);
+}
+
+/**
+ * Entry / target / stop price tags on the right price line (pane edge next to the price scale).
+ */
+function drawPositionAxisTags(ctx, env, m, digits) {
+    const placed = [];
+    const tags = [
+        { price: m.entryPrice, color: env.dark ? '#64748b' : '#334155' },
+        { price: m.targetPrice, color: POSITION_GREEN },
+        { price: m.stopPrice, color: POSITION_RED },
+    ];
+
+    for (const tag of tags) {
+        const y = env.mapper.priceToY(tag.price);
+
+        if (y === null || y === undefined || y < 0 || y > env.paneHeight) {
+            continue;
+        }
+
+        const top = clamp(Math.round(y - 7.5), 2, Math.max(2, env.paneHeight - 17));
+
+        if (placed.some((other) => Math.abs(other - top) < 16)) {
+            continue;
+        }
+
+        placed.push(top);
+        drawTag(ctx, tag.price.toFixed(digits), env.paneWidth - 4, top, tag.color);
+    }
 }
 
 function formatRatio(ratio) {

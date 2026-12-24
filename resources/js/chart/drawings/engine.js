@@ -1410,6 +1410,8 @@ export class DrawingEngine {
             patch.amount = DEFAULT_POSITION_AMOUNT;
             patch.slMode = 'percent';
             patch.tpMode = 'percent';
+            patch.showLabels = true;
+            patch.showAxisLabels = true;
         }
 
         this.applySelectedSettings(patch);

@@ -1193,6 +1193,8 @@ export class ChartWorkspace {
             tpValueEl: popupEl?.querySelector('[data-chart-prop-tp-value]'),
             slHintEl: popupEl?.querySelector('[data-chart-prop-sl-hint]'),
             tpHintEl: popupEl?.querySelector('[data-chart-prop-tp-hint]'),
+            showLabelsEl: popupEl?.querySelector('[data-chart-prop-show-labels]'),
+            showAxisLabelsEl: popupEl?.querySelector('[data-chart-prop-show-axis-labels]'),
             resetBtn: popupEl?.querySelector('[data-chart-prop-reset]'),
         };
 
@@ -1240,6 +1242,13 @@ export class ChartWorkspace {
 
         els.fillEl?.addEventListener('change', (event) => {
             this.engine?.applySelectedSettings({ fill: event.target.checked });
+        });
+
+        els.showLabelsEl?.addEventListener('change', (event) => {
+            this.engine?.applySelectedSettings({ showLabels: event.target.checked });
+        });
+        els.showAxisLabelsEl?.addEventListener('change', (event) => {
+            this.engine?.applySelectedSettings({ showAxisLabels: event.target.checked });
         });
 
         els.textEl?.addEventListener('change', (event) => {
@@ -1395,6 +1404,14 @@ export class ChartWorkspace {
 
         if (els.fillEl) {
             els.fillEl.checked = drawing.settings?.fill !== false;
+        }
+
+        if (els.showLabelsEl) {
+            els.showLabelsEl.checked = drawing.settings?.showLabels !== false;
+        }
+
+        if (els.showAxisLabelsEl) {
+            els.showAxisLabelsEl.checked = drawing.settings?.showAxisLabels !== false;
         }
 
         if (els.textEl && document.activeElement !== els.textEl) {

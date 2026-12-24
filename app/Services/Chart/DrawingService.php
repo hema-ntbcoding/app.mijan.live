@@ -247,6 +247,20 @@ class DrawingService
             $clean[$modeKey] = $mode;
         }
 
+        foreach (['showLabels', 'showAxisLabels'] as $flagKey) {
+            if (! array_key_exists($flagKey, $settings)) {
+                continue;
+            }
+
+            $flag = filter_var($settings[$flagKey], FILTER_VALIDATE_BOOLEAN, FILTER_NULL_ON_FAILURE);
+
+            if ($flag === null) {
+                throw ValidationException::withMessages(["settings.{$flagKey}" => "{$flagKey} must be true or false."]);
+            }
+
+            $clean[$flagKey] = $flag;
+        }
+
         if (array_key_exists('fontSize', $settings) && $settings['fontSize'] !== null) {
             $size = filter_var($settings['fontSize'], FILTER_VALIDATE_INT);
 
