@@ -120,13 +120,23 @@ export function derivedStop(tool, entry, target) {
 }
 
 export function normalizeDrawing(raw) {
+    const points = (Array.isArray(raw.points) ? raw.points : []).map((point) => ({
+        time: Number(point.time),
+        price: Number(point.price),
+    }));
+
+    if (isPositionToolName(raw.tool) && points.length >= 3) {
+        // Heal boxes saved before the columns were locked together: target & stop share the right edge.
+        const right = Math.max(points[1].time, points[2].time);
+
+        points[1].time = right;
+        points[2].time = right;
+    }
+
     return {
         id: raw.id,
         tool: raw.tool,
-        points: (Array.isArray(raw.points) ? raw.points : []).map((point) => ({
-            time: Number(point.time),
-            price: Number(point.price),
-        })),
+        points,
         settings: raw.settings && typeof raw.settings === 'object' ? { ...raw.settings } : {},
         timeframe: raw.timeframe || null,
     };

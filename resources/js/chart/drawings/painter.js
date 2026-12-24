@@ -270,11 +270,10 @@ function paintPriceRange(ctx, points, env) {
     });
 }
 
-function drawZone(ctx, a, b, tone) {
-    const left = Math.min(a.x, b.x);
-    const top = Math.min(a.y, b.y);
-    const width = Math.abs(b.x - a.x);
-    const height = Math.abs(b.y - a.y);
+function drawZone(ctx, left, right, yA, yB, tone) {
+    const top = Math.min(yA, yB);
+    const width = right - left;
+    const height = Math.abs(yB - yA);
 
     if (width < 0.5 || height < 0.5) {
         return;
@@ -400,9 +399,6 @@ function paintPosition(ctx, drawing, points, env) {
         return;
     }
 
-    drawZone(ctx, entry, target, PROFIT);
-    drawZone(ctx, entry, stop, LOSS);
-
     const xs = [entry.x, target.x, stop.x];
     const ys = [entry.y, target.y, stop.y];
     const left = Math.min(...xs);
@@ -410,6 +406,10 @@ function paintPosition(ctx, drawing, points, env) {
     const top = Math.min(...ys);
     const bottom = Math.max(...ys);
     const centerX = (left + right) / 2;
+
+    // One box: profit and loss zones share the same left/right edges even while an anchor is mid-drag.
+    drawZone(ctx, left, right, entry.y, target.y, PROFIT);
+    drawZone(ctx, left, right, entry.y, stop.y, LOSS);
 
     ctx.strokeStyle = tool === 'long_position' ? PROFIT.line : LOSS.line;
     ctx.lineWidth = 1.5;

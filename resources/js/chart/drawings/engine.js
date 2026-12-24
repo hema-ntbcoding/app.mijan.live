@@ -888,6 +888,8 @@ export class DrawingEngine {
                 dataPoint.time = previous.time;
             } else if (drawing.tool === 'vertical_line') {
                 dataPoint.price = previous.price;
+            } else if (isPositionToolName(drawing.tool)) {
+                this.constrainPositionDrag(drawing, drag.handleIndex, dataPoint);
             }
 
             drawing.points[drag.handleIndex] = dataPoint;
@@ -915,6 +917,23 @@ export class DrawingEngine {
 
         drag.moved = true;
         this.redraw();
+    }
+
+    /**
+     * A position box has one shared right edge (target + stop). Dragging either handle horizontally
+     * moves that whole edge so the box always stays a single, aligned shape.
+     */
+    constrainPositionDrag(drawing, handleIndex, dataPoint) {
+        const [entry, target, stop] = drawing.points;
+
+        if (!entry || !target || !stop || (handleIndex !== 1 && handleIndex !== 2)) {
+            return;
+        }
+
+        const sibling = handleIndex === 1 ? stop : target;
+
+        dataPoint.time = Math.round(dataPoint.time);
+        sibling.time = dataPoint.time;
     }
 
     handleDragEnd(event) {
@@ -1335,6 +1354,15 @@ export class DrawingEngine {
 
         const before = cloneDrawing(drawing);
         drawing.points[index] = next;
+
+        if (isPositionToolName(drawing.tool) && (index === 1 || index === 2)) {
+            const sibling = index === 1 ? 2 : 1;
+
+            if (drawing.points[sibling]) {
+                drawing.points[sibling] = { ...drawing.points[sibling], time: next.time };
+            }
+        }
+
         this.recordSettingsChange(drawing, before);
         this.redraw();
         this.emit();
