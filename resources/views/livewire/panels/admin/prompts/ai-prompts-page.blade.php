@@ -25,7 +25,7 @@
             <div class="min-w-0">
                 <p class="text-[10px] font-black uppercase tracking-[0.12em] text-slate-400 dark:text-slate-500">Total Prompts</p>
                 <p class="mt-0.5 text-xl font-black leading-none text-slate-900 dark:text-white" data-ai-prompt-stat="total">{{ number_format($stats['total_prompts']) }}</p>
-                <p class="mt-1 truncate text-[10px] font-medium text-slate-400 dark:text-slate-500">All-time Trader Bot prompts</p>
+                <p class="mt-1 truncate text-[10px] font-medium text-slate-400 dark:text-slate-500">{{ $search !== '' ? 'Matching current search' : 'All-time Trader Bot prompts' }}</p>
             </div>
         </div>
 
@@ -36,7 +36,7 @@
             <div class="min-w-0">
                 <p class="text-[10px] font-black uppercase tracking-[0.12em] text-slate-400 dark:text-slate-500">Users Prompted</p>
                 <p class="mt-0.5 text-xl font-black leading-none text-slate-900 dark:text-white" data-ai-prompt-stat="users">{{ number_format($stats['unique_users']) }}</p>
-                <p class="mt-1 truncate text-[10px] font-medium text-slate-400 dark:text-slate-500">Unique accounts who asked AI</p>
+                <p class="mt-1 truncate text-[10px] font-medium text-slate-400 dark:text-slate-500">{{ $search !== '' ? 'Unique accounts in matches' : 'Unique accounts who asked AI' }}</p>
             </div>
         </div>
 
@@ -51,7 +51,7 @@
                     @if ($stats['last_prompt_at'])
                         Last: <x-timezone :value="$stats['last_prompt_at']" :relative="true" />
                     @else
-                        No prompts yet
+                        {{ $search !== '' ? 'No matching prompts' : 'No prompts yet' }}
                     @endif
                 </p>
             </div>

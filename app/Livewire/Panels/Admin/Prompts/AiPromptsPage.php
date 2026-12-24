@@ -34,7 +34,7 @@ class AiPromptsPage extends CorePanelComponent
     {
         return view('livewire.panels.admin.prompts.ai-prompts-page', [
             'prompts' => $service->paginate($this->search, $this->perPage),
-            'stats' => $service->stats(),
+            'stats' => $service->stats($this->search),
         ]);
     }
 }

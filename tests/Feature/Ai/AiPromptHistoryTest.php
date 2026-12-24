@@ -202,11 +202,18 @@ class AiPromptHistoryTest extends TestCase
             ->assertSee('latest 3 STH mark karo')
             ->assertSee('chart clear karo')
             ->assertDontSee('BTC ka trend batao')
-            ->assertSeeHtml('data-ai-prompt-total="2"');
+            ->assertSeeHtml('data-ai-prompt-total="2"')
+            ->assertSee('Matching current search')
+            ->assertSee('Unique accounts in matches')
+            ->assertViewHas('stats', fn ($stats) => $stats['total_prompts'] === 2
+                && $stats['unique_users'] === 1
+                && $stats['today_prompts'] === 2
+                && $stats['last_prompt_at'] !== null);
 
         $component->set('search', 'RAHUL SHARMA')
             ->assertSee('latest 3 STH mark karo')
-            ->assertDontSee('BTC ka trend batao');
+            ->assertDontSee('BTC ka trend batao')
+            ->assertViewHas('stats', fn ($stats) => $stats['total_prompts'] === 2 && $stats['unique_users'] === 1);
 
         $component->set('search', 'rahul.sharma')
             ->assertSee('chart clear karo')
@@ -223,12 +230,16 @@ class AiPromptHistoryTest extends TestCase
         $component->set('search', 'BTC')
             ->assertSee('BTC ka trend batao')
             ->assertDontSee('latest 3 STH mark karo')
-            ->assertSeeHtml('data-ai-prompt-total="1"');
+            ->assertSeeHtml('data-ai-prompt-total="1"')
+            ->assertViewHas('stats', fn ($stats) => $stats['total_prompts'] === 1
+                && $stats['unique_users'] === 1
+                && $stats['today_prompts'] === 1);
 
         $component->set('search', 'STH')
             ->assertSee('latest 3 STH mark karo')
             ->assertDontSee('chart clear karo')
-            ->assertDontSee('BTC ka trend batao');
+            ->assertDontSee('BTC ka trend batao')
+            ->assertViewHas('stats', fn ($stats) => $stats['total_prompts'] === 1 && $stats['unique_users'] === 1);
 
         $component->set('search', '  <b>STH</b>  ')
             ->assertSet('search', 'STH')
@@ -237,13 +248,76 @@ class AiPromptHistoryTest extends TestCase
 
         $component->set('search', 'no-such-prompt-xyz')
             ->assertSee('No prompts found')
+            ->assertSee('No matching prompts')
             ->assertSeeHtml('data-ai-prompt-empty')
-            ->assertSeeHtml('data-ai-prompt-total="0"');
+            ->assertSeeHtml('data-ai-prompt-total="0"')
+            ->assertViewHas('stats', fn ($stats) => $stats['total_prompts'] === 0
+                && $stats['unique_users'] === 0
+                && $stats['today_prompts'] === 0
+                && $stats['last_prompt_at'] === null);
 
         $component->call('clearSearch')
             ->assertSet('search', '')
             ->assertSee('latest 3 STH mark karo')
-            ->assertSee('BTC ka trend batao');
+            ->assertSee('BTC ka trend batao')
+            ->assertSee('All-time Trader Bot prompts')
+            ->assertViewHas('stats', fn ($stats) => $stats['total_prompts'] === 3
+                && $stats['unique_users'] === 2
+                && $stats['today_prompts'] === 3);
+    }
+
+    public function test_stats_follow_search_and_today_counts_only_matching_prompts(): void
+    {
+        $admin = User::factory()->admin()->create();
+        $rahul = User::factory()->create([
+            'first_name' => 'Rahul',
+            'last_name' => 'Sharma',
+            'username' => 'rahul.sharma',
+            'email' => 'rahul@example.com',
+        ]);
+        $priya = User::factory()->create([
+            'first_name' => 'Priya',
+            'last_name' => 'Patel',
+            'username' => 'priya.patel',
+            'email' => 'priya@example.com',
+        ]);
+
+        $rahulToday = $this->exchange($rahul, 'today rahul prompt', 'today rahul reply');
+        $rahulOld = $this->exchange($rahul, 'old rahul prompt', 'old rahul reply');
+        $this->exchange($priya, 'today priya prompt', 'today priya reply');
+
+        $oldDate = now()->subDay()->setTime(10, 30)->toDateTimeString();
+        AiMessage::whereKey($rahulOld['user_message']->id)->update(['created_at' => $oldDate]);
+
+        $component = Livewire::actingAs($admin)->test(AiPromptsPage::class);
+
+        $component->assertViewHas('stats', fn ($stats) => $stats['total_prompts'] === 3
+                && $stats['unique_users'] === 2
+                && $stats['today_prompts'] === 2
+                && $stats['last_prompt_at'] !== null);
+
+        $component->set('search', 'rahul')
+            ->assertViewHas('stats', fn ($stats) => $stats['total_prompts'] === 2
+                && $stats['unique_users'] === 1
+                && $stats['today_prompts'] === 1
+                && str_starts_with((string) $stats['last_prompt_at'], now()->toDateString()));
+
+        $component->set('search', 'old')
+            ->assertViewHas('stats', fn ($stats) => $stats['total_prompts'] === 1
+                && $stats['unique_users'] === 1
+                && $stats['today_prompts'] === 0
+                && $stats['last_prompt_at'] === $oldDate);
+
+        $component->set('search', 'priya')
+            ->assertViewHas('stats', fn ($stats) => $stats['total_prompts'] === 1
+                && $stats['unique_users'] === 1
+                && $stats['today_prompts'] === 1);
+
+        $component->set('search', 'zzzz-no-match')
+            ->assertViewHas('stats', fn ($stats) => $stats['total_prompts'] === 0
+                && $stats['unique_users'] === 0
+                && $stats['today_prompts'] === 0
+                && $stats['last_prompt_at'] === null);
     }
 
     public function test_prompt_history_paginates_latest_prompts_first(): void

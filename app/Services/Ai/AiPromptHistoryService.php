@@ -2,9 +2,9 @@
 
 namespace App\Services\Ai;
 
-use App\Models\AiConversation;
 use App\Models\AiMessage;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
 
 /**
@@ -16,19 +16,54 @@ class AiPromptHistoryService
     public function paginate(string $search = '', int $perPage = 10): LengthAwarePaginator
     {
         $perPage = max(1, min($perPage, 50));
-        $tokens = $this->searchTokens($search);
 
-        $query = AiMessage::query()
-            ->where('role', 'user')
-            ->whereHas('conversation')
+        $paginator = $this->filteredQuery($search)
             ->with(['conversation.user'])
-            ->select(['id', 'ai_conversation_id', 'role', 'content', 'attachments', 'created_at']);
+            ->select(['id', 'ai_conversation_id', 'role', 'content', 'attachments', 'created_at'])
+            ->orderByDesc('id')
+            ->paginate($perPage);
 
-        foreach ($tokens as $token) {
+        $paginator->setCollection($this->hydrate($paginator->getCollection()));
+
+        return $paginator;
+    }
+
+    /**
+     * Stats follow the active search so every top card reflects the matches.
+     *
+     * @return array{total_prompts: int, unique_users: int, today_prompts: int, last_prompt_at: mixed}
+     */
+    public function stats(string $search = ''): array
+    {
+        $base = $this->filteredQuery($search);
+
+        $uniqueRow = (clone $base)
+            ->join('ai_conversations', 'ai_conversations.id', '=', 'ai_messages.ai_conversation_id')
+            ->selectRaw('count(distinct ai_conversations.user_id) as aggregate')
+            ->first();
+
+        return [
+            'total_prompts' => (clone $base)->count(),
+            'unique_users' => (int) ($uniqueRow->aggregate ?? 0),
+            'today_prompts' => (clone $base)->whereDate('ai_messages.created_at', today())->count(),
+            'last_prompt_at' => (clone $base)->max('ai_messages.created_at'),
+        ];
+    }
+
+    /**
+     * @return Builder<AiMessage>
+     */
+    protected function filteredQuery(string $search = ''): Builder
+    {
+        $query = AiMessage::query()
+            ->where('ai_messages.role', 'user')
+            ->whereHas('conversation');
+
+        foreach ($this->searchTokens($search) as $token) {
             $like = '%'.$token.'%';
 
             $query->where(function ($sub) use ($like) {
-                $sub->where('content', 'like', $like)
+                $sub->where('ai_messages.content', 'like', $like)
                     ->orWhereHas('conversation.user', function ($userQuery) use ($like) {
                         $userQuery->where('first_name', 'like', $like)
                             ->orWhere('last_name', 'like', $like)
@@ -39,28 +74,7 @@ class AiPromptHistoryService
             });
         }
 
-        $paginator = $query->orderByDesc('id')->paginate($perPage);
-        $paginator->setCollection($this->hydrate($paginator->getCollection()));
-
-        return $paginator;
-    }
-
-    /**
-     * @return array{total_prompts: int, unique_users: int, today_prompts: int, last_prompt_at: mixed}
-     */
-    public function stats(): array
-    {
-        $base = AiMessage::query()->where('role', 'user')->whereHas('conversation');
-
-        return [
-            'total_prompts' => (clone $base)->count(),
-            'unique_users' => AiConversation::query()
-                ->whereHas('messages', fn ($query) => $query->where('role', 'user'))
-                ->distinct()
-                ->count('user_id'),
-            'today_prompts' => (clone $base)->whereDate('created_at', today())->count(),
-            'last_prompt_at' => (clone $base)->max('created_at'),
-        ];
+        return $query;
     }
 
     /**
