@@ -2,6 +2,9 @@ const PROMPT_POSITION_KEY = 'mijan:ai:prompt-position';
 const MASCOT_POSITION_KEY = 'mijan:ai:mascot-position';
 const MOBILE_BREAKPOINT = 640;
 const MAX_TEXTAREA_HEIGHT = 118;
+const MAX_ATTACHMENTS = 4;
+const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
+const ALLOWED_IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/webp', 'image/gif', 'image/avif'];
 
 /**
  * Mijan AI — floating mascot + Magic Prompt Box shell.
@@ -30,6 +33,10 @@ export class MagicPromptBox {
         this.stopBtn = this.layer?.querySelector('[data-ai-stop]');
         this.closeBtn = this.layer?.querySelector('[data-ai-close]');
         this.resetBtn = this.layer?.querySelector('[data-ai-reset]');
+        this.attachmentsEl = this.layer?.querySelector('[data-ai-attachments]');
+        this.attachBtn = this.layer?.querySelector('[data-ai-attach]');
+        this.fileInput = this.layer?.querySelector('[data-ai-file-input]');
+        this.attachErrorEl = this.layer?.querySelector('[data-ai-attach-error]');
         this.symbolLabelEl = this.layer?.querySelector('[data-ai-context-symbol-label]');
         this.timeframeLabelEl = this.layer?.querySelector('[data-ai-context-timeframe-label]');
 
@@ -48,6 +55,10 @@ export class MagicPromptBox {
         this.lastPointer = null;
         this.hoveringMascot = false;
         this.spaceHeld = false;
+        this.attachments = [];
+        this.objectUrls = new Set();
+        this.attachErrorTimer = null;
+        this.pendingAttachmentCount = 0;
 
         if (!this.layer || !this.mascot || !this.panel) {
             return;
@@ -98,6 +109,72 @@ export class MagicPromptBox {
         this.resetBtn?.addEventListener('click', () => this.resetConversation());
 
         this.form?.addEventListener('submit', (event) => this.handleSubmit(event));
+        this.onAttachClick = () => this.fileInput?.click();
+        this.attachBtn?.addEventListener('click', this.onAttachClick);
+        this.onFileInputChange = () => {
+            this.addFiles(this.fileInput?.files);
+
+            if (this.fileInput) {
+                this.fileInput.value = '';
+            }
+        };
+        this.fileInput?.addEventListener('change', this.onFileInputChange);
+        this.onAttachmentsClick = (event) => {
+            const remove = event.target.closest?.('[data-ai-attachment-remove]');
+
+            if (!remove) {
+                return;
+            }
+
+            const item = remove.closest('.ai-attachment');
+
+            if (item?.dataset.aiAttachmentId) {
+                this.removeAttachment(item.dataset.aiAttachmentId);
+            }
+        };
+        this.attachmentsEl?.addEventListener('click', this.onAttachmentsClick);
+        this.onPaste = (event) => this.handlePaste(event);
+        this.input?.addEventListener('paste', this.onPaste);
+
+        this.onPanelDragOver = (event) => {
+            if (!this.hasFileTransfer(event)) {
+                return;
+            }
+
+            event.preventDefault();
+
+            if (event.dataTransfer) {
+                event.dataTransfer.dropEffect = 'copy';
+            }
+
+            this.panel?.classList.add('is-file-over');
+        };
+        this.onPanelDragLeave = (event) => {
+            if (event.relatedTarget && this.panel?.contains(event.relatedTarget)) {
+                return;
+            }
+
+            this.panel?.classList.remove('is-file-over');
+        };
+        this.onPanelDrop = (event) => {
+            if (!this.hasFileTransfer(event)) {
+                return;
+            }
+
+            event.preventDefault();
+            this.panel?.classList.remove('is-file-over');
+            const files = event.dataTransfer?.files;
+
+            if (files?.length) {
+                this.addFiles(files);
+                this.input?.focus({ preventScroll: true });
+            }
+        };
+        this.panel?.addEventListener('dragenter', this.onPanelDragOver);
+        this.panel?.addEventListener('dragover', this.onPanelDragOver);
+        this.panel?.addEventListener('dragleave', this.onPanelDragLeave);
+        this.panel?.addEventListener('drop', this.onPanelDrop);
+
         this.input?.addEventListener('input', () => {
             this.resizeInput();
             this.syncComposer();
@@ -260,6 +337,8 @@ export class MagicPromptBox {
         }
 
         this.stopThinking({ silent: true });
+        this.panel.classList.remove('is-file-over');
+        this.hideAttachError();
         this.panel.hidden = true;
         this.isOpen = false;
         this.mascot.setAttribute('aria-expanded', 'false');
@@ -467,6 +546,239 @@ export class MagicPromptBox {
         this.scheduleReactiveIdle(1400);
     }
 
+    // ---------------------------------------------------------------- reference images
+
+    hasFileTransfer(event) {
+        const dt = event.dataTransfer;
+
+        if (!dt) {
+            return false;
+        }
+
+        return Array.from(dt.types || []).includes('Files') || (dt.files?.length ?? 0) > 0;
+    }
+
+    formatBytes(bytes) {
+        if (!Number.isFinite(bytes)) {
+            return '';
+        }
+
+        if (bytes < 1024) {
+            return `${bytes} B`;
+        }
+
+        if (bytes < 1024 * 1024) {
+            return `${Math.round(bytes / 1024)} KB`;
+        }
+
+        return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+    }
+
+    isAllowedImage(file) {
+        if (!file) {
+            return false;
+        }
+
+        if (ALLOWED_IMAGE_TYPES.includes(file.type)) {
+            return true;
+        }
+
+        return !file.type && /\.(png|jpe?g|webp|gif|avif)$/i.test(file.name || '');
+    }
+
+    addFiles(fileList) {
+        const files = Array.from(fileList || []);
+
+        if (files.length === 0) {
+            return;
+        }
+
+        let added = 0;
+        let error = '';
+
+        for (const file of files) {
+            if (this.attachments.length >= MAX_ATTACHMENTS) {
+                error = `You can attach up to ${MAX_ATTACHMENTS} images.`;
+                break;
+            }
+
+            if (!this.isAllowedImage(file)) {
+                error = 'Only PNG, JPG, WEBP, GIF or AVIF images are supported.';
+                continue;
+            }
+
+            if (file.size > MAX_IMAGE_BYTES) {
+                error = `"${file.name || 'Image'}" is too large — max 5 MB per image.`;
+                continue;
+            }
+
+            const duplicate = this.attachments.some(
+                (att) => att.name === file.name && att.size === file.size && att.lastModified === (file.lastModified || 0)
+            );
+
+            if (duplicate) {
+                continue;
+            }
+
+            const url = URL.createObjectURL(file);
+            this.objectUrls.add(url);
+            this.attachments.push({
+                id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+                file,
+                url,
+                name: file.name || 'image',
+                size: file.size,
+                lastModified: file.lastModified || 0,
+            });
+            added++;
+        }
+
+        if (added > 0) {
+            this.hideAttachError();
+            this.renderAttachments();
+            this.syncComposer();
+            this.resizeInput();
+        }
+
+        if (error) {
+            this.showAttachError(error);
+        }
+    }
+
+    handlePaste(event) {
+        const items = Array.from(event.clipboardData?.items || []);
+        const files = [];
+
+        for (const item of items) {
+            if (item.kind !== 'file') {
+                continue;
+            }
+
+            const file = item.getAsFile();
+
+            if (file && file.type.startsWith('image/')) {
+                files.push(file);
+            }
+        }
+
+        if (files.length === 0) {
+            return;
+        }
+
+        event.preventDefault();
+        this.addFiles(files);
+    }
+
+    removeAttachment(id) {
+        const index = this.attachments.findIndex((att) => att.id === id);
+
+        if (index === -1) {
+            return;
+        }
+
+        const [removed] = this.attachments.splice(index, 1);
+        this.revokeUrl(removed.url);
+        this.hideAttachError();
+        this.renderAttachments();
+        this.syncComposer();
+    }
+
+    revokeUrl(url) {
+        if (!url) {
+            return;
+        }
+
+        try {
+            URL.revokeObjectURL(url);
+        } catch (error) {
+            // Ignore invalid URL revoke.
+        }
+
+        this.objectUrls.delete(url);
+    }
+
+    revokeAllObjectUrls() {
+        this.objectUrls.forEach((url) => {
+            try {
+                URL.revokeObjectURL(url);
+            } catch (error) {
+                // Ignore invalid URL revoke.
+            }
+        });
+        this.objectUrls.clear();
+    }
+
+    clearAttachments({ revoke = true } = {}) {
+        if (revoke) {
+            this.attachments.forEach((att) => this.revokeUrl(att.url));
+        }
+
+        this.attachments = [];
+        this.renderAttachments();
+        this.syncComposer();
+    }
+
+    renderAttachments() {
+        if (!this.attachmentsEl) {
+            return;
+        }
+
+        this.attachmentsEl.replaceChildren();
+        const hasFiles = this.attachments.length > 0;
+        this.attachmentsEl.hidden = !hasFiles;
+        this.attachBtn?.classList.toggle('has-files', hasFiles);
+
+        if (!hasFiles) {
+            return;
+        }
+
+        this.attachments.forEach((att) => {
+            const item = document.createElement('div');
+            item.className = 'ai-attachment';
+            item.dataset.aiAttachmentId = att.id;
+
+            const img = document.createElement('img');
+            img.className = 'ai-attachment__thumb';
+            img.src = att.url;
+            img.alt = att.name;
+            img.loading = 'lazy';
+            img.draggable = false;
+            img.title = `${att.name} · ${this.formatBytes(att.size)}`;
+
+            const remove = document.createElement('button');
+            remove.type = 'button';
+            remove.className = 'ai-attachment__remove';
+            remove.dataset.aiAttachmentRemove = '1';
+            remove.setAttribute('aria-label', `Remove ${att.name}`);
+            remove.title = 'Remove image';
+            remove.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg>';
+
+            item.append(img, remove);
+            this.attachmentsEl.append(item);
+        });
+    }
+
+    showAttachError(message) {
+        if (!this.attachErrorEl) {
+            return;
+        }
+
+        this.attachErrorEl.textContent = message;
+        this.attachErrorEl.hidden = false;
+        clearTimeout(this.attachErrorTimer);
+        this.attachErrorTimer = window.setTimeout(() => this.hideAttachError(), 4200);
+    }
+
+    hideAttachError() {
+        clearTimeout(this.attachErrorTimer);
+        this.attachErrorTimer = null;
+
+        if (this.attachErrorEl) {
+            this.attachErrorEl.hidden = true;
+            this.attachErrorEl.textContent = '';
+        }
+    }
+
     // ---------------------------------------------------------------- composer + mock conversation
 
     syncComposer() {
@@ -474,13 +786,13 @@ export class MagicPromptBox {
             return;
         }
 
-        const hasText = this.input.value.trim().length > 0;
+        const hasContent = this.input.value.trim().length > 0 || this.attachments.length > 0;
         const showStop = this.thinking;
 
         if (this.sendBtn) {
-            this.sendBtn.disabled = !hasText || this.thinking;
+            this.sendBtn.disabled = !hasContent || this.thinking;
             this.sendBtn.hidden = showStop;
-            this.sendBtn.classList.toggle('is-ready', hasText && !this.thinking);
+            this.sendBtn.classList.toggle('is-ready', hasContent && !this.thinking);
         }
 
         if (this.stopBtn) {
@@ -506,26 +818,29 @@ export class MagicPromptBox {
         }
 
         const prompt = this.input.value.trim();
+        const attachments = this.attachments.slice();
 
-        if (!prompt) {
+        if (!prompt && attachments.length === 0) {
             return;
         }
 
         this.input.value = '';
         this.resizeInput();
+        this.clearAttachments({ revoke: false });
         this.hideWelcome();
-        this.appendMessage('user', prompt);
+        this.appendMessage('user', prompt, attachments);
         this.beginThinking();
         this.syncComposer();
-        this.requestReply(prompt);
+        this.requestReply(prompt, attachments);
     }
 
     /**
      * Placeholder responder for the UI shell. Step 2 will replace this with the model gateway
      * (streaming response + tool/action routing).
      */
-    requestReply(prompt) {
-        const delay = 760 + Math.min(900, prompt.length * 12);
+    requestReply(prompt, attachments = []) {
+        this.pendingAttachmentCount = attachments.length;
+        const delay = 760 + Math.min(900, prompt.length * 12) + Math.min(320, attachments.length * 90);
 
         this.typingTimer = window.setTimeout(() => {
             this.typingTimer = null;
@@ -534,13 +849,15 @@ export class MagicPromptBox {
     }
 
     finishReply() {
+        const attachmentCount = this.pendingAttachmentCount || 0;
+        this.pendingAttachmentCount = 0;
         this.thinking = false;
         this.typingEl?.remove();
         this.typingEl = null;
-        this.appendMessage(
-            'assistant',
-            'Magic Prompt Box is ready ✨ AI gateway next step me connect hoga — phir main FVG zones, candle patterns aur chart markings aapke built-in tools se directly place kar paunga.'
-        );
+        const reply = attachmentCount > 0
+            ? `${attachmentCount} reference image${attachmentCount > 1 ? 's' : ''} attached ✨ AI gateway next step me connect hoga — phir main in images ko chart context ke saath samajhkar FVG zones, candle patterns aur markings built-in tools se directly place kar paunga.`
+            : 'Magic Prompt Box is ready ✨ AI gateway next step me connect hoga — phir main FVG zones, candle patterns aur chart markings aapke built-in tools se directly place kar paunga.';
+        this.appendMessage('assistant', reply);
         this.setMascotState('success');
         this.setStatus('Ready for the next command');
         this.syncComposer();
@@ -594,7 +911,7 @@ export class MagicPromptBox {
         }
     }
 
-    appendMessage(role, text) {
+    appendMessage(role, text, attachments = []) {
         if (!this.messagesEl) {
             return;
         }
@@ -612,7 +929,31 @@ export class MagicPromptBox {
 
         const bubble = document.createElement('span');
         bubble.className = 'ai-msg__bubble';
-        bubble.textContent = text;
+
+        if (attachments.length > 0 && role === 'user') {
+            bubble.classList.add('has-media');
+            const grid = document.createElement('span');
+            grid.className = 'ai-msg__images';
+
+            attachments.forEach((att) => {
+                const img = document.createElement('img');
+                img.className = 'ai-msg__image';
+                img.src = att.url;
+                img.alt = att.name || 'Reference image';
+                img.title = att.name || 'Reference image';
+                img.loading = 'lazy';
+                grid.append(img);
+            });
+            bubble.append(grid);
+        }
+
+        if (text) {
+            const textEl = document.createElement('span');
+            textEl.className = 'ai-msg__text';
+            textEl.textContent = text;
+            bubble.append(textEl);
+        }
+
         row.append(bubble);
         this.messagesEl.append(row);
         this.scrollMessagesToBottom();
@@ -634,7 +975,12 @@ export class MagicPromptBox {
         this.stopThinking({ silent: true });
         clearTimeout(this.stateResetTimer);
         this.stateResetTimer = null;
+        this.pendingAttachmentCount = 0;
         this.messagesEl?.querySelectorAll('.ai-msg').forEach((el) => el.remove());
+        this.clearAttachments({ revoke: true });
+        this.revokeAllObjectUrls();
+        this.hideAttachError();
+        this.panel?.classList.remove('is-file-over');
 
         if (this.welcomeEl) {
             this.welcomeEl.hidden = false;
@@ -927,9 +1273,12 @@ export class MagicPromptBox {
     destroy() {
         clearTimeout(this.typingTimer);
         clearTimeout(this.stateResetTimer);
+        clearTimeout(this.attachErrorTimer);
         this.clearReactTimer();
+        this.revokeAllObjectUrls();
         this.typingTimer = null;
         this.stateResetTimer = null;
+        this.attachErrorTimer = null;
 
         if (this.lookFrame !== null) {
             window.cancelAnimationFrame(this.lookFrame);
@@ -944,6 +1293,14 @@ export class MagicPromptBox {
         this.mascot?.removeEventListener('click', this.onMascotClick);
         this.mascot?.removeEventListener('pointerenter', this.onMascotEnter);
         this.mascot?.removeEventListener('pointerleave', this.onMascotLeave);
+        this.attachBtn?.removeEventListener('click', this.onAttachClick);
+        this.fileInput?.removeEventListener('change', this.onFileInputChange);
+        this.attachmentsEl?.removeEventListener('click', this.onAttachmentsClick);
+        this.input?.removeEventListener('paste', this.onPaste);
+        this.panel?.removeEventListener('dragenter', this.onPanelDragOver);
+        this.panel?.removeEventListener('dragover', this.onPanelDragOver);
+        this.panel?.removeEventListener('dragleave', this.onPanelDragLeave);
+        this.panel?.removeEventListener('drop', this.onPanelDrop);
         document.removeEventListener('keydown', this.onKeydown, true);
         window.removeEventListener('keyup', this.onShortcutKeyUp);
         window.removeEventListener('blur', this.onShortcutBlur);

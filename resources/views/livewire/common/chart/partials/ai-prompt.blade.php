@@ -129,7 +129,13 @@
         </div>
 
         <form class="ai-composer" data-ai-form autocomplete="off">
+            <div class="ai-composer__attachments" data-ai-attachments hidden></div>
+            <p class="ai-composer__error" data-ai-attach-error role="alert" hidden></p>
             <div class="ai-composer__box">
+                <button type="button" data-ai-attach class="ai-composer__attach" aria-label="Attach reference image" title="Attach reference image (PNG, JPG, WEBP · max 4 × 5 MB)">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="4.5" width="17" height="15" rx="3" /><circle cx="9" cy="10" r="1.5" /><path d="M5.5 17l4.5-4.4 3.4 3.2 2.2-2.1 3 2.8" /></svg>
+                </button>
+                <input type="file" data-ai-file-input class="hidden" accept="image/png,image/jpeg,image/webp,image/gif,image/avif" multiple />
                 <textarea data-ai-input rows="1" maxlength="600" placeholder="Ask Mijan AI to mark, scan or explain…" aria-label="Ask Mijan AI"></textarea>
                 <button type="button" data-ai-stop class="ai-composer__stop" aria-label="Stop generating" title="Stop" hidden>
                     <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="7" y="7" width="10" height="10" rx="2.2" /></svg>
