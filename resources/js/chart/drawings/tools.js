@@ -8,8 +8,8 @@ export const CURSOR_TOOL = 'cursor';
 
 export const DRAWING_TOOLS = {
     trend_line: { label: 'Trend line', points: 2, color: '#3b82f6', width: 2 },
-    horizontal_line: { label: 'Horizontal line', points: 1, color: '#f87171', width: 1 },
-    vertical_line: { label: 'Vertical line', points: 1, color: '#f87171', width: 1 },
+    horizontal_line: { label: 'Horizontal line', points: 1, color: '#64748b', width: 1 },
+    vertical_line: { label: 'Vertical line', points: 1, color: '#64748b', width: 1 },
     price_range: { label: 'Price range', points: 2, color: '#64748b', width: 1 },
     long_position: { label: 'Long position', points: 3, color: '#10b981', width: 1 },
     short_position: { label: 'Short position', points: 3, color: '#f43f5e', width: 1 },

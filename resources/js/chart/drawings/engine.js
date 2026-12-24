@@ -518,7 +518,7 @@ export class DrawingEngine {
                 push(m.targetPrice, AXIS_TAG_TARGET);
                 push(m.stopPrice, AXIS_TAG_STOP);
             } else if (drawing.tool === 'horizontal_line' && drawing.points?.[0]) {
-                push(drawing.points[0].price, drawing.settings?.color || toolDef('horizontal_line')?.color || '#f87171');
+                push(drawing.points[0].price, drawing.settings?.color || toolDef('horizontal_line')?.color || '#64748b');
             }
         }
 
