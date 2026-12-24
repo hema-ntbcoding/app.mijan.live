@@ -46,6 +46,8 @@ class ChartPageTest extends TestCase
             ->assertSee('data-chart-toolbar-item', false)
             ->assertSee('data-chart-legend-toggle', false)
             ->assertSee('chart-legend-bar', false)
+            ->assertDontSee('data-chart-price-bar', false)
+            ->assertDontSee('data-chart-live-price', false)
             ->assertSee('data-chart-volume-toggle', false)
             ->assertSee('data-chart-view-controls', false)
             ->assertSee('data-chart-view-mode-toggle', false)

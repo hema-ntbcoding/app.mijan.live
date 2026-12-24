@@ -64,11 +64,6 @@
                 </div>
 
                 <div class="ml-auto flex shrink-0 items-center gap-1.5">
-                    {{-- Latest price (the candle-close countdown lives on the chart, attached to the live ASK/BID lines) --}}
-                    <div data-chart-price-bar data-chart-toolbar-item class="hidden h-7 items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-2 dark:border-slate-700 dark:bg-slate-800">
-                        <span data-chart-live-price class="flex items-center gap-1 text-[11px] font-black text-slate-700 tabular-nums dark:text-slate-100" aria-label="Latest price" title="Latest price"></span>
-                    </div>
-
                     <button type="button" data-chart-legend-toggle data-chart-toolbar-item aria-label="Hide OHLC legend" title="Show / hide OHLC legend" aria-pressed="true"
                             class="chart-legend-toggle is-active flex h-7 shrink-0 cursor-pointer items-center justify-center rounded-lg border border-slate-200 px-1.5 text-[10px] leading-none font-black tracking-wide text-slate-500 transition hover:bg-slate-100 hover:text-slate-800 dark:border-slate-700 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-100">
                         OHLC

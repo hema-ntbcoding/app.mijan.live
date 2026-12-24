@@ -61,8 +61,6 @@ export class ChartWorkspace {
         this.tfCustomGroup = root.querySelector('[data-chart-custom-timeframe-group]');
         this.customInput = root.querySelector('[data-chart-custom-timeframe]');
         this.customApply = root.querySelector('[data-chart-apply-custom]');
-        this.priceEl = root.querySelector('[data-chart-live-price]');
-        this.priceBarEl = root.querySelector('[data-chart-price-bar]');
         this.legendEl = root.querySelector('[data-chart-legend]');
         this.loadingEl = root.querySelector('[data-chart-loading]');
         this.errorEl = root.querySelector('[data-chart-error]');
@@ -581,7 +579,6 @@ export class ChartWorkspace {
                 this.instrumentPicker?.setValue(this.instrument, payload.instrument);
             }
 
-            this.renderPrice(payload);
             this.updateQuoteLines(payload.quote);
             this.applySeriesData();
             this.focusRecent();
@@ -608,9 +605,6 @@ export class ChartWorkspace {
             this.applySeriesData();
             this.setScrolledBack(false);
             this.updateQuoteLines(null);
-            this.priceEl?.replaceChildren();
-            this.priceBarEl?.classList.add('hidden');
-            this.priceBarEl?.classList.remove('inline-flex');
             this.renderLastLegend();
             this.timeframe = this.timeframeToken;
             this.syncToolbar();
@@ -801,7 +795,6 @@ export class ChartWorkspace {
             }
         }
 
-        this.renderPrice(payload);
         this.updateQuoteLines(payload.quote);
 
         if (!this.hoverCandle) {
@@ -908,30 +901,6 @@ export class ChartWorkspace {
     }
 
     // ---------------------------------------------------------------- quote, price lines, legend
-
-    renderPrice(payload) {
-        const last = payload.candles?.[payload.candles.length - 1];
-
-        if (!last || !this.priceEl) {
-            this.priceEl?.replaceChildren();
-            this.priceBarEl?.classList.add('hidden');
-            this.priceBarEl?.classList.remove('inline-flex');
-            window.requestAnimationFrame(() => this.updateToolbarScroll());
-
-            return;
-        }
-
-        const rising = last.close >= last.open;
-        const tone = rising ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-600 dark:text-rose-400';
-
-        this.priceEl.innerHTML = `<span class="${tone}">${rising ? '▲' : '▼'}</span><span>${last.close.toFixed(this.digits)}</span>`;
-        this.priceBarEl?.classList.remove('hidden');
-        this.priceBarEl?.classList.add('inline-flex');
-        window.requestAnimationFrame(() => {
-            this.updateTimezonePosition();
-            this.updateToolbarScroll();
-        });
-    }
 
     /**
      * Live ASK / BID dotted lines across the chart (green ask, red bid) with matching axis tags.
@@ -1104,20 +1073,6 @@ export class ChartWorkspace {
         ];
 
         this.legendEl.innerHTML = parts.join('');
-    }
-
-    formatVolume(value) {
-        const v = Number(value);
-
-        if (!Number.isFinite(v)) {
-            return '—';
-        }
-
-        if (v >= 1e9) return (v / 1e9).toFixed(2) + 'B';
-        if (v >= 1e6) return (v / 1e6).toFixed(2) + 'M';
-        if (v >= 1e3) return (v / 1e3).toFixed(2) + 'K';
-
-        return v.toFixed(2);
     }
 
     applyTheme() {
@@ -2154,7 +2109,8 @@ export class ChartWorkspace {
 
     /**
      * Shows the prev/next arrows only while the toolbar strip overflows (narrow / responsive widths)
-     * and disables them at either end.
+     * and disables them at either end. Fit is measured against the full toolbar width (as if the
+     * arrows were hidden), so the arrows don't stick around after the window is widened.
      */
     updateToolbarScroll() {
         const el = this.toolbarScrollEl;
@@ -2163,8 +2119,17 @@ export class ChartWorkspace {
             return;
         }
 
-        const max = Math.max(0, el.scrollWidth - el.clientWidth);
-        const overflowing = max > 1;
+        const bar = el.parentElement;
+        let inner = el.clientWidth;
+
+        if (bar) {
+            const cs = getComputedStyle(bar);
+            inner = bar.clientWidth - (parseFloat(cs.paddingLeft) || 0) - (parseFloat(cs.paddingRight) || 0);
+        }
+
+        const items = this.toolbarItems();
+        const contentWidth = items.reduce((max, item) => Math.max(max, item.offsetLeft + item.offsetWidth), 0);
+        const overflowing = contentWidth > inner + 1;
 
         [this.toolbarPrevBtn, this.toolbarNextBtn].forEach((btn) => {
             btn.classList.toggle('hidden', !overflowing);
@@ -2172,8 +2137,14 @@ export class ChartWorkspace {
         });
 
         if (!overflowing) {
+            if (el.scrollLeft !== 0) {
+                el.scrollLeft = 0;
+            }
+
             return;
         }
+
+        const max = Math.max(0, el.scrollWidth - el.clientWidth);
 
         this.toolbarPrevBtn.disabled = el.scrollLeft <= 1;
         this.toolbarNextBtn.disabled = el.scrollLeft >= max - 1;
