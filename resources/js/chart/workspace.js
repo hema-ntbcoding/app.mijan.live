@@ -18,7 +18,10 @@ import { isDark, palette } from './theme';
 
 const INITIAL_LIMIT = 300;
 const HISTORY_LIMIT = 300;
-const LAZY_LOAD_THRESHOLD = 20;
+const HISTORY_PREFETCH_BARS = 80;
+const MAX_LOADED_CANDLES = 4200;
+const TRIM_TARGET_CANDLES = 3000;
+const TRIM_VIEWPORT_BUFFER = 350;
 const COUNTDOWN_TICK_MS = 250;
 const DRAW_DOCK_STORAGE_KEY = 'mijan:chart:draw-dock';
 const DRAW_PROPS_POPUP = 'chart-drawing-properties';
@@ -98,6 +101,8 @@ export class ChartWorkspace {
         this.timeframePicker = null;
         this.legendEl = root.querySelector('[data-chart-legend]');
         this.loadingEl = root.querySelector('[data-chart-loading]');
+        this.historyLoadingEl = root.querySelector('[data-chart-history-loading]');
+        this.historyLoadingLabelEl = root.querySelector('[data-chart-history-loading-label]');
         this.errorEl = root.querySelector('[data-chart-error]');
         this.fsButton = root.querySelector('[data-chart-fullscreen]');
         this.fsExpandIcon = root.querySelector('[data-chart-fs-expand]');
@@ -211,7 +216,11 @@ export class ChartWorkspace {
 
         this.candles = [];
         this.hasMore = false;
+        this.hasMoreNewer = false;
         this.loadingOlder = false;
+        this.loadingNewer = false;
+        this.trimmedNewer = false;
+        this.trimmedOlder = false;
         this.requestSeq = 0;
         this.abortController = null;
         this.expanded = false;
@@ -766,6 +775,26 @@ export class ChartWorkspace {
         this.loadingEl.classList.toggle('flex', show);
     }
 
+    setHistoryLoading(show, label = null) {
+        if (this.historyLoadingLabelEl && label) {
+            this.historyLoadingLabelEl.textContent = label;
+        }
+
+        if (!this.historyLoadingEl) {
+            return;
+        }
+
+        this.historyLoadingEl.classList.toggle('hidden', !show);
+        this.historyLoadingEl.classList.toggle('flex', show);
+    }
+
+    syncHistoryLoading() {
+        const show = this.loadingOlder || this.loadingNewer;
+        const label = this.loadingNewer ? 'Loading newer candles…' : 'Loading older candles…';
+
+        this.setHistoryLoading(show, label);
+    }
+
     showError(message) {
         if (!this.errorEl) {
             return;
@@ -853,6 +882,11 @@ export class ChartWorkspace {
         this.abortController?.abort();
         this.abortController = new AbortController();
         this.loadingOlder = false;
+        this.loadingNewer = false;
+        this.hasMoreNewer = false;
+        this.trimmedNewer = false;
+        this.trimmedOlder = false;
+        this.setHistoryLoading(false);
         this.hoverCandle = null;
         this.gapTrackingReady = false;
         this.viewportReady = false;
@@ -925,6 +959,7 @@ export class ChartWorkspace {
 
                 this.ensureFollowingGap();
                 this.viewportReady = true;
+                this.maybePrefetchHistory();
             });
         } catch (error) {
             if (error.name === 'AbortError' || seq !== this.requestSeq) {
@@ -933,6 +968,9 @@ export class ChartWorkspace {
 
             this.candles = [];
             this.hasMore = false;
+            this.hasMoreNewer = false;
+            this.trimmedNewer = false;
+            this.trimmedOlder = false;
             this.liveEnabled = false;
             this.applySeriesData();
             this.setScrolledBack(false);
@@ -1114,7 +1152,7 @@ export class ChartWorkspace {
         const seq = this.requestSeq;
         const oldest = this.candles[0].time;
         this.loadingOlder = true;
-        this.setLoading(true);
+        this.syncHistoryLoading();
 
         try {
             const payload = await fetchCandles(this.dataUrl, {
@@ -1131,16 +1169,30 @@ export class ChartWorkspace {
             const older = (payload.candles || []).filter((candle) => candle.time < this.candles[0].time);
 
             if (older.length > 0) {
-                const range = this.chart.timeScale().getVisibleLogicalRange();
-                this.candles = [...older, ...this.candles];
+                const timeScale = this.chart.timeScale();
+                const range = timeScale.getVisibleLogicalRange();
+                let next = [...older, ...this.candles];
+                const nextRange = range ? { from: range.from + older.length, to: range.to + older.length } : null;
+
+                // Bounded memory: while scrolling deep into history, drop bars far to the right
+                // of the viewport; loadNewer() refills them quickly from the local archive.
+                if (next.length > MAX_LOADED_CANDLES) {
+                    const keepEnd = Math.max(TRIM_TARGET_CANDLES, Math.ceil((nextRange?.to ?? 0) + TRIM_VIEWPORT_BUFFER));
+
+                    if (keepEnd < next.length) {
+                        next = next.slice(0, keepEnd);
+                        this.trimmedNewer = true;
+                        this.hasMoreNewer = true;
+                    }
+                }
+
+                this.candles = next;
                 this.hasMore = !!payload.has_more;
+                this.trimmedOlder = false;
                 this.applySeriesData();
 
-                if (range) {
-                    this.chart.timeScale().setVisibleLogicalRange({
-                        from: range.from + older.length,
-                        to: range.to + older.length,
-                    });
+                if (nextRange) {
+                    timeScale.setVisibleLogicalRange(nextRange);
                 }
 
                 this.engine?.onCandlesChanged();
@@ -1152,10 +1204,84 @@ export class ChartWorkspace {
                 this.showError(error.message || 'Older candles load nahi hui.');
             }
         } finally {
-            this.loadingOlder = false;
-
             if (seq === this.requestSeq) {
-                this.setLoading(false);
+                this.loadingOlder = false;
+                this.syncHistoryLoading();
+            }
+        }
+    }
+
+    async loadNewer() {
+        if (this.loadingNewer || !this.hasMoreNewer || this.candles.length === 0) {
+            return;
+        }
+
+        const seq = this.requestSeq;
+        const newest = this.candles[this.candles.length - 1].time;
+        this.loadingNewer = true;
+        this.syncHistoryLoading();
+
+        try {
+            const payload = await fetchCandles(this.dataUrl, {
+                instrument: this.instrument,
+                timeframe: this.timeframe,
+                limit: HISTORY_LIMIT,
+                after: newest,
+            });
+
+            if (seq !== this.requestSeq) {
+                return;
+            }
+
+            const newer = (payload.candles || []).filter((candle) => candle.time > this.candles[this.candles.length - 1].time);
+
+            if (newer.length > 0) {
+                const timeScale = this.chart.timeScale();
+                const range = timeScale.getVisibleLogicalRange();
+                let next = [...this.candles, ...newer];
+                let nextRange = range ? { from: range.from, to: range.to } : null;
+
+                if (next.length > MAX_LOADED_CANDLES && nextRange) {
+                    const maxDrop = Math.floor(nextRange.from - TRIM_VIEWPORT_BUFFER);
+
+                    if (maxDrop > 0) {
+                        const drop = Math.min(maxDrop, Math.max(0, next.length - TRIM_TARGET_CANDLES));
+
+                        if (drop > 0) {
+                            next = next.slice(drop);
+                            nextRange = { from: nextRange.from - drop, to: nextRange.to - drop };
+                            this.trimmedOlder = true;
+                            this.hasMore = true;
+                        }
+                    }
+                }
+
+                this.candles = next;
+                this.hasMoreNewer = !!payload.has_more_newer;
+                this.trimmedNewer = this.hasMoreNewer;
+                this.applySeriesData();
+
+                if (nextRange) {
+                    timeScale.setVisibleLogicalRange(nextRange);
+                }
+
+                this.engine?.onCandlesChanged();
+
+                if (!this.trimmedNewer) {
+                    this.updateCountdown();
+                    this.scheduleLivePoll();
+                }
+            } else {
+                this.hasMoreNewer = false;
+            }
+        } catch (error) {
+            if (error.name !== 'AbortError') {
+                this.showError(error.message || 'Newer candles load nahi hui.');
+            }
+        } finally {
+            if (seq === this.requestSeq) {
+                this.loadingNewer = false;
+                this.syncHistoryLoading();
             }
         }
     }
@@ -1182,7 +1308,7 @@ export class ChartWorkspace {
             return;
         }
 
-        if (document.visibilityState === 'hidden') {
+        if (document.visibilityState === 'hidden' || this.trimmedNewer) {
             this.scheduleLivePoll();
             return;
         }
@@ -1209,6 +1335,12 @@ export class ChartWorkspace {
     }
 
     mergeLiveCandles(payload) {
+        if (this.trimmedNewer) {
+            this.updateQuoteLines(payload.quote);
+
+            return;
+        }
+
         const incoming = payload.candles || [];
 
         if (incoming.length === 0) {
@@ -1228,7 +1360,7 @@ export class ChartWorkspace {
             // New candle started → finalise previous + append the new one.
             // Auto follow keeps the view pinned to the latest candle; otherwise the visible range stays put.
             const timeScale = this.chart.timeScale();
-            const range = timeScale.getVisibleLogicalRange();
+            let range = timeScale.getVisibleLogicalRange();
             const width = timeScale.width();
             const previousLength = this.candles.length;
             // Follow intent comes from the workspace's own state: the live quote card can briefly
@@ -1246,12 +1378,27 @@ export class ChartWorkspace {
             });
 
             this.candles.sort((a, b) => a.time - b.time);
+            const addedNew = this.candles.length > previousLength;
+
+            if (this.candles.length > MAX_LOADED_CANDLES && range) {
+                const maxDrop = Math.floor(range.from - TRIM_VIEWPORT_BUFFER);
+
+                if (maxDrop > 0) {
+                    const drop = Math.min(maxDrop, this.candles.length - TRIM_TARGET_CANDLES);
+
+                    if (drop > 0) {
+                        this.candles = this.candles.slice(drop);
+                        range = { from: range.from - drop, to: range.to - drop };
+                        this.trimmedOlder = true;
+                        this.hasMore = true;
+                    }
+                }
+            }
+
             this.applySeriesData();
 
-            const appended = this.candles.length - previousLength;
-
             if (range) {
-                if (wasFollowing && appended > 0) {
+                if (wasFollowing && addedNew) {
                     const span = range.to - range.from;
                     const spacing = width > 0 && span > 0 ? width / span : 0;
                     const rightBlank = Math.max(0, this.latestRightBars(spacing));
@@ -1317,6 +1464,13 @@ export class ChartWorkspace {
 
     updateCountdown() {
         if (!this.liveEnabled) {
+            return;
+        }
+
+        if (this.trimmedNewer) {
+            this.countdown = null;
+            this.quoteLayer?.redraw();
+
             return;
         }
 
@@ -2060,6 +2214,10 @@ export class ChartWorkspace {
     isAtRightEdge(range) {
         const len = this.candles.length;
 
+        if (this.trimmedNewer) {
+            return false;
+        }
+
         if (!range || len === 0) {
             return true;
         }
@@ -2069,9 +2227,35 @@ export class ChartWorkspace {
         return range.to + 0.001 >= len - 1 + this.requiredRightBars(range);
     }
 
-    handleVisibleRangeChange(range) {
-        if (range && range.from < LAZY_LOAD_THRESHOLD) {
+    maybePrefetchHistory() {
+        if (!this.viewportReady || !this.chart || this.candles.length === 0) {
+            return;
+        }
+
+        const range = this.chart.timeScale().getVisibleLogicalRange();
+
+        if (!range) {
+            return;
+        }
+
+        if (range.from < HISTORY_PREFETCH_BARS) {
             this.loadOlder();
+        }
+
+        if (this.trimmedNewer && this.hasMoreNewer && range.to > this.candles.length - HISTORY_PREFETCH_BARS) {
+            this.loadNewer();
+        }
+    }
+
+    handleVisibleRangeChange(range) {
+        if (range && this.viewportReady) {
+            if (range.from < HISTORY_PREFETCH_BARS) {
+                this.loadOlder();
+            }
+
+            if (this.trimmedNewer && this.hasMoreNewer && range.to > this.candles.length - HISTORY_PREFETCH_BARS) {
+                this.loadNewer();
+            }
         }
 
         this.setScrolledBack(!this.isAtRightEdge(range));
@@ -2101,10 +2285,16 @@ export class ChartWorkspace {
         }
     }
 
-    jumpToLatest() {
+    async jumpToLatest() {
         const len = this.candles.length;
 
         if (len === 0 || !this.chart) {
+            return;
+        }
+
+        if (this.trimmedNewer) {
+            await this.loadInitial();
+
             return;
         }
 

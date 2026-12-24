@@ -208,6 +208,11 @@
                     <span class="mijan-pulse-dot h-2.5 w-2.5 rounded-full bg-emerald-500"></span>
                 </div>
 
+                <div data-chart-history-loading class="pointer-events-none absolute bottom-3 left-3 z-20 hidden items-center gap-1.5 rounded-full border border-slate-200/80 bg-white/90 px-2.5 py-1 text-[10px] font-bold text-slate-600 shadow-sm backdrop-blur-sm dark:border-slate-700 dark:bg-slate-900/90 dark:text-slate-300" role="status" aria-live="polite">
+                    <span class="h-3 w-3 animate-spin rounded-full border-[1.5px] border-slate-300 border-t-emerald-500 dark:border-slate-600 dark:border-t-emerald-400"></span>
+                    <span data-chart-history-loading-label>Loading older candles…</span>
+                </div>
+
                 <div data-chart-error class="absolute inset-x-3 top-3 z-20 hidden rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-[11px] font-bold text-rose-700 shadow-sm dark:border-rose-500/30 dark:bg-rose-500/10 dark:text-rose-300"></div>
 
                 {{-- Drawing hint (visible while a drawing tool is active) --}}

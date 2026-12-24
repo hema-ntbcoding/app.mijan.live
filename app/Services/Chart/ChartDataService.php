@@ -4,6 +4,7 @@ namespace App\Services\Chart;
 
 use App\Enums\DatasetVisibility;
 use App\Models\ChartDataset;
+use App\Models\ChartDatasetCandle;
 use App\Models\DataSource;
 use App\Models\MarketCandle;
 use App\Models\MarketQuote;
@@ -558,6 +559,15 @@ class ChartDataService
         };
     }
 
+    protected function windowEnd(CarbonImmutable $from, Timeframe $tf, int $buckets): CarbonImmutable
+    {
+        return match ($tf->unit) {
+            'M' => $from->addMonthsNoOverflow($tf->amount * $buckets),
+            'Y' => $from->addYearsNoOverflow($tf->amount * $buckets),
+            default => $from->addMinutes($tf->minutes * $buckets),
+        };
+    }
+
     /**
      * Chart candles payload for a symbol or dataset instrument, newest window of $limit buckets.
      *
@@ -570,14 +580,21 @@ class ChartDataService
         ?CarbonInterface $before = null,
         ?User $user = null,
         bool $ensureHistory = true,
+        ?CarbonInterface $after = null,
     ): array {
         [$type, $id] = $this->parseKey($instrumentKey);
 
         $tf = Timeframe::parse($timeframeToken);
         $limit = max(1, min($limit, (int) config('market.candles.max_limit', 1500)));
 
-        // "before" is exclusive: the returned window ends just before that timestamp (lazy history loading)
+        // "before" is exclusive: the returned window ends just before that timestamp (lazy history loading).
+        // "after" is exclusive too: used to refill newer candles trimmed out of the in-memory window.
         $beforeUtc = $before ? CarbonImmutable::instance($before)->utc() : null;
+        $afterUtc = $after ? CarbonImmutable::instance($after)->utc() : null;
+
+        if ($beforeUtc && $afterUtc) {
+            throw new InvalidArgumentException('Use either "before" or "after", not both.');
+        }
 
         if ($type === 'symbol') {
             $symbol = Symbol::with('source')->find($id);
@@ -588,7 +605,7 @@ class ChartDataService
 
             $native = $this->onDemand->usesNativeTimeframe($symbol, $tf->token);
 
-            if ($ensureHistory) {
+            if ($ensureHistory && ! $afterUtc) {
                 if (! $beforeUtc) {
                     $this->onDemand->ensureHistory($symbol, $tf->token, $limit);
                 } else {
@@ -597,46 +614,60 @@ class ChartDataService
             }
 
             $buckets = $this->symbolWindowBuckets($tf, $limit);
-            $to = $beforeUtc ? $beforeUtc->subSecond() : CarbonImmutable::now('UTC');
-            $from = $this->windowStart($to, $tf, $buckets);
 
-            $all = $native
-                ? $this->aggregator->native($symbol, $tf, $from, $to)
-                : $this->aggregator->aggregate($symbol, $tf, $from, $to);
+            if ($afterUtc) {
+                $from = $afterUtc->addSecond();
+                $to = $this->windowEnd($from, $tf, $buckets);
 
-            if ($all->isEmpty() && ! $beforeUtc) {
-                $sourceTimeframe = $native ? $tf->token : '1m';
-                $latest = MarketCandle::query()
-                    ->where('symbol_id', $symbol->id)
-                    ->where('timeframe', $sourceTimeframe)
-                    ->where('time', '<=', $to)
-                    ->max('time');
+                $all = $native
+                    ? $this->aggregator->native($symbol, $tf, $from, $to)
+                    : $this->aggregator->aggregate($symbol, $tf, $from, $to);
 
-                if ($latest) {
-                    $to = CarbonImmutable::parse($latest, 'UTC');
-                    $from = $this->windowStart($to, $tf, $buckets);
-                    $all = $native
-                        ? $this->aggregator->native($symbol, $tf, $from, $to)
-                        : $this->aggregator->aggregate($symbol, $tf, $from, $to);
+                $all = $all
+                    ->filter(fn (CandleData $candle) => $candle->time->getTimestamp() > $afterUtc->getTimestamp())
+                    ->values();
+            } else {
+                $to = $beforeUtc ? $beforeUtc->subSecond() : CarbonImmutable::now('UTC');
+                $from = $this->windowStart($to, $tf, $buckets);
+
+                $all = $native
+                    ? $this->aggregator->native($symbol, $tf, $from, $to)
+                    : $this->aggregator->aggregate($symbol, $tf, $from, $to);
+
+                if ($all->isEmpty() && ! $beforeUtc) {
+                    $sourceTimeframe = $native ? $tf->token : '1m';
+                    $latest = MarketCandle::query()
+                        ->where('symbol_id', $symbol->id)
+                        ->where('timeframe', $sourceTimeframe)
+                        ->where('time', '<=', $to)
+                        ->max('time');
+
+                    if ($latest) {
+                        $to = CarbonImmutable::parse($latest, 'UTC');
+                        $from = $this->windowStart($to, $tf, $buckets);
+                        $all = $native
+                            ? $this->aggregator->native($symbol, $tf, $from, $to)
+                            : $this->aggregator->aggregate($symbol, $tf, $from, $to);
+                    }
                 }
-            }
 
-            // Lazy "before" page can land inside an overnight/weekend gap — anchor it to the
-            // latest available candle before that timestamp instead of returning an empty page.
-            if ($all->isEmpty() && $beforeUtc) {
-                $sourceTimeframe = $native ? $tf->token : '1m';
-                $latest = MarketCandle::query()
-                    ->where('symbol_id', $symbol->id)
-                    ->where('timeframe', $sourceTimeframe)
-                    ->where('time', '<=', $to)
-                    ->max('time');
+                // Lazy "before" page can land inside an overnight/weekend gap — anchor it to the
+                // latest available candle before that timestamp instead of returning an empty page.
+                if ($all->isEmpty() && $beforeUtc) {
+                    $sourceTimeframe = $native ? $tf->token : '1m';
+                    $latest = MarketCandle::query()
+                        ->where('symbol_id', $symbol->id)
+                        ->where('timeframe', $sourceTimeframe)
+                        ->where('time', '<=', $to)
+                        ->max('time');
 
-                if ($latest) {
-                    $to = CarbonImmutable::parse($latest, 'UTC');
-                    $from = $this->windowStart($to, $tf, $buckets);
-                    $all = $native
-                        ? $this->aggregator->native($symbol, $tf, $from, $to)
-                        : $this->aggregator->aggregate($symbol, $tf, $from, $to);
+                    if ($latest) {
+                        $to = CarbonImmutable::parse($latest, 'UTC');
+                        $from = $this->windowStart($to, $tf, $buckets);
+                        $all = $native
+                            ? $this->aggregator->native($symbol, $tf, $from, $to)
+                            : $this->aggregator->aggregate($symbol, $tf, $from, $to);
+                    }
                 }
             }
 
@@ -657,12 +688,53 @@ class ChartDataService
 
             // Historical synthetic datasets open at their own end time, not "now"
             $datasetEnd = $dataset->end_at ? CarbonImmutable::instance($dataset->end_at)->utc() : CarbonImmutable::now('UTC');
-            $to = $beforeUtc ? $beforeUtc->subSecond() : $datasetEnd;
-            $from = $this->windowStart($to, $tf, $limit + 2);
 
-            $all = $this->aggregator->aggregateDataset($dataset, $tf, $from, $to);
+            if ($afterUtc) {
+                $from = $afterUtc->addSecond();
+                $to = $this->windowEnd($from, $tf, $limit + 2);
+                $all = $this->aggregator->aggregateDataset($dataset, $tf, $from, $to)
+                    ->filter(fn (CandleData $candle) => $candle->time->getTimestamp() > $afterUtc->getTimestamp())
+                    ->values();
+            } else {
+                $to = $beforeUtc ? $beforeUtc->subSecond() : $datasetEnd;
+                $from = $this->windowStart($to, $tf, $limit + 2);
+
+                $all = $this->aggregator->aggregateDataset($dataset, $tf, $from, $to);
+            }
             $instrument = $this->datasetPayload($dataset);
             $quotePayload = null;
+        }
+
+        if ($afterUtc) {
+            $window = $all->take($limit)->values();
+            $hasMoreNewer = $all->count() > $limit;
+
+            if (! $hasMoreNewer && $window->isNotEmpty()) {
+                if ($type === 'symbol') {
+                    $sourceTimeframe = $native ? $tf->token : '1m';
+                    $latestStored = MarketCandle::query()
+                        ->where('symbol_id', $symbol->id)
+                        ->where('timeframe', $sourceTimeframe)
+                        ->max('time');
+                } else {
+                    $latestStored = ChartDatasetCandle::query()
+                        ->where('chart_dataset_id', $dataset->id)
+                        ->max('time');
+                }
+
+                if ($latestStored) {
+                    $hasMoreNewer = $to->lt(CarbonImmutable::parse($latestStored, 'UTC'));
+                }
+            }
+
+            return [
+                'instrument' => $instrument,
+                'timeframe' => $tf->token,
+                'candles' => $window->map(fn (CandleData $candle) => $this->candlePayload($candle))->all(),
+                'has_more' => false,
+                'has_more_newer' => $hasMoreNewer,
+                'quote' => $quotePayload,
+            ];
         }
 
         $localHasMore = $all->count() > $limit;
@@ -678,6 +750,7 @@ class ChartDataService
             'timeframe' => $tf->token,
             'candles' => $window->map(fn (CandleData $candle) => $this->candlePayload($candle))->all(),
             'has_more' => $hasMore,
+            'has_more_newer' => false,
             'quote' => $quotePayload,
         ];
     }

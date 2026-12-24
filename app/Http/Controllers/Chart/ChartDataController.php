@@ -47,10 +47,12 @@ class ChartDataController extends Controller
             'timeframe' => ['required', 'string', 'max:8'],
             'limit' => ['sometimes', 'nullable', 'integer', 'min:1'],
             'before' => ['sometimes', 'nullable'],
+            'after' => ['sometimes', 'nullable'],
         ]);
 
         try {
-            $before = $this->parseBefore($data['before'] ?? null);
+            $before = $this->parseTimestamp($data['before'] ?? null);
+            $after = $this->parseTimestamp($data['after'] ?? null);
 
             $payload = $service->candles(
                 $data['instrument'],
@@ -58,6 +60,8 @@ class ChartDataController extends Controller
                 (int) ($data['limit'] ?? config('market.candles.default_limit', 300)),
                 $before,
                 $request->user(),
+                true,
+                $after,
             );
         } catch (UnsupportedTimeframeException|InvalidArgumentException $e) {
             throw ValidationException::withMessages(['timeframe' => $e->getMessage()]);
@@ -92,7 +96,7 @@ class ChartDataController extends Controller
         return response()->json($payload);
     }
 
-    protected function parseBefore(mixed $value): ?CarbonImmutable
+    protected function parseTimestamp(mixed $value): ?CarbonImmutable
     {
         if ($value === null || $value === '') {
             return null;
@@ -105,7 +109,7 @@ class ChartDataController extends Controller
 
             return CarbonImmutable::parse((string) $value, 'UTC')->utc();
         } catch (Throwable) {
-            throw new InvalidArgumentException('Invalid "before" timestamp.');
+            throw new InvalidArgumentException('Invalid history timestamp.');
         }
     }
 }

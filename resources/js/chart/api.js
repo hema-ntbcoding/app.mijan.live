@@ -1,7 +1,7 @@
 /**
  * Chart data API client (session-authenticated XHR against /chart/data/*).
  */
-export async function fetchCandles(dataUrl, { instrument, timeframe, limit = 300, before = null }, signal) {
+export async function fetchCandles(dataUrl, { instrument, timeframe, limit = 300, before = null, after = null }, signal) {
     const params = new URLSearchParams({
         instrument,
         timeframe,
@@ -10,6 +10,10 @@ export async function fetchCandles(dataUrl, { instrument, timeframe, limit = 300
 
     if (before !== null && before !== undefined) {
         params.set('before', String(before));
+    }
+
+    if (after !== null && after !== undefined) {
+        params.set('after', String(after));
     }
 
     const response = await fetch(`${dataUrl}?${params.toString()}`, {

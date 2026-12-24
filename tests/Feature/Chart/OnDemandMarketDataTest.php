@@ -347,4 +347,66 @@ class OnDemandMarketDataTest extends TestCase
 
         Http::assertNothingSent();
     }
+
+    public function test_after_pagination_refills_newer_candles_from_local_history(): void
+    {
+        $symbol = $this->fyersSymbol();
+        Http::fake();
+
+        $base = CarbonImmutable::now('UTC')->startOfMinute()->subMinutes(30);
+
+        for ($i = 0; $i < 8; $i++) {
+            $time = $base->addMinutes($i);
+
+            MarketCandle::create([
+                'symbol_id' => $symbol->id,
+                'timeframe' => '1m',
+                'time' => $time->format('Y-m-d H:i:s'),
+                'open' => 100 + $i,
+                'high' => 102 + $i,
+                'low' => 99 + $i,
+                'close' => 101 + $i,
+                'real_volume' => 1000 + $i,
+                'bid_ask_source' => BidAskSource::None,
+                'origin' => 'backfill',
+                'is_final' => true,
+            ]);
+        }
+
+        $first = $this->actingAs($this->trader)->getJson(route('chart.data.candles', [
+            'instrument' => 'symbol:'.$symbol->id,
+            'timeframe' => '1m',
+            'limit' => 3,
+            'after' => $base->addMinutes(2)->getTimestamp(),
+        ]));
+
+        $first->assertOk()
+            ->assertJsonPath('has_more', false)
+            ->assertJsonPath('has_more_newer', true)
+            ->assertJsonCount(3, 'candles');
+
+        $this->assertSame([
+            $base->addMinutes(3)->getTimestamp(),
+            $base->addMinutes(4)->getTimestamp(),
+            $base->addMinutes(5)->getTimestamp(),
+        ], array_column($first->json('candles'), 'time'));
+
+        $second = $this->actingAs($this->trader)->getJson(route('chart.data.candles', [
+            'instrument' => 'symbol:'.$symbol->id,
+            'timeframe' => '1m',
+            'limit' => 3,
+            'after' => $base->addMinutes(5)->getTimestamp(),
+        ]));
+
+        $second->assertOk()
+            ->assertJsonPath('has_more_newer', false)
+            ->assertJsonCount(2, 'candles');
+
+        $this->assertSame([
+            $base->addMinutes(6)->getTimestamp(),
+            $base->addMinutes(7)->getTimestamp(),
+        ], array_column($second->json('candles'), 'time'));
+
+        Http::assertNothingSent();
+    }
 }
