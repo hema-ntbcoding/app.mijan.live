@@ -1505,10 +1505,9 @@ export class DrawingEngine {
     }
 
     handleContextMenu(event) {
-        if (this.tool !== CURSOR_TOOL || this.draft) {
-            event.preventDefault();
-            event.stopPropagation();
-        }
+        event.preventDefault();
+        event.stopPropagation();
+        this.host.openCanvasSettings?.({ x: event.clientX, y: event.clientY });
     }
 
     handleKeyDown(event) {

@@ -26,6 +26,22 @@ const VOLUME_STORAGE_KEY = 'mijan:chart:volume';
 const LEGEND_STORAGE_KEY = 'mijan:chart:legend';
 const VIEW_MODE_STORAGE_KEY = 'mijan:chart:view-mode';
 const VIEWPORT_STORAGE_KEY = 'mijan:chart:viewport';
+const CANVAS_SETTINGS_STORAGE_KEY = 'mijan:chart:canvas-settings';
+const CANVAS_SETTINGS_POPUP = 'chart-canvas-settings';
+const DEFAULT_CANVAS_SETTINGS = Object.freeze({
+    showTimer: true,
+    showSpread: true,
+    showAsk: true,
+    showBid: true,
+    upColor: null,
+    downColor: null,
+});
+const CANDLE_COLOR_PRESETS = [
+    { id: 'classic', label: 'Classic', up: '#10b981', down: '#ef4444' },
+    { id: 'mint', label: 'Mint', up: '#2dd4bf', down: '#fb7185' },
+    { id: 'ocean', label: 'Ocean', up: '#38bdf8', down: '#f97316' },
+    { id: 'violet', label: 'Violet', up: '#8b5cf6', down: '#f472b6' },
+];
 const QUOTE_CARD_GAP = 28;
 const DEFAULT_FOCUS_BARS = 140;
 const MIN_FOCUS_BARS = 12;
@@ -46,6 +62,20 @@ function escapeHtml(value) {
 
 function pad2(value) {
     return String(Math.floor(value)).padStart(2, '0');
+}
+
+function isHexColor(value) {
+    return typeof value === 'string' && /^#[0-9a-fA-F]{6}$/.test(value);
+}
+
+function rgbaFromHex(hex, alpha) {
+    if (!isHexColor(hex)) {
+        return hex;
+    }
+
+    const int = parseInt(hex.slice(1), 16);
+
+    return `rgba(${(int >> 16) & 255}, ${(int >> 8) & 255}, ${int & 255}, ${alpha})`;
 }
 
 /**
@@ -74,6 +104,9 @@ export class ChartWorkspace {
         this.volumeVisible = true;
         this.legendToggleBtn = root.querySelector('[data-chart-legend-toggle]');
         this.legendVisible = true;
+        this.canvasSettings = { ...DEFAULT_CANVAS_SETTINGS };
+        this.canvasEls = null;
+        this.canvasSettingsPoint = null;
         this.toolbarScrollEl = root.querySelector('[data-chart-toolbar-scroll]');
         this.toolbarPrevBtn = root.querySelector('[data-chart-toolbar-prev]');
         this.toolbarNextBtn = root.querySelector('[data-chart-toolbar-next]');
@@ -218,10 +251,12 @@ export class ChartWorkspace {
             this.updateFullscreenIcon(document.fullscreenElement === this.root || this.expanded);
         };
 
+        this.loadCanvasSettings();
         this.buildChart();
         this.setVolumeVisible(this.volumeVisible);
         this.initDrawingEngine();
         this.initDrawingProperties();
+        this.initCanvasSettings();
         this.initInstrumentPicker();
         this.initTimeframePicker();
         this.bindEvents();
@@ -286,11 +321,13 @@ export class ChartWorkspace {
             localization: { priceFormatter: (price) => price.toFixed(this.digits) },
         });
 
+        const colors = this.candleColors();
+
         this.candleSeries = this.chart.addSeries(CandlestickSeries, {
-            upColor: p.up,
-            downColor: p.down,
-            wickUpColor: p.wickUp,
-            wickDownColor: p.wickDown,
+            upColor: colors.up,
+            downColor: colors.down,
+            wickUpColor: colors.up,
+            wickDownColor: colors.down,
             borderVisible: false,
             priceFormat: this.priceFormat(),
         });
@@ -299,6 +336,7 @@ export class ChartWorkspace {
             prices: () => this.quotePrices,
             countdown: () => this.countdown,
             digits: () => this.digits,
+            settings: () => this.canvasSettings,
         });
         this.candleSeries.attachPrimitive(this.quoteLayer);
 
@@ -1309,12 +1347,12 @@ export class ChartWorkspace {
     }
 
     toVolumePoint(candle) {
-        const p = palette(isDark());
+        const colors = this.candleColors();
 
         return {
             time: candle.time,
             value: candle.volume ?? 0,
-            color: candle.close >= candle.open ? p.volumeUp : p.volumeDown,
+            color: candle.close >= candle.open ? colors.volumeUp : colors.volumeDown,
         };
     }
 
@@ -1340,29 +1378,52 @@ export class ChartWorkspace {
         const ask = Number(quote?.ask);
         const hasQuote = Number.isFinite(bid) && Number.isFinite(ask) && bid > 0 && ask > 0;
 
-        if (hasQuote) {
-            this.bidLine = this.syncQuoteLine(this.bidLine, bid, QUOTE_BID_COLOR);
-            this.askLine = this.syncQuoteLine(this.askLine, ask, QUOTE_ASK_COLOR);
+        this.quotePrices = hasQuote ? { bid, ask } : null;
+        this.applyQuoteVisibility();
+    }
+
+    applyQuoteVisibility() {
+        const prices = this.quotePrices;
+        const showAsk = this.canvasSettings.showAsk !== false;
+        const showBid = this.canvasSettings.showBid !== false;
+
+        if (prices) {
+            if (showAsk) {
+                this.askLine = this.syncQuoteLine(this.askLine, prices.ask, QUOTE_ASK_COLOR);
+            } else if (this.askLine) {
+                this.candleSeries.removePriceLine(this.askLine);
+                this.askLine = null;
+            }
+
+            if (showBid) {
+                this.bidLine = this.syncQuoteLine(this.bidLine, prices.bid, QUOTE_BID_COLOR);
+            } else if (this.bidLine) {
+                this.candleSeries.removePriceLine(this.bidLine);
+                this.bidLine = null;
+            }
+
             this.setSeriesPriceLine(false);
-            this.quotePrices = { bid, ask };
-            this.quoteLayer?.redraw();
+        } else {
+            if (this.bidLine) {
+                this.candleSeries.removePriceLine(this.bidLine);
+                this.bidLine = null;
+            }
 
-            return;
+            if (this.askLine) {
+                this.candleSeries.removePriceLine(this.askLine);
+                this.askLine = null;
+            }
+
+            this.setSeriesPriceLine(true);
         }
 
-        if (this.bidLine) {
-            this.candleSeries.removePriceLine(this.bidLine);
-            this.bidLine = null;
-        }
-
-        if (this.askLine) {
-            this.candleSeries.removePriceLine(this.askLine);
-            this.askLine = null;
-        }
-
-        this.quotePrices = null;
         this.quoteLayer?.redraw();
-        this.setSeriesPriceLine(true);
+
+        window.requestAnimationFrame(() => {
+            if (!this.destroyed && this.viewportReady && this.autoScroll && !this.scrolledBack) {
+                this.ensureFollowingGap?.();
+            }
+        });
     }
 
     /**
@@ -1516,8 +1577,7 @@ export class ChartWorkspace {
                 horzLine: { color: p.crosshair },
             },
         });
-        this.candleSeries.applyOptions({ upColor: p.up, downColor: p.down, wickUpColor: p.wickUp, wickDownColor: p.wickDown });
-        this.volumeSeries.setData(this.volumeData());
+        this.applyCandleColors();
         this.engine?.redraw();
     }
 
@@ -1560,6 +1620,7 @@ export class ChartWorkspace {
             onChange: (state) => this.syncDrawingToolbar(state),
             setChartInteraction: (enabled) => this.setChartInteraction(enabled),
             openProperties: () => this.openDrawingProperties(),
+            openCanvasSettings: (point) => this.openCanvasSettings(point),
             setQuickEditAnchor: (rect) => this.positionQuickEdit(rect),
         });
     }
@@ -2032,6 +2093,210 @@ export class ChartWorkspace {
         this.drawToastEl.classList.remove('hidden');
         clearTimeout(this.drawToastTimer);
         this.drawToastTimer = setTimeout(() => this.drawToastEl?.classList.add('hidden'), 3500);
+    }
+
+    // ---------------------------------------------------------------- canvas settings (right-click)
+
+    loadCanvasSettings() {
+        const settings = { ...DEFAULT_CANVAS_SETTINGS };
+
+        try {
+            const raw = JSON.parse(window.localStorage.getItem(CANVAS_SETTINGS_STORAGE_KEY) || 'null');
+
+            if (raw && typeof raw === 'object') {
+                for (const key of ['showTimer', 'showSpread', 'showAsk', 'showBid']) {
+                    if (typeof raw[key] === 'boolean') {
+                        settings[key] = raw[key];
+                    }
+                }
+
+                if (isHexColor(raw.upColor)) {
+                    settings.upColor = raw.upColor.toLowerCase();
+                }
+
+                if (isHexColor(raw.downColor)) {
+                    settings.downColor = raw.downColor.toLowerCase();
+                }
+            }
+        } catch (error) {
+            // Storage unavailable — use safe defaults.
+        }
+
+        this.canvasSettings = settings;
+    }
+
+    saveCanvasSettings() {
+        try {
+            window.localStorage.setItem(CANVAS_SETTINGS_STORAGE_KEY, JSON.stringify(this.canvasSettings));
+        } catch (error) {
+            // Storage unavailable — settings still apply for this session.
+        }
+    }
+
+    candleColors() {
+        const p = palette(isDark());
+        const up = this.canvasSettings.upColor || p.up;
+        const down = this.canvasSettings.downColor || p.down;
+        const alpha = isDark() ? 0.32 : 0.35;
+
+        return {
+            up,
+            down,
+            volumeUp: rgbaFromHex(up, alpha),
+            volumeDown: rgbaFromHex(down, alpha),
+        };
+    }
+
+    applyCandleColors() {
+        if (!this.candleSeries) {
+            return;
+        }
+
+        const colors = this.candleColors();
+
+        this.candleSeries.applyOptions({
+            upColor: colors.up,
+            downColor: colors.down,
+            wickUpColor: colors.up,
+            wickDownColor: colors.down,
+        });
+        this.volumeSeries?.setData(this.volumeData());
+    }
+
+    initCanvasSettings() {
+        const popupEl = this.root.querySelector('[data-chart-canvas-settings]');
+        const els = {
+            popupEl,
+            toggles: {},
+            presets: popupEl ? Array.from(popupEl.querySelectorAll('[data-chart-canvas-preset]')) : [],
+            colorUpEl: popupEl?.querySelector('[data-chart-canvas-color="up"]'),
+            colorDownEl: popupEl?.querySelector('[data-chart-canvas-color="down"]'),
+            colorUpValueEl: popupEl?.querySelector('[data-chart-canvas-color-value="up"]'),
+            colorDownValueEl: popupEl?.querySelector('[data-chart-canvas-color-value="down"]'),
+            resetEl: popupEl?.querySelector('[data-chart-canvas-reset]'),
+        };
+
+        for (const key of ['showTimer', 'showSpread', 'showAsk', 'showBid']) {
+            els.toggles[key] = popupEl?.querySelector(`[data-chart-canvas-setting="${key}"]`) || null;
+        }
+
+        this.canvasEls = els;
+
+        for (const [key, el] of Object.entries(els.toggles)) {
+            el?.addEventListener('change', () => this.applyCanvasSettings({ [key]: el.checked }));
+        }
+
+        els.presets.forEach((btn) => {
+            btn.addEventListener('click', () => {
+                const preset = CANDLE_COLOR_PRESETS.find((item) => item.id === btn.dataset.chartCanvasPreset);
+
+                if (preset) {
+                    this.applyCanvasSettings({ upColor: preset.up, downColor: preset.down });
+                }
+            });
+        });
+
+        const bindColor = (el, key) => {
+            if (!el) {
+                return;
+            }
+
+            el.addEventListener('input', (event) => this.applyCanvasSettings({ [key]: event.target.value }, { persist: false }));
+            el.addEventListener('change', (event) => this.applyCanvasSettings({ [key]: event.target.value }));
+        };
+
+        bindColor(els.colorUpEl, 'upColor');
+        bindColor(els.colorDownEl, 'downColor');
+        els.resetEl?.addEventListener('click', () => this.applyCanvasSettings({ ...DEFAULT_CANVAS_SETTINGS }));
+        this.syncCanvasSettingsPanel();
+    }
+
+    openCanvasSettings(point = null) {
+        const store = window.Alpine?.store?.('popup');
+
+        if (!store) {
+            return;
+        }
+
+        this.canvasSettingsPoint = point;
+        this.syncCanvasSettingsPanel();
+        store.open(CANVAS_SETTINGS_POPUP);
+    }
+
+    applyCanvasSettings(patch, { persist = true } = {}) {
+        const next = { ...this.canvasSettings };
+
+        for (const key of ['showTimer', 'showSpread', 'showAsk', 'showBid']) {
+            if (Object.prototype.hasOwnProperty.call(patch, key)) {
+                next[key] = patch[key] !== false;
+            }
+        }
+
+        for (const key of ['upColor', 'downColor']) {
+            if (Object.prototype.hasOwnProperty.call(patch, key)) {
+                next[key] = isHexColor(patch[key]) ? patch[key].toLowerCase() : null;
+            }
+        }
+
+        this.canvasSettings = next;
+
+        if (persist) {
+            this.saveCanvasSettings();
+        }
+
+        const colorChanged = Object.prototype.hasOwnProperty.call(patch, 'upColor') || Object.prototype.hasOwnProperty.call(patch, 'downColor');
+        const quoteChanged = ['showTimer', 'showSpread', 'showAsk', 'showBid'].some((key) => Object.prototype.hasOwnProperty.call(patch, key));
+
+        if (colorChanged) {
+            this.applyCandleColors();
+        }
+
+        if (quoteChanged) {
+            this.applyQuoteVisibility();
+        }
+
+        this.syncCanvasSettingsPanel();
+    }
+
+    syncCanvasSettingsPanel() {
+        const els = this.canvasEls;
+
+        if (!els) {
+            return;
+        }
+
+        for (const [key, el] of Object.entries(els.toggles)) {
+            if (el) {
+                el.checked = this.canvasSettings[key] !== false;
+            }
+        }
+
+        const colors = this.candleColors();
+
+        if (els.colorUpEl && els.colorUpEl.value.toLowerCase() !== colors.up.toLowerCase()) {
+            els.colorUpEl.value = colors.up;
+        }
+
+        if (els.colorDownEl && els.colorDownEl.value.toLowerCase() !== colors.down.toLowerCase()) {
+            els.colorDownEl.value = colors.down;
+        }
+
+        if (els.colorUpValueEl) {
+            els.colorUpValueEl.textContent = colors.up.toUpperCase();
+        }
+
+        if (els.colorDownValueEl) {
+            els.colorDownValueEl.textContent = colors.down.toUpperCase();
+        }
+
+        els.presets.forEach((btn) => {
+            const preset = CANDLE_COLOR_PRESETS.find((item) => item.id === btn.dataset.chartCanvasPreset);
+            const active = !!preset
+                && preset.up.toLowerCase() === colors.up.toLowerCase()
+                && preset.down.toLowerCase() === colors.down.toLowerCase();
+
+            btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+        });
     }
 
     // ---------------------------------------------------------------- drawing properties (Step 10)

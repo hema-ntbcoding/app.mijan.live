@@ -489,6 +489,150 @@
                 </x-popup>
             </div>
 
+            {{-- Canvas settings: opened by right-clicking the chart (browser context menu disabled) --}}
+            <div data-chart-canvas-settings>
+                <x-popup name="chart-canvas-settings" :drawer="true" :mobile-sheet="true" size="sm" :title="false" :closable="false">
+                    <x-slot:header>
+                        <div class="flex items-center gap-2.5 border-b border-slate-100 bg-white px-3.5 pb-2.5 pt-7 sm:pt-2.5 dark:border-slate-800 dark:bg-slate-900">
+                            <span class="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-emerald-500 to-teal-600 text-white shadow-md shadow-emerald-500/25">
+                                <x-heroicon-o-adjustments-horizontal class="h-4 w-4" />
+                            </span>
+                            <div class="min-w-0 flex-1">
+                                <h3 class="truncate text-sm font-black tracking-tight text-slate-800 dark:text-white">Canvas settings</h3>
+                                <p class="mt-0.5 truncate text-[10px] font-bold tracking-wide text-slate-400 uppercase dark:text-slate-500">Live overlays · candle appearance</p>
+                            </div>
+                            <button type="button" @click="$store.popup.close('chart-canvas-settings')" aria-label="Close canvas settings"
+                                    class="flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-full text-slate-400 transition hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200">
+                                <x-heroicon-o-x-mark class="h-4 w-4" />
+                            </button>
+                        </div>
+                    </x-slot:header>
+
+                    <div class="chart-props chart-canvas-settings space-y-4">
+                        <div class="flex items-start gap-2.5 rounded-2xl border border-emerald-500/15 bg-emerald-50/70 px-3 py-2.5 dark:border-emerald-500/20 dark:bg-emerald-500/10">
+                            <span class="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-white text-emerald-600 shadow-sm ring-1 ring-emerald-500/15 dark:bg-slate-900 dark:text-emerald-400 dark:ring-emerald-500/20">
+                                <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 3.5h6a2 2 0 0 1 2 2V9h3.5a2 2 0 0 1 2 2v2a2 2 0 0 1-2 2H17v3.5a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2V15H3.5a2 2 0 0 1-2-2v-2a2 2 0 0 1 2-2H7V5.5a2 2 0 0 1 2-2Z" /><path d="M12 9v6M9 12h6" /></svg>
+                            </span>
+                            <div class="min-w-0">
+                                <p class="text-[11px] font-bold text-slate-700 dark:text-slate-200">Right-click opens canvas settings</p>
+                                <p class="mt-0.5 text-[10px] font-medium text-slate-400 dark:text-slate-500">Changes save automatically on this device.</p>
+                            </div>
+                        </div>
+
+                        <section>
+                            <div class="flex items-center justify-between gap-2">
+                                <span class="chart-prop-label">Live overlays</span>
+                                <span class="chart-prop-badge">Real-time</span>
+                            </div>
+                            <div class="mt-1.5 space-y-1.5">
+                                <label class="chart-canvas-toggle">
+                                    <span class="chart-canvas-toggle-icon bg-emerald-500/10 text-emerald-600 dark:bg-emerald-500/15 dark:text-emerald-400">
+                                        <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3.2 2" /></svg>
+                                    </span>
+                                    <span class="min-w-0 flex-1">
+                                        <span class="block text-[11px] font-bold text-slate-700 dark:text-slate-200">Candle timer</span>
+                                        <span class="block text-[10px] font-medium text-slate-400 dark:text-slate-500">Progress ring + time left until candle close</span>
+                                    </span>
+                                    <input type="checkbox" data-chart-canvas-setting="showTimer" class="chart-prop-switch" aria-label="Show candle timer" />
+                                </label>
+                                <label class="chart-canvas-toggle">
+                                    <span class="chart-canvas-toggle-icon bg-amber-500/10 text-amber-600 dark:bg-amber-500/15 dark:text-amber-400">
+                                        <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8h14m0 0-3-3m3 3-3 3M20 16H6m0 0 3-3m-3 3 3 3" /></svg>
+                                    </span>
+                                    <span class="min-w-0 flex-1">
+                                        <span class="block text-[11px] font-bold text-slate-700 dark:text-slate-200">Spread</span>
+                                        <span class="block text-[10px] font-medium text-slate-400 dark:text-slate-500">Live bid-ask spread in the quote card</span>
+                                    </span>
+                                    <input type="checkbox" data-chart-canvas-setting="showSpread" class="chart-prop-switch" aria-label="Show spread" />
+                                </label>
+                                <label class="chart-canvas-toggle">
+                                    <span class="chart-canvas-toggle-icon bg-teal-500/10 text-teal-600 dark:bg-teal-500/15 dark:text-teal-400">
+                                        <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5m0 0-4.5 4.5M12 5l4.5 4.5" /></svg>
+                                    </span>
+                                    <span class="min-w-0 flex-1">
+                                        <span class="block text-[11px] font-bold text-slate-700 dark:text-slate-200">Ask price</span>
+                                        <span class="block text-[10px] font-medium text-slate-400 dark:text-slate-500">Green ask line and price axis tag</span>
+                                    </span>
+                                    <input type="checkbox" data-chart-canvas-setting="showAsk" class="chart-prop-switch" aria-label="Show ask price" />
+                                </label>
+                                <label class="chart-canvas-toggle">
+                                    <span class="chart-canvas-toggle-icon bg-rose-500/10 text-rose-600 dark:bg-rose-500/15 dark:text-rose-400">
+                                        <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14m0 0-4.5-4.5M12 19l4.5-4.5" /></svg>
+                                    </span>
+                                    <span class="min-w-0 flex-1">
+                                        <span class="block text-[11px] font-bold text-slate-700 dark:text-slate-200">Bid price</span>
+                                        <span class="block text-[10px] font-medium text-slate-400 dark:text-slate-500">Red bid line and price axis tag</span>
+                                    </span>
+                                    <input type="checkbox" data-chart-canvas-setting="showBid" class="chart-prop-switch" aria-label="Show bid price" />
+                                </label>
+                            </div>
+                        </section>
+
+                        <section>
+                            <div class="flex items-center justify-between gap-2">
+                                <span class="chart-prop-label">Candle colors</span>
+                                <span class="chart-prop-badge">Live preview</span>
+                            </div>
+                            <div class="mt-1.5 grid grid-cols-2 gap-1.5" role="group" aria-label="Candle color presets">
+                                @foreach ([
+                                    'classic' => ['label' => 'Classic', 'up' => '#10b981', 'down' => '#ef4444'],
+                                    'mint' => ['label' => 'Mint', 'up' => '#2dd4bf', 'down' => '#fb7185'],
+                                    'ocean' => ['label' => 'Ocean', 'up' => '#38bdf8', 'down' => '#f97316'],
+                                    'violet' => ['label' => 'Violet', 'up' => '#8b5cf6', 'down' => '#f472b6'],
+                                ] as $presetId => $preset)
+                                    <button type="button" data-chart-canvas-preset="{{ $presetId }}" aria-pressed="false" title="{{ $preset['label'] }} candle colors" class="chart-canvas-preset">
+                                        <span class="flex items-center -space-x-1">
+                                            <span class="h-3.5 w-3.5 rounded-full ring-2 ring-white dark:ring-slate-900" style="background-color: {{ $preset['up'] }}"></span>
+                                            <span class="h-3.5 w-3.5 rounded-full ring-2 ring-white dark:ring-slate-900" style="background-color: {{ $preset['down'] }}"></span>
+                                        </span>
+                                        <span>{{ $preset['label'] }}</span>
+                                    </button>
+                                @endforeach
+                            </div>
+
+                            <div class="mt-2 grid grid-cols-2 gap-2">
+                                <label class="chart-canvas-color-card">
+                                    <span class="flex items-center justify-between gap-2">
+                                        <span class="chart-prop-row-label">Bullish</span>
+                                        <span data-chart-canvas-color-value="up" class="font-mono text-[10px] font-bold tracking-wide text-slate-400 tabular-nums dark:text-slate-500">#10B981</span>
+                                    </span>
+                                    <span class="mt-2 flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-2 py-1.5 dark:border-slate-700 dark:bg-slate-900">
+                                        <input type="color" data-chart-canvas-color="up" aria-label="Bullish candle color" class="chart-canvas-color-input" />
+                                        <span class="text-[10px] font-semibold text-slate-400 dark:text-slate-500">Pick color</span>
+                                    </span>
+                                </label>
+                                <label class="chart-canvas-color-card">
+                                    <span class="flex items-center justify-between gap-2">
+                                        <span class="chart-prop-row-label">Bearish</span>
+                                        <span data-chart-canvas-color-value="down" class="font-mono text-[10px] font-bold tracking-wide text-slate-400 tabular-nums dark:text-slate-500">#EF4444</span>
+                                    </span>
+                                    <span class="mt-2 flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-2 py-1.5 dark:border-slate-700 dark:bg-slate-900">
+                                        <input type="color" data-chart-canvas-color="down" aria-label="Bearish candle color" class="chart-canvas-color-input" />
+                                        <span class="text-[10px] font-semibold text-slate-400 dark:text-slate-500">Pick color</span>
+                                    </span>
+                                </label>
+                            </div>
+                            <p class="mt-1.5 text-[10px] font-medium text-slate-400 dark:text-slate-500">Wicks and volume bars follow these colors. Presets or your own custom pair.</p>
+                        </section>
+                    </div>
+
+                    <x-slot:footer>
+                        <div class="flex w-full items-center justify-between gap-2">
+                            <button type="button" data-chart-canvas-reset
+                                    class="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 text-[11px] font-bold text-slate-600 transition hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800">
+                                <x-heroicon-o-arrow-path class="h-3.5 w-3.5" />
+                                Reset defaults
+                            </button>
+                            <button type="button" @click="$store.popup.close('chart-canvas-settings')"
+                                    class="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg bg-emerald-600 px-3.5 text-[11px] font-bold text-white shadow-sm transition hover:bg-emerald-700">
+                                <x-heroicon-o-check class="h-4 w-4" />
+                                Done
+                            </button>
+                        </div>
+                    </x-slot:footer>
+                </x-popup>
+            </div>
+
             {{-- Instrument picker: shared x-popup drawer — right-side drawer on desktop, draggable bottom sheet on mobile --}}
             <div data-chart-instrument-popup>
                 <x-popup name="chart-instrument-picker" :drawer="true" :mobile-sheet="true" size="sm" :title="false" :closable="false">

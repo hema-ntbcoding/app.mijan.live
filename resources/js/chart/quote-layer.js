@@ -31,6 +31,7 @@ export class QuoteLayer {
         this.getPrices = sources.prices || (() => null);
         this.getCountdown = sources.countdown || (() => null);
         this.getDigits = sources.digits || (() => 2);
+        this.getSettings = sources.settings || (() => ({}));
         this.requestUpdate = null;
         this._measureCtx = null;
 
@@ -73,23 +74,33 @@ export class QuoteLayer {
 
         const askY = this.series.priceToCoordinate(prices.ask);
         const bidY = this.series.priceToCoordinate(prices.bid);
+        const askFinite = Number.isFinite(askY);
+        const bidFinite = Number.isFinite(bidY);
 
-        if (!Number.isFinite(askY) || !Number.isFinite(bidY)) {
+        if (!askFinite && !bidFinite) {
             return;
         }
+
+        const settings = this.getSettings?.() || {};
+        const showAsk = settings.showAsk !== false;
+        const showBid = settings.showBid !== false;
+        const showTimer = settings.showTimer !== false;
+        const showSpread = settings.showSpread !== false;
 
         target.useMediaCoordinateSpace(({ context: ctx, mediaSize }) => {
             const width = mediaSize.width;
             const height = mediaSize.height;
+            const askInside = askFinite && askY >= 0 && askY <= height;
+            const bidInside = bidFinite && bidY >= 0 && bidY <= height;
 
-            if (askY < 0 || bidY < 0 || askY > height || bidY > height) {
+            if (!askInside && !bidInside) {
                 return;
             }
 
-            let askLineY = askY;
-            let bidLineY = bidY;
+            let askLineY = askInside ? askY : null;
+            let bidLineY = bidInside ? bidY : null;
 
-            if (Math.abs(askLineY - bidLineY) < MIN_GAP_PX) {
+            if (askLineY !== null && bidLineY !== null && Math.abs(askLineY - bidLineY) < MIN_GAP_PX) {
                 const mid = (askLineY + bidLineY) / 2;
                 const askAbove = askLineY <= bidLineY ? -1 : 1;
 
@@ -97,13 +108,39 @@ export class QuoteLayer {
                 bidLineY = mid - askAbove * (MIN_GAP_PX / 2);
             }
 
-            const dark = isDark();
+            if (showAsk && askLineY !== null) {
+                this.dottedLine(ctx, width, askLineY, ASK_COLOR);
+            }
 
-            this.dottedLine(ctx, width, askLineY, ASK_COLOR);
-            this.dottedLine(ctx, width, bidLineY, BID_COLOR);
+            if (showBid && bidLineY !== null) {
+                this.dottedLine(ctx, width, bidLineY, BID_COLOR);
+            }
 
-            // One compact two-line card between the two lines: ring left, timer top, spread bottom.
-            this.drawQuotePill(ctx, width, height, (askLineY + bidLineY) / 2, prices, dark);
+            if (!showTimer && !showSpread) {
+                return;
+            }
+
+            const visibleYs = [];
+
+            if (showAsk && askLineY !== null) {
+                visibleYs.push(askLineY);
+            }
+
+            if (showBid && bidLineY !== null) {
+                visibleYs.push(bidLineY);
+            }
+
+            let centerY;
+
+            if (visibleYs.length > 0) {
+                centerY = visibleYs.reduce((sum, value) => sum + value, 0) / visibleYs.length;
+            } else if (askLineY !== null && bidLineY !== null) {
+                centerY = (askLineY + bidLineY) / 2;
+            } else {
+                centerY = askLineY ?? bidLineY;
+            }
+
+            this.drawQuotePill(ctx, width, height, centerY, prices, isDark(), { showTimer, showSpread });
         });
     }
 
@@ -151,6 +188,14 @@ export class QuoteLayer {
             return 0;
         }
 
+        const settings = this.getSettings?.() || {};
+        const showTimer = settings.showTimer !== false;
+        const showSpread = settings.showSpread !== false;
+
+        if (!showTimer && !showSpread) {
+            return 0;
+        }
+
         if (!this._measureCtx) {
             this._measureCtx = document.createElement('canvas').getContext('2d');
         }
@@ -164,12 +209,22 @@ export class QuoteLayer {
         ctx.font = PILL_FONT;
 
         const countdown = this.getCountdown?.();
-        const hasCountdown = !!(countdown && Number.isFinite(Number(countdown.seconds)));
-        const timerText = hasCountdown ? this.countdownText(Math.max(0, Number(countdown.seconds))) : '00:00';
-        const spreadText = this.spreadText(prices);
-        const columnWidth = Math.max(ctx.measureText(timerText).width, ctx.measureText(spreadText).width);
+        const hasCountdown = showTimer && !!(countdown && Number.isFinite(Number(countdown.seconds)));
+        const hasSpread = showSpread;
 
-        return Math.ceil(PILL_PAD_X * 2 + RING_RADIUS * 2 + RING_GAP + columnWidth);
+        if (!hasCountdown && !hasSpread) {
+            return 0;
+        }
+
+        const timerText = hasCountdown ? this.countdownText(Math.max(0, Number(countdown.seconds))) : '';
+        const spreadText = hasSpread ? this.spreadText(prices) : '';
+        const timerWidth = hasCountdown ? ctx.measureText(timerText).width : 0;
+        const spreadWidth = hasSpread ? ctx.measureText(spreadText).width : 0;
+        const columnWidth = Math.max(timerWidth, spreadWidth);
+        const iconSize = hasCountdown ? RING_RADIUS * 2 : 0;
+        const iconGap = hasCountdown ? RING_GAP : 0;
+
+        return Math.ceil(PILL_PAD_X * 2 + iconSize + iconGap + columnWidth);
     }
 
     pillTheme(dark, urgent) {
@@ -193,16 +248,30 @@ export class QuoteLayer {
      * Stacking the two short values halves the horizontal footprint (~52px instead of ~90px).
      * Ring fills as the candle progresses; the whole card turns amber in the last 10 seconds.
      */
-    drawQuotePill(ctx, paneWidth, paneHeight, centerY, prices, dark) {
+    drawQuotePill(ctx, paneWidth, paneHeight, centerY, prices, dark, settings = {}) {
+        const showTimer = settings.showTimer !== false;
+        const showSpread = settings.showSpread !== false;
+
+        if (!showTimer && !showSpread) {
+            return;
+        }
+
         const countdown = this.getCountdown?.();
-        const hasCountdown = !!(countdown && Number.isFinite(Number(countdown.seconds)));
+        const hasCountdown = showTimer && !!(countdown && Number.isFinite(Number(countdown.seconds)));
+        const hasSpread = showSpread;
+
+        if (!hasCountdown && !hasSpread) {
+            return;
+        }
+
         const seconds = hasCountdown ? Math.max(0, Number(countdown.seconds)) : 0;
         const total = hasCountdown ? Math.max(0, Number(countdown.total) || 0) : 0;
         const urgent = hasCountdown && seconds <= URGENT_SECONDS;
         const theme = this.pillTheme(dark, urgent);
         const timerText = hasCountdown ? this.countdownText(seconds) : '';
-        const spreadText = this.spreadText(prices);
-        const height = hasCountdown ? QUOTE_PILL_HEIGHT : QUOTE_PILL_HEIGHT - PILL_LINE_HEIGHT;
+        const spreadText = hasSpread ? this.spreadText(prices) : '';
+        const twoLines = hasCountdown && hasSpread;
+        const height = twoLines ? QUOTE_PILL_HEIGHT : QUOTE_PILL_HEIGHT - PILL_LINE_HEIGHT;
 
         ctx.save();
         ctx.font = PILL_FONT;
@@ -210,8 +279,8 @@ export class QuoteLayer {
         const iconSize = hasCountdown ? RING_RADIUS * 2 : 0;
         const iconGap = hasCountdown ? RING_GAP : 0;
         const timerWidth = hasCountdown ? ctx.measureText(timerText).width : 0;
-        const spreadWidth = ctx.measureText(spreadText).width;
-        const columnWidth = hasCountdown ? Math.max(timerWidth, spreadWidth) : spreadWidth;
+        const spreadWidth = hasSpread ? ctx.measureText(spreadText).width : 0;
+        const columnWidth = Math.max(timerWidth, spreadWidth);
         const width = Math.ceil(PILL_PAD_X * 2 + iconSize + iconGap + columnWidth);
         const x = Math.max(4, Math.round(paneWidth - width - QUOTE_PILL_EDGE));
         const y = Math.max(3, Math.min(Math.round(centerY - height / 2), Math.round(paneHeight - height - 3)));
@@ -232,20 +301,22 @@ export class QuoteLayer {
             const progress = total > 0 ? Math.min(1, Math.max(0, 1 - seconds / total)) : 0;
 
             this.progressRing(ctx, x + PILL_PAD_X + RING_RADIUS, midY, progress, theme);
+        }
 
+        if (twoLines) {
             ctx.fillStyle = theme.timer;
             ctx.fillText(timerText, textX, y + PILL_PAD_Y + PILL_LINE_HEIGHT / 2 + 0.5);
 
             ctx.fillStyle = theme.text;
             ctx.fillText(spreadText, textX, y + PILL_PAD_Y + PILL_LINE_HEIGHT * 1.5 + 0.5);
-
-            ctx.restore();
-
-            return;
+        } else if (hasCountdown) {
+            ctx.fillStyle = theme.timer;
+            ctx.fillText(timerText, textX, midY + 0.5);
+        } else {
+            ctx.fillStyle = theme.text;
+            ctx.fillText(spreadText, textX, midY + 0.5);
         }
 
-        ctx.fillStyle = theme.text;
-        ctx.fillText(spreadText, textX, midY + 0.5);
         ctx.restore();
     }
 

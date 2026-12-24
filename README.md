@@ -122,6 +122,17 @@ Synthetic "dummy" charts for experiments & testing — **any date range** (e.g. 
   - Works with mouse + touch; on narrow screens (≤ ~390px) the bottom-centre **Edit** pill lifts itself above this group so nothing overlaps
 - No backend changes in this step — polling reuses `/chart/data/candles`
 
+### Canvas settings — right-click (Step 8b)
+
+- **Right-click on the chart canvas** — browser context menu is fully disabled (`DrawingEngine.handleContextMenu` always prevents default + stops propagation) and opens the premium **Canvas settings** drawer (`chart-canvas-settings`, shared `<x-popup>`: right-side drawer on desktop, bottom sheet on mobile). Right-click while a drawing tool/draft is active still cancels it first (existing engine pointer behaviour), then opens settings.
+- **Live overlays** (independent toggles, persisted in `localStorage` key `mijan:chart:canvas-settings`):
+  - **Candle timer** — progress ring + time-left countdown (`showTimer`, default on)
+  - **Spread** — live bid-ask spread (`showSpread`, default on)
+  - **Ask price** — green ASK dotted line + native price-axis tag (`showAsk`, default on)
+  - **Bid price** — red BID dotted line + native price-axis tag (`showBid`, default on)
+  - QuoteLayer (`quote-layer.js`) now renders ask/bid lines independently and builds an adaptive card: ring + timer + spread (two lines), timer-only, or spread-only; hiding both timer & spread removes the card and its right-hand whitespace reservation (`pillWidth() = 0`). Both ask & bid hidden keeps the chart clean (no grey last-price line takeover) while timer/spread card can still stay.
+- **Candle colors** — four premium presets (**Classic**, **Mint**, **Ocean**, **Violet**) + independent **Bullish** / **Bearish** custom colour pickers with live hex readouts; applied instantly to candles (`up/down/wickUp/wickDown`) and volume bars (matching tinted volume colours), light/dark theme defaults preserved when no custom colours are saved. **Reset defaults** restores all overlays ON and clears custom candle colours; panel shows a subtle "Right-click opens canvas settings · changes save automatically" info card.
+
 ### Drawing engine & tools (Step 9)
 
 - **Personal drawings API (session auth):** `GET /chart/data/drawings?instrument=…`, `POST /chart/data/drawings`, `POST /chart/data/drawings/batch`, `DELETE /chart/data/drawings/batch`, `PUT/DELETE /chart/data/drawings/{id}` — stored per user + instrument (`symbol:{id}` | `dataset:{id}`) in `chart_drawings` (`DrawingService`, `ChartDrawingController`, `DrawingTool` enum). Every drawing also carries optional AI metadata (`source` = `user|ai`, `group_id`, `label`, `created_at` in API payloads); batch create is atomic (1–100 drawings, all validated before insert) and batch delete only removes the caller's own IDs
