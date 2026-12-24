@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Chart;
 use App\Http\Controllers\Controller;
 use App\Services\Chart\ChartDataService;
 use App\Services\MarketData\Exceptions\UnsupportedTimeframeException;
+use App\Services\MarketData\MarketOnDemandService;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -37,6 +38,32 @@ class ChartDataController extends Controller
                 (int) ($data['limit'] ?? config('market.candles.default_limit', 300)),
                 $before,
                 $request->user(),
+            );
+        } catch (UnsupportedTimeframeException|InvalidArgumentException $e) {
+            throw ValidationException::withMessages(['timeframe' => $e->getMessage()]);
+        }
+
+        return response()->json($payload);
+    }
+
+    public function live(Request $request, ChartDataService $service, MarketOnDemandService $onDemand): JsonResponse
+    {
+        $data = $request->validate([
+            'instrument' => ['required', 'string', 'max:40'],
+            'timeframe' => ['required', 'string', 'max:8'],
+            'limit' => ['sometimes', 'nullable', 'integer', 'min:1', 'max:10'],
+        ]);
+
+        try {
+            $onDemand->refreshLiveForInstrument($data['instrument']);
+
+            $payload = $service->candles(
+                $data['instrument'],
+                $data['timeframe'],
+                (int) ($data['limit'] ?? 2),
+                null,
+                $request->user(),
+                false,
             );
         } catch (UnsupportedTimeframeException|InvalidArgumentException $e) {
             throw ValidationException::withMessages(['timeframe' => $e->getMessage()]);

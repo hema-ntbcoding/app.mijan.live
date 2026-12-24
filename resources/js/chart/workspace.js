@@ -90,6 +90,7 @@ export class ChartWorkspace {
         this.root = root;
         this.config = JSON.parse(root.dataset.chartConfig || '{}');
         this.dataUrl = this.config.dataUrl || '/chart/data/candles';
+        this.liveUrl = this.config.liveUrl || '/chart/data/live';
         this.digits = 2;
 
         this.canvasEl = root.querySelector('[data-chart-canvas]');
@@ -423,6 +424,8 @@ export class ChartWorkspace {
                     return;
                 }
 
+                // A manual (Free) price range belongs to the previous instrument — start the new one auto-fitted.
+                this.setViewMode('auto');
                 this.instrument = key;
                 this.loadInitial();
             },
@@ -467,6 +470,7 @@ export class ChartWorkspace {
             return Promise.resolve();
         }
 
+        this.setViewMode('auto');
         this.instrument = next;
         this.instrumentPicker?.setValue(next, known);
 
@@ -1178,7 +1182,7 @@ export class ChartWorkspace {
         this.polling = true;
 
         try {
-            const payload = await fetchCandles(this.dataUrl, {
+            const payload = await fetchCandles(this.liveUrl, {
                 instrument: this.instrument,
                 timeframe: this.timeframe,
                 limit: 2,
@@ -1990,7 +1994,31 @@ export class ChartWorkspace {
             Number.isFinite(Number(priceRange.to)) &&
             Number(priceRange.to) > Number(priceRange.from);
 
-        if (saved.autoScale === false && hasPriceRange) {
+        let dataMin = Infinity;
+        let dataMax = -Infinity;
+
+        for (const candle of this.candles) {
+            const low = Number(candle.low);
+            const high = Number(candle.high);
+
+            if (Number.isFinite(low) && low < dataMin) {
+                dataMin = low;
+            }
+
+            if (Number.isFinite(high) && high > dataMax) {
+                dataMax = high;
+            }
+        }
+
+        // A manual range saved for another symbol / stale price must never hide the current candles.
+        const manualRangeFitsData =
+            hasPriceRange &&
+            Number.isFinite(dataMin) &&
+            Number.isFinite(dataMax) &&
+            Number(priceRange.from) <= dataMax &&
+            Number(priceRange.to) >= dataMin;
+
+        if (saved.autoScale === false && manualRangeFitsData) {
             priceScale.applyOptions({ autoScale: false });
             priceScale.setVisibleRange({ from: Number(priceRange.from), to: Number(priceRange.to) });
 
@@ -1998,8 +2026,12 @@ export class ChartWorkspace {
             if (this.viewMode !== 'free') {
                 this.setViewMode('free');
             }
-        } else if (saved.autoScale === true) {
+        } else if (saved.autoScale === true || saved.autoScale === false) {
             priceScale.applyOptions({ autoScale: true });
+
+            if (saved.autoScale === false && this.viewMode !== 'auto') {
+                this.setViewMode('auto');
+            }
         }
 
         return true;

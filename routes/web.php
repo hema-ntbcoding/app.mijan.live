@@ -17,6 +17,7 @@ Route::get('/', function () {
 Route::middleware('auth')->prefix('chart/data')->name('chart.data.')->group(function () {
     Route::get('/instruments', [ChartDataController::class, 'instruments'])->name('instruments');
     Route::get('/candles', [ChartDataController::class, 'candles'])->name('candles');
+    Route::get('/live', [ChartDataController::class, 'live'])->name('live');
 
     // Personal chart drawings (drawing engine persistence)
     Route::get('/drawings', [ChartDrawingController::class, 'index'])->name('drawings.index');

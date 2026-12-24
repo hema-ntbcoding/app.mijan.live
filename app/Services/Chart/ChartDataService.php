@@ -9,6 +9,7 @@ use App\Models\MarketQuote;
 use App\Models\Symbol;
 use App\Models\User;
 use App\Services\MarketData\DTO\CandleData;
+use App\Services\MarketData\MarketOnDemandService;
 use App\Services\MarketData\TimeframeAggregator;
 use App\Support\MarketData\Timeframe;
 use Carbon\CarbonImmutable;
@@ -22,7 +23,10 @@ use InvalidArgumentException;
  */
 class ChartDataService
 {
-    public function __construct(protected TimeframeAggregator $aggregator) {}
+    public function __construct(
+        protected TimeframeAggregator $aggregator,
+        protected MarketOnDemandService $onDemand,
+    ) {}
 
     /**
      * Instruments + timeframes available for the chart picker.
@@ -106,6 +110,7 @@ class ChartDataService
         int $limit = 300,
         ?CarbonInterface $before = null,
         ?User $user = null,
+        bool $ensureHistory = true,
     ): array {
         [$type, $id] = $this->parseKey($instrumentKey);
 
@@ -120,6 +125,10 @@ class ChartDataService
 
             if (! $symbol) {
                 throw new InvalidArgumentException("Unknown instrument [{$instrumentKey}].");
+            }
+
+            if ($ensureHistory && ! $beforeUtc) {
+                $this->onDemand->ensureHistory($symbol);
             }
 
             $to = $beforeUtc ? $beforeUtc->subSecond() : CarbonImmutable::now('UTC');

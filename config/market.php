@@ -79,6 +79,28 @@ return [
     ],
 
     /*
+    | Chart on-demand data: auto backfill when a symbol is first opened, then live poll
+    | while the chart is open. Enabled per provider so existing local-only charts stay untouched.
+    */
+    'on_demand' => [
+        'enabled' => (bool) env('MARKET_ON_DEMAND_ENABLED', true),
+        'sources' => array_values(array_filter(array_map(
+            'trim',
+            explode(',', (string) env('MARKET_ON_DEMAND_SOURCES', 'fyers'))
+        ))),
+        // History pulled the first time an empty symbol is opened.
+        'lookback_days' => (int) env('MARKET_ON_DEMAND_LOOKBACK_DAYS', 7),
+        // Safety cap for the inline on-demand backfill.
+        'max_chunks' => (int) env('MARKET_ON_DEMAND_MAX_CHUNKS', 20),
+        // How long before an empty symbol may be retried (also throttles failed provider attempts).
+        'cooldown_seconds' => (int) env('MARKET_ON_DEMAND_COOLDOWN', 60),
+        // Existing history older than this gets an incremental catch-up before polling.
+        'stale_after_minutes' => (int) env('MARKET_ON_DEMAND_STALE_MINUTES', 60),
+        // Minimum gap between chart live polls hitting the provider.
+        'live_refresh_seconds' => (int) env('MARKET_ON_DEMAND_LIVE_REFRESH', 4),
+    ],
+
+    /*
     | Synthetic dataset engine tuning (Step 6).
     */
     'datasets' => [
