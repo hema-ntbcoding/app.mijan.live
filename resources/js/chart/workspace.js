@@ -497,7 +497,7 @@ export class ChartWorkspace {
     // ---------------------------------------------------------------- AI action API (chart tool layer)
 
     /**
-     * Snapshot of instrument / timeframe / visible candles / drawings that an AI copilot can use
+     * Snapshot of instrument / timeframe / visible candles / drawings that the Trader Bot can use
      * to plan markings. Returned objects are plain serializable data (safe to send to providers).
      */
     getChartContext({ includeDrawings = true } = {}) {

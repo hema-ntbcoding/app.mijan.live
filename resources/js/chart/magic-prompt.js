@@ -56,10 +56,8 @@ export class MagicPromptBox {
         this.symbolLabelEl = this.layer?.querySelector('[data-ai-context-symbol-label]');
         this.timeframeLabelEl = this.layer?.querySelector('[data-ai-context-timeframe-label]');
         this.welcomeTitleEl = this.layer?.querySelector('[data-ai-welcome-title]');
-        this.welcomeFocusEls = [...(this.layer?.querySelectorAll('[data-ai-welcome-focus]') || [])];
         this.suggestionButtons = [...(this.layer?.querySelectorAll('[data-ai-suggestion]') || [])];
         this.userName = (this.layer?.dataset.aiUserName || '').trim();
-        this.userRole = (this.layer?.dataset.aiUserRole || '').trim();
 
         this.isOpen = false;
         this.isMaximized = false;
@@ -220,7 +218,7 @@ export class MagicPromptBox {
         this.input?.addEventListener('blur', () => {
             if (!this.thinking && !this.isReactiveState(this.mascot?.dataset.state)) {
                 this.setMascotState('idle');
-                this.setStatus(`${this.personalStatus()} · built-in tools`);
+                this.setStatus('Built-in tools');
             }
         });
         this.stopBtn?.addEventListener('click', () => this.stopThinking());
@@ -359,7 +357,7 @@ export class MagicPromptBox {
         this.syncContext();
         this.applyPromptLayout();
         this.setMascotState('listening');
-        this.setStatus(`${this.personalStatus()} · ready`);
+        this.setStatus('Ready');
 
         if (!this.isMobile()) {
             window.requestAnimationFrame(() => this.input?.focus({ preventScroll: true }));
@@ -382,7 +380,7 @@ export class MagicPromptBox {
         this.mascot.setAttribute('aria-expanded', 'false');
         this.layer.classList.remove('is-prompt-open');
         this.setMascotState('idle');
-        this.setStatus(`${this.personalStatus()} · built-in tools`);
+        this.setStatus('Built-in tools');
 
         if (focusMascot) {
             this.mascot.focus({ preventScroll: true });
@@ -495,10 +493,6 @@ export class MagicPromptBox {
         return 'Hello';
     }
 
-    personalStatus() {
-        return this.userName ? `${this.userName}'s chart copilot` : 'Chart copilot';
-    }
-
     syncWelcome(symbol = '', timeframe = '') {
         if (!this.layer) {
             return;
@@ -517,10 +511,6 @@ export class MagicPromptBox {
             ? `${cleanSymbol}${cleanTimeframe ? ` · ${cleanTimeframe}` : ''}`
             : (cleanTimeframe ? `chart · ${cleanTimeframe}` : 'your chart');
         const chartLabel = cleanSymbol ? `${cleanSymbol} chart` : 'chart';
-
-        this.welcomeFocusEls.forEach((el) => {
-            el.textContent = focus;
-        });
 
         this.suggestionButtons.forEach((button) => {
             const template = button.dataset.aiSuggestionTemplate;
@@ -541,8 +531,8 @@ export class MagicPromptBox {
 
         if (this.input) {
             this.input.placeholder = this.userName
-                ? `Ask Mijan AI, ${this.userName}…`
-                : 'Ask Mijan AI to mark, scan or explain…';
+                ? `Ask Trader Bot, ${this.userName}…`
+                : 'Ask Trader Bot…';
         }
     }
 
@@ -580,7 +570,7 @@ export class MagicPromptBox {
 
         const listening = this.isOpen && document.activeElement === this.input;
         this.setMascotState(listening ? 'listening' : 'idle');
-        this.setStatus(listening ? 'Listening…' : `${this.personalStatus()} · built-in tools`);
+        this.setStatus(listening ? 'Listening…' : 'Built-in tools');
     }
 
     clearReactTimer() {
@@ -714,7 +704,7 @@ export class MagicPromptBox {
                 happy: 'Hi! Need a hand?',
                 excited: 'Ooh, let’s mark it!',
             };
-            this.setStatus(statuses[next] || `${this.personalStatus()} · built-in tools`);
+            this.setStatus(statuses[next] || 'Built-in tools');
         }
 
         this.scheduleReactiveIdle(1400);
@@ -1232,7 +1222,7 @@ export class MagicPromptBox {
         this.streamingReply = null;
         this.thinking = false;
         this.setMascotState('success');
-        this.setStatus('Mijan AI · ready');
+        this.setStatus('Ready');
         this.syncComposer();
         this.scrollMessagesToBottom();
         clearTimeout(this.stateResetTimer);
@@ -1319,7 +1309,7 @@ export class MagicPromptBox {
             this.typingEl = null;
             this.streamingReply = null;
             this.setMascotState(this.isOpen ? 'listening' : 'idle');
-            this.setStatus(`Stopped · ${this.personalStatus()}`);
+            this.setStatus('Stopped');
             this.scrollMessagesToBottom();
         } else if (silent) {
             this.typingEl?.remove();
@@ -1427,7 +1417,7 @@ export class MagicPromptBox {
         this.syncContext();
         this.syncComposer();
         this.setMascotState(this.isOpen ? 'listening' : 'idle');
-        this.setStatus(`${this.personalStatus()} · built-in tools`);
+        this.setStatus('Built-in tools');
 
         if (this.messagesEl) {
             this.messagesEl.scrollTop = 0;

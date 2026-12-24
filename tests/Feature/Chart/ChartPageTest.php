@@ -132,16 +132,15 @@ class ChartPageTest extends TestCase
             ->get('/trader/chart')
             ->assertOk()
             ->assertSee('data-ai-user-name="Rahul"', false)
-            ->assertSee('data-ai-user-role="Trader"', false)
-            ->assertSee('data-ai-user-currency="USD"', false)
             ->assertSee('ai-welcome__avatar-core">RS</span>', false)
             ->assertSee('Hi Rahul')
-            ->assertSee('Trader account')
-            ->assertSee('Since '.$trader->created_at->format('M Y'))
-            ->assertSee('Quick scans for you')
-            ->assertSee('Private to your account')
+            ->assertSee('Trader Bot · ready to help')
+            ->assertSee('<span class="ai-prompt__badge">Trader Bot</span>', false)
+            ->assertSee('Ask Trader Bot, Rahul…')
             ->assertSee('data-ai-welcome-title', false)
-            ->assertSee('data-ai-suggestion-template="Mark FVG zones on the visible {chart}"', false);
+            ->assertSee('data-ai-suggestion-template="Mark FVG zones on the visible {chart}"', false)
+            ->assertDontSee('copilot', false)
+            ->assertDontSee('Trader account');
     }
 
     public function test_admin_can_open_the_chart_page(): void

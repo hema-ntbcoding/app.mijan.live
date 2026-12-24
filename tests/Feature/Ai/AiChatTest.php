@@ -254,6 +254,8 @@ class AiChatTest extends TestCase
                 && array_key_exists('temperature', $data)
                 && ! array_key_exists('tools', $data)
                 && str_contains($system, 'You are Mijan AI')
+                && str_contains($system, 'Trader Bot')
+                && ! str_contains(strtolower($system), 'copilot')
                 && str_contains($system, '## Scope lock')
                 && str_contains($system, 'REFUSE every other request')
                 && str_contains($system, 'Address them naturally by their first name')

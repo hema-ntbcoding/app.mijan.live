@@ -23,7 +23,7 @@ export function getChartWorkspace() {
 }
 
 if (typeof window !== 'undefined') {
-    // Integration hook for AI copilot / automation scripts (workspace exposes runAiAction).
+    // Integration hook for Trader Bot / automation scripts (workspace exposes runAiAction).
     window.mijanChart = Object.freeze({ getWorkspace: getChartWorkspace });
 }
 
