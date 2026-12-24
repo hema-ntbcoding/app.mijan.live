@@ -15,6 +15,9 @@ class ChartDrawing extends Model
         'points',
         'settings',
         'timeframe',
+        'source',
+        'group_id',
+        'label',
     ];
 
     protected function casts(): array
@@ -47,6 +50,10 @@ class ChartDrawing extends Model
             ], $this->points ?? []),
             'settings' => (object) ($this->settings ?? []),
             'timeframe' => $this->timeframe,
+            'source' => $this->source ?: 'user',
+            'group_id' => $this->group_id,
+            'label' => $this->label,
+            'created_at' => $this->created_at?->toIso8601String(),
         ];
     }
 }

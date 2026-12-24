@@ -24,10 +24,27 @@ class ChartDrawingController extends Controller
     {
         $drawing = $service->create(
             $request->user(),
-            $request->only(['instrument_key', 'tool', 'points', 'settings', 'timeframe']),
+            $request->only(['instrument_key', 'tool', 'points', 'settings', 'timeframe', 'source', 'group_id', 'label']),
         );
 
         return response()->json(['drawing' => $drawing], 201);
+    }
+
+    public function batchStore(Request $request, DrawingService $service): JsonResponse
+    {
+        $drawings = $service->createBatch(
+            $request->user(),
+            $request->only(['instrument_key', 'drawings', 'source', 'group_id', 'label']),
+        );
+
+        return response()->json(['drawings' => $drawings], 201);
+    }
+
+    public function batchDestroy(Request $request, DrawingService $service): JsonResponse
+    {
+        $deleted = $service->deleteBatch($request->user(), $request->only(['ids']));
+
+        return response()->json(['deleted' => $deleted]);
     }
 
     public function update(Request $request, int $drawing, DrawingService $service): JsonResponse
@@ -35,7 +52,7 @@ class ChartDrawingController extends Controller
         $payload = $service->update(
             $request->user(),
             $drawing,
-            $request->only(['points', 'settings', 'timeframe']),
+            $request->only(['points', 'settings', 'timeframe', 'source', 'group_id', 'label']),
         );
 
         return response()->json(['drawing' => $payload]);

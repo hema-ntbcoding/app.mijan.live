@@ -7,6 +7,7 @@ use App\Models\ChartDrawing;
 use App\Models\User;
 use App\Services\MarketData\Exceptions\UnsupportedTimeframeException;
 use App\Support\MarketData\Timeframe;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
 /**
@@ -22,6 +23,8 @@ class DrawingService
     private const MAX_FIB_LEVELS = 24;
 
     private const FIB_LEVEL_LIMIT = 100.0;
+
+    private const MAX_BATCH_SIZE = 100;
 
     /**
      * @return array<int, array<string, mixed>>
@@ -50,6 +53,7 @@ class DrawingService
         $points = $this->sanitizePoints($tool, $data['points'] ?? null);
         $settings = $this->sanitizeSettings($tool, $data['settings'] ?? []);
         $timeframe = $this->normalizeTimeframe($data['timeframe'] ?? null);
+        $meta = $this->sanitizeMeta($data);
 
         $max = max(1, (int) config('market.chart.drawings.max_per_instrument', 500));
         $existing = ChartDrawing::query()
@@ -70,9 +74,106 @@ class DrawingService
             'points' => $points,
             'settings' => $settings,
             'timeframe' => $timeframe,
+            ...$meta,
         ]);
 
         return $drawing->toPayload();
+    }
+
+    /**
+     * Create several drawings atomically (used by AI markings and future bulk tools).
+     *
+     * @param  array<string, mixed>  $data
+     * @return array<int, array<string, mixed>>
+     */
+    public function createBatch(User $user, array $data): array
+    {
+        $instrumentKey = $this->assertInstrumentKey(is_string($data['instrument_key'] ?? null) ? $data['instrument_key'] : '');
+        $drawings = $data['drawings'] ?? null;
+
+        if (! is_array($drawings) || ! array_is_list($drawings) || count($drawings) === 0) {
+            throw ValidationException::withMessages(['drawings' => 'Drawings must be a non-empty list.']);
+        }
+
+        if (count($drawings) > self::MAX_BATCH_SIZE) {
+            throw ValidationException::withMessages(['drawings' => 'A batch can contain at most '.self::MAX_BATCH_SIZE.' drawings.']);
+        }
+
+        $rows = [];
+        $defaultMeta = array_intersect_key($data, array_flip(['source', 'group_id', 'label']));
+
+        foreach ($drawings as $index => $item) {
+            if (! is_array($item)) {
+                throw ValidationException::withMessages(["drawings.{$index}" => 'Each drawing must be an object.']);
+            }
+
+            $tool = $this->parseTool($item['tool'] ?? null);
+            $points = $this->sanitizePoints($tool, $item['points'] ?? null);
+            $settings = $this->sanitizeSettings($tool, is_array($item['settings'] ?? null) ? $item['settings'] : []);
+            $timeframe = $this->normalizeTimeframe($item['timeframe'] ?? null);
+
+            $metaData = array_merge($defaultMeta, array_intersect_key($item, array_flip(['source', 'group_id', 'label'])));
+            $meta = $this->sanitizeMeta($metaData);
+
+            $rows[] = compact('tool', 'points', 'settings', 'timeframe') + $meta;
+        }
+
+        $max = max(1, (int) config('market.chart.drawings.max_per_instrument', 500));
+        $existing = ChartDrawing::query()
+            ->where('user_id', $user->id)
+            ->where('instrument_key', $instrumentKey)
+            ->count();
+
+        if ($existing + count($rows) > $max) {
+            throw ValidationException::withMessages([
+                'instrument_key' => 'Drawing limit reached ('.$max.' drawings per instrument).',
+            ]);
+        }
+
+        $created = DB::transaction(function () use ($user, $instrumentKey, $rows) {
+            $result = [];
+
+            foreach ($rows as $row) {
+                $result[] = ChartDrawing::create([
+                    'user_id' => $user->id,
+                    'instrument_key' => $instrumentKey,
+                    ...$row,
+                ]);
+            }
+
+            return $result;
+        });
+
+        return array_map(fn (ChartDrawing $drawing) => $drawing->toPayload(), $created);
+    }
+
+    /**
+     * Delete a batch of owned drawings and return how many were removed.
+     *
+     * @param  array<string, mixed>  $data
+     */
+    public function deleteBatch(User $user, array $data): int
+    {
+        $ids = $data['ids'] ?? null;
+
+        if (! is_array($ids) || ! array_is_list($ids) || count($ids) === 0 || count($ids) > self::MAX_BATCH_SIZE) {
+            throw ValidationException::withMessages(['ids' => 'IDs must be a list of 1-'.self::MAX_BATCH_SIZE.' drawing ids.']);
+        }
+
+        $clean = [];
+
+        foreach ($ids as $id) {
+            if (! is_numeric($id) || (int) $id <= 0) {
+                throw ValidationException::withMessages(['ids' => 'Every drawing id must be a positive integer.']);
+            }
+
+            $clean[] = (int) $id;
+        }
+
+        return ChartDrawing::query()
+            ->where('user_id', $user->id)
+            ->whereIn('id', array_values(array_unique($clean)))
+            ->delete();
     }
 
     /**
@@ -95,11 +196,22 @@ class DrawingService
             ? $this->normalizeTimeframe($data['timeframe'])
             : $drawing->timeframe;
 
-        $drawing->fill([
+        $updates = [
             'points' => $points,
             'settings' => $settings,
             'timeframe' => $timeframe,
-        ])->save();
+        ];
+
+        if (array_intersect_key($data, array_flip(['source', 'group_id', 'label'])) !== []) {
+            $updates = array_merge($updates, $this->sanitizeMeta([
+                'source' => $drawing->source ?: 'user',
+                'group_id' => $drawing->group_id,
+                'label' => $drawing->label,
+                ...array_intersect_key($data, array_flip(['source', 'group_id', 'label'])),
+            ]));
+        }
+
+        $drawing->fill($updates)->save();
 
         return $drawing->refresh()->toPayload();
     }
@@ -299,6 +411,30 @@ class DrawingService
             $clean[$flagKey] = $flag;
         }
 
+        if (in_array($tool->value, ['fvg_zone', 'candle_marker'], true)) {
+            if (array_key_exists('direction', $settings)) {
+                $allowedDirections = $tool === DrawingTool::FvgZone ? ['bullish', 'bearish'] : ['bullish', 'bearish', 'neutral'];
+
+                if (! is_string($settings['direction']) || ! in_array($settings['direction'], $allowedDirections, true)) {
+                    throw ValidationException::withMessages(['settings.direction' => 'Direction must be one of: '.implode(', ', $allowedDirections).'.']);
+                }
+
+                $clean['direction'] = $settings['direction'];
+            }
+
+            foreach (['label' => 80, 'pattern' => 60] as $textKey => $limit) {
+                if (! array_key_exists($textKey, $settings) || $settings[$textKey] === null) {
+                    continue;
+                }
+
+                if (! is_string($settings[$textKey]) || mb_strlen(trim($settings[$textKey])) > $limit) {
+                    throw ValidationException::withMessages(["settings.{$textKey}" => ucfirst($textKey)." must be a string up to {$limit} characters."]);
+                }
+
+                $clean[$textKey] = trim($settings[$textKey]);
+            }
+        }
+
         if (array_key_exists('fontSize', $settings) && $settings['fontSize'] !== null) {
             $size = filter_var($settings['fontSize'], FILTER_VALIDATE_INT);
 
@@ -363,6 +499,45 @@ class DrawingService
         }
 
         return $clean;
+    }
+
+    /**
+     * @param  array<string, mixed>  $data
+     * @return array{source: string, group_id: ?string, label: ?string}
+     */
+    protected function sanitizeMeta(array $data): array
+    {
+        $source = $data['source'] ?? 'user';
+
+        if (! is_string($source) || ! in_array($source, ['user', 'ai'], true)) {
+            throw ValidationException::withMessages(['source' => 'Source must be user or ai.']);
+        }
+
+        $groupId = $data['group_id'] ?? null;
+
+        if ($groupId !== null) {
+            if (! is_string($groupId) || trim($groupId) === '' || mb_strlen(trim($groupId)) > 64) {
+                throw ValidationException::withMessages(['group_id' => 'Group id must be a string up to 64 characters.']);
+            }
+
+            $groupId = trim($groupId);
+        }
+
+        $label = $data['label'] ?? null;
+
+        if ($label !== null) {
+            if (! is_string($label) || mb_strlen(trim($label)) > 120) {
+                throw ValidationException::withMessages(['label' => 'Label must be a string up to 120 characters.']);
+            }
+
+            $label = trim($label);
+        }
+
+        return [
+            'source' => $source,
+            'group_id' => $groupId,
+            'label' => $label === '' ? null : $label,
+        ];
     }
 
     protected function normalizeTimeframe(mixed $value): ?string

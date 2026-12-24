@@ -21,6 +21,8 @@ Route::middleware('auth')->prefix('chart/data')->name('chart.data.')->group(func
     // Personal chart drawings (drawing engine persistence)
     Route::get('/drawings', [ChartDrawingController::class, 'index'])->name('drawings.index');
     Route::post('/drawings', [ChartDrawingController::class, 'store'])->name('drawings.store');
+    Route::post('/drawings/batch', [ChartDrawingController::class, 'batchStore'])->name('drawings.batch.store');
+    Route::delete('/drawings/batch', [ChartDrawingController::class, 'batchDestroy'])->name('drawings.batch.destroy');
     Route::put('/drawings/{drawing}', [ChartDrawingController::class, 'update'])->name('drawings.update');
     Route::delete('/drawings/{drawing}', [ChartDrawingController::class, 'destroy'])->name('drawings.destroy');
 });

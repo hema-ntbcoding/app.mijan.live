@@ -18,6 +18,8 @@ export const DRAWING_TOOLS = {
     circle: { label: 'Ellipse', points: 2, color: '#a855f7', width: 2 },
     brush: { label: 'Pencil', points: 0, minPoints: 2, color: '#0f172a', width: 1 },
     pin_point: { label: 'Pin point', points: 1, color: '#0891b2', width: 1 },
+    fvg_zone: { label: 'FVG zone', points: 2, color: '#10b981', width: 1 },
+    candle_marker: { label: 'Candle marker', points: 1, color: '#f59e0b', width: 1 },
     text: { label: 'Text note', points: 1, color: '#2563eb' },
 };
 
@@ -82,6 +84,8 @@ export const TOOL_STYLE = {
     circle: { color: true, width: true, fill: true },
     brush: { color: true, width: true },
     pin_point: { color: true, pin: true },
+    fvg_zone: { color: true, width: true, fill: true, aiMarker: true },
+    candle_marker: { color: true, width: true, aiMarker: true },
     text: { color: true, text: true, fontSize: true },
 };
 
@@ -105,6 +109,8 @@ export const TOOL_COORDS = {
     rectangle: [{ label: 'Point 1', price: true, time: true }, { label: 'Point 2', price: true, time: true }],
     circle: [{ label: 'Point 1', price: true, time: true }, { label: 'Point 2', price: true, time: true }],
     pin_point: [{ label: 'Pin', price: true, time: true }],
+    fvg_zone: [{ label: 'Start', price: true, time: true }, { label: 'End', price: true, time: true }],
+    candle_marker: [{ label: 'Candle', price: true, time: true }],
     text: [{ label: 'Position', price: true, time: true }],
 };
 
@@ -165,6 +171,14 @@ export function defaultSettings(tool) {
         };
     }
 
+    if (tool === 'fvg_zone') {
+        return { ...base, direction: 'bullish', fill: true, label: '' };
+    }
+
+    if (tool === 'candle_marker') {
+        return { ...base, direction: 'neutral', pattern: '', label: '' };
+    }
+
     return base;
 }
 
@@ -198,6 +212,10 @@ export function normalizeDrawing(raw) {
         points,
         settings: raw.settings && typeof raw.settings === 'object' ? { ...raw.settings } : {},
         timeframe: raw.timeframe || null,
+        source: raw.source === 'ai' ? 'ai' : 'user',
+        group_id: raw.group_id ?? null,
+        label: raw.label ?? null,
+        created_at: raw.created_at ?? null,
     };
 }
 

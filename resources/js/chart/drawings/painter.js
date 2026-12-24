@@ -10,7 +10,7 @@ export const TEXT_PADDING_Y = 5;
 const PROFIT = { line: '#10b981' };
 const LOSS = { line: '#f43f5e' };
 
-const TWO_POINT_TOOLS = ['trend_line', 'price_range', 'fib_retracement', 'rectangle', 'circle'];
+const TWO_POINT_TOOLS = ['trend_line', 'price_range', 'fib_retracement', 'rectangle', 'circle', 'fvg_zone'];
 
 /**
  * Minimum anchors needed before a tool can draw anything (draft previews may be partial).
@@ -876,6 +876,185 @@ function paintPinPoint(ctx, drawing, point, color, env) {
 
 // ------------------------------------------------------------------ public API
 
+// ------------------------------------------------------------------ AI-friendly markings
+
+function compactLabel(value, maxLength = 26) {
+    const text = typeof value === 'string' ? value.trim() : '';
+
+    return text.length > maxLength ? `${text.slice(0, maxLength - 1)}…` : text;
+}
+
+export function aiMarkerColor(drawing) {
+    const settings = drawing.settings || {};
+
+    if (/^#[0-9a-fA-F]{6}$/.test(settings.color || '')) {
+        return settings.color;
+    }
+
+    if (settings.direction === 'bearish') {
+        return '#f43f5e';
+    }
+
+    if (settings.direction === 'bullish') {
+        return '#10b981';
+    }
+
+    return drawing.tool === 'candle_marker' ? '#f59e0b' : '#10b981';
+}
+
+export function fvgLabelText(drawing) {
+    const settings = drawing.settings || {};
+    const arrow = settings.direction === 'bearish' ? '▼' : '▲';
+    const direction = settings.direction === 'bearish' ? 'Bearish FVG' : 'Bullish FVG';
+    const label = compactLabel(settings.label);
+
+    return `${arrow} ${direction}${label ? ` · ${label}` : ''}`;
+}
+
+export function fvgLabelLayout(ctx, drawing, points, env) {
+    const boxLeft = Math.min(points[0].x, points[1].x);
+    const boxRight = Math.max(points[0].x, points[1].x);
+    const boxTop = Math.min(points[0].y, points[1].y);
+    const boxBottom = Math.max(points[0].y, points[1].y);
+    const text = fvgLabelText(drawing);
+
+    ctx.font = `700 10px ${FONT_STACK}`;
+
+    const width = ctx.measureText(text).width + 12;
+    const height = 17;
+    const left = clamp(Math.max(boxLeft, 0) + 6, 2, Math.max(2, env.paneWidth - width - 2));
+    const preferredTop = boxTop + 6;
+    const top = clamp(preferredTop + height > boxBottom ? boxTop - height - 4 : preferredTop, 2, Math.max(2, env.paneHeight - height - 2));
+
+    return { x: left, y: top, w: width, h: height, text, boxLeft, boxRight, boxTop, boxBottom };
+}
+
+function paintFvgZone(ctx, drawing, points, env, lineWidth, fill, state) {
+    const color = aiMarkerColor(drawing);
+    const left = Math.min(points[0].x, points[1].x);
+    const right = Math.max(points[0].x, points[1].x);
+    const top = Math.min(points[0].y, points[1].y);
+    const bottom = Math.max(points[0].y, points[1].y);
+    const width = Math.max(0, right - left);
+    const height = Math.max(0, bottom - top);
+
+    ctx.save();
+
+    if (state.draft) {
+        ctx.setLineDash([5, 4]);
+    }
+
+    if (width >= 0.5 && height >= 0.5) {
+        if (fill) {
+            ctx.fillStyle = hexToRgba(color, 0.14);
+            ctx.fillRect(left, top, width, height);
+        }
+
+        ctx.strokeStyle = hexToRgba(color, 0.78);
+        ctx.lineWidth = lineWidth;
+        ctx.strokeRect(left, top, width, height);
+        ctx.setLineDash([]);
+        ctx.strokeStyle = hexToRgba(color, 0.98);
+        ctx.lineWidth = Math.max(1, lineWidth);
+        ctx.beginPath();
+        ctx.moveTo(left, top + 0.5);
+        ctx.lineTo(right, top + 0.5);
+        ctx.moveTo(left, bottom - 0.5);
+        ctx.lineTo(right, bottom - 0.5);
+        ctx.stroke();
+    }
+
+    const label = fvgLabelLayout(ctx, drawing, points, env);
+
+    roundRectPath(ctx, label.x, label.y, label.w, label.h, 4);
+    ctx.fillStyle = hexToRgba(color, 0.94);
+    ctx.fill();
+    ctx.font = `700 10px ${FONT_STACK}`;
+    ctx.fillStyle = '#ffffff';
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(label.text, label.x + 6, label.y + label.h / 2 + 0.5);
+
+    ctx.restore();
+}
+
+export function candleMarkerText(drawing) {
+    const settings = drawing.settings || {};
+    const arrow = settings.direction === 'bullish' ? '▲' : settings.direction === 'bearish' ? '▼' : '◆';
+    const label = compactLabel(settings.label);
+    const pattern = compactLabel(settings.pattern, 18);
+    let text = label || pattern || 'Pattern';
+
+    if (label && pattern && label.toLowerCase() !== pattern.toLowerCase()) {
+        text += ` · ${pattern}`;
+    }
+
+    return `${arrow} ${text}`;
+}
+
+export function candleMarkerLayout(ctx, drawing, point, env) {
+    const text = candleMarkerText(drawing);
+
+    ctx.font = `700 10px ${FONT_STACK}`;
+
+    const width = ctx.measureText(text).width + 12;
+    const height = 17;
+    const left = clamp(point.x + 12, 2, Math.max(2, env.paneWidth - width - 2));
+    const top = clamp(point.y - 30, 2, Math.max(2, env.paneHeight - height - 2));
+
+    return { x: left, y: top, w: width, h: height, text };
+}
+
+function paintCandleMarker(ctx, drawing, point, env) {
+    const color = aiMarkerColor(drawing);
+    const settings = drawing.settings || {};
+    const label = candleMarkerLayout(ctx, drawing, point, env);
+    const anchorX = point.x;
+    const anchorY = point.y;
+
+    ctx.save();
+    ctx.strokeStyle = hexToRgba(color, 0.85);
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(anchorX, anchorY);
+    ctx.lineTo(label.x + Math.min(8, label.w / 2), label.y + label.h);
+    ctx.stroke();
+
+    ctx.beginPath();
+
+    if (settings.direction === 'bullish') {
+        ctx.moveTo(anchorX, anchorY - 9);
+        ctx.lineTo(anchorX + 6, anchorY + 4);
+        ctx.lineTo(anchorX - 6, anchorY + 4);
+    } else if (settings.direction === 'bearish') {
+        ctx.moveTo(anchorX, anchorY + 9);
+        ctx.lineTo(anchorX + 6, anchorY - 4);
+        ctx.lineTo(anchorX - 6, anchorY - 4);
+    } else {
+        ctx.moveTo(anchorX, anchorY - 5);
+        ctx.lineTo(anchorX + 5, anchorY);
+        ctx.lineTo(anchorX, anchorY + 5);
+        ctx.lineTo(anchorX - 5, anchorY);
+    }
+
+    ctx.closePath();
+    ctx.fillStyle = color;
+    ctx.fill();
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+
+    roundRectPath(ctx, label.x, label.y, label.w, label.h, 4);
+    ctx.fillStyle = hexToRgba(color, 0.96);
+    ctx.fill();
+    ctx.font = `700 10px ${FONT_STACK}`;
+    ctx.fillStyle = '#ffffff';
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(label.text, label.x + 6, label.y + label.h / 2 + 0.5);
+    ctx.restore();
+}
+
 /**
  * Paint one drawing on the pane canvas.
  *
@@ -931,6 +1110,12 @@ export function paintDrawing(ctx, drawing, env, state = {}) {
             break;
         case 'pin_point':
             paintPinPoint(ctx, drawing, points[0], color, env);
+            break;
+        case 'fvg_zone':
+            paintFvgZone(ctx, drawing, points, env, lineWidth, fill, state);
+            break;
+        case 'candle_marker':
+            paintCandleMarker(ctx, drawing, points[0], env);
             break;
         case 'text':
             paintText(ctx, drawing, points[0], color);

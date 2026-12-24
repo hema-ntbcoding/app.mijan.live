@@ -16,6 +16,17 @@ function pruneDetached() {
 /**
  * Initialise every chart workspace that is not mounted yet (initial load + Livewire navigation).
  */
+export function getChartWorkspace() {
+    pruneDetached();
+
+    return instances[0] || document.querySelector('[data-chart-workspace]')?.chartWorkspace || null;
+}
+
+if (typeof window !== 'undefined') {
+    // Integration hook for AI copilot / automation scripts (workspace exposes runAiAction).
+    window.mijanChart = Object.freeze({ getWorkspace: getChartWorkspace });
+}
+
 export function initChartWorkspaces() {
     pruneDetached();
 

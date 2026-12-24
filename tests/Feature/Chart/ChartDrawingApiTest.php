@@ -89,6 +89,8 @@ class ChartDrawingApiTest extends TestCase
             ['tool' => 'short_position', 'points' => [$twoPoints[0]], 'status' => 422],
             ['tool' => 'fib_retracement', 'points' => $threePoints, 'status' => 422],
             ['tool' => 'pin_point', 'points' => $twoPoints, 'status' => 422],
+            ['tool' => 'fvg_zone', 'points' => [$twoPoints[0]], 'status' => 422],
+            ['tool' => 'candle_marker', 'points' => $twoPoints, 'status' => 422],
             ['tool' => 'rectangle', 'points' => $threePoints, 'status' => 422],
             ['tool' => 'circle', 'points' => [$twoPoints[0]], 'status' => 422],
             ['tool' => 'brush', 'points' => [$twoPoints[0]], 'status' => 422],
@@ -105,6 +107,8 @@ class ChartDrawingApiTest extends TestCase
             ['tool' => 'horizontal_line', 'points' => [$twoPoints[0]]],
             ['tool' => 'vertical_line', 'points' => [$twoPoints[0]]],
             ['tool' => 'pin_point', 'points' => [$twoPoints[0]]],
+            ['tool' => 'fvg_zone', 'points' => $twoPoints],
+            ['tool' => 'candle_marker', 'points' => [$twoPoints[0]]],
             ['tool' => 'brush', 'points' => $threePoints],
             ['tool' => 'long_position', 'points' => $threePoints],
             ['tool' => 'short_position', 'points' => $threePoints],
@@ -497,5 +501,146 @@ class ChartDrawingApiTest extends TestCase
         $this->actingAs($this->trader)
             ->postJson(route('chart.data.drawings.store'), $this->payload(['instrument_key' => 'dataset:7']))
             ->assertCreated();
+    }
+
+    public function test_ai_can_batch_create_marked_drawings_with_metadata(): void
+    {
+        $response = $this->actingAs($this->trader)->postJson(route('chart.data.drawings.batch.store'), [
+            'instrument_key' => 'symbol:2',
+            'source' => 'ai',
+            'group_id' => 'scan-fvg-1',
+            'drawings' => [
+                [
+                    'tool' => 'fvg_zone',
+                    'points' => [
+                        ['time' => 1766610000, 'price' => 100.5],
+                        ['time' => 1766613600, 'price' => 102.25],
+                    ],
+                    'settings' => ['direction' => 'bullish', 'label' => 'FVG 0.5', 'fill' => true],
+                    'timeframe' => '5m',
+                    'label' => 'Bullish FVG',
+                ],
+                [
+                    'tool' => 'candle_marker',
+                    'points' => [['time' => 1766610600, 'price' => 101]],
+                    'settings' => ['direction' => 'bearish', 'pattern' => 'hammer', 'label' => 'Hammer'],
+                ],
+            ],
+        ]);
+
+        $response->assertCreated()->assertJsonCount(2, 'drawings')
+            ->assertJsonPath('drawings.0.tool', 'fvg_zone')
+            ->assertJsonPath('drawings.0.source', 'ai')
+            ->assertJsonPath('drawings.0.group_id', 'scan-fvg-1')
+            ->assertJsonPath('drawings.0.label', 'Bullish FVG')
+            ->assertJsonPath('drawings.0.settings.direction', 'bullish')
+            ->assertJsonPath('drawings.0.settings.label', 'FVG 0.5')
+            ->assertJsonPath('drawings.1.tool', 'candle_marker')
+            ->assertJsonPath('drawings.1.source', 'ai')
+            ->assertJsonPath('drawings.1.group_id', 'scan-fvg-1')
+            ->assertJsonPath('drawings.1.settings.direction', 'bearish')
+            ->assertJsonPath('drawings.1.settings.pattern', 'hammer');
+
+        $this->assertNotNull($response->json('drawings.0.created_at'));
+
+        $this->assertDatabaseHas('chart_drawings', [
+            'tool' => 'fvg_zone',
+            'source' => 'ai',
+            'group_id' => 'scan-fvg-1',
+            'label' => 'Bullish FVG',
+        ]);
+    }
+
+    public function test_batch_create_is_atomic_and_validates_ai_tool_settings(): void
+    {
+        $response = $this->actingAs($this->trader)->postJson(route('chart.data.drawings.batch.store'), [
+            'instrument_key' => 'symbol:2',
+            'drawings' => [
+                [
+                    'tool' => 'fvg_zone',
+                    'points' => [
+                        ['time' => 1766610000, 'price' => 100],
+                        ['time' => 1766613600, 'price' => 102],
+                    ],
+                    'settings' => ['direction' => 'sideways'],
+                ],
+            ],
+        ]);
+
+        $response->assertStatus(422)->assertJsonValidationErrors('settings.direction');
+        $this->assertDatabaseCount('chart_drawings', 0);
+
+        $this->actingAs($this->trader)->postJson(route('chart.data.drawings.batch.store'), [
+            'instrument_key' => 'symbol:2',
+            'drawings' => [
+                [
+                    'tool' => 'fvg_zone',
+                    'points' => [
+                        ['time' => 1766610000, 'price' => 100],
+                        ['time' => 1766613600, 'price' => 102],
+                    ],
+                    'settings' => ['direction' => 'bullish'],
+                ],
+                [
+                    'tool' => 'fvg_zone',
+                    'points' => [['time' => 1766610000, 'price' => 100]],
+                    'settings' => [],
+                ],
+            ],
+        ])->assertStatus(422)->assertJsonValidationErrors('points');
+
+        $this->assertDatabaseCount('chart_drawings', 0);
+    }
+
+    public function test_batch_delete_removes_only_owned_ids_and_update_can_restore_metadata(): void
+    {
+        $created = $this->actingAs($this->trader)->postJson(route('chart.data.drawings.batch.store'), [
+            'instrument_key' => 'symbol:2',
+            'source' => 'ai',
+            'group_id' => 'scan-1',
+            'drawings' => [
+                [
+                    'tool' => 'fvg_zone',
+                    'points' => [
+                        ['time' => 1766610000, 'price' => 100],
+                        ['time' => 1766613600, 'price' => 102],
+                    ],
+                    'settings' => ['direction' => 'bearish'],
+                ],
+                [
+                    'tool' => 'candle_marker',
+                    'points' => [['time' => 1766610600, 'price' => 101]],
+                    'settings' => ['direction' => 'neutral'],
+                ],
+            ],
+        ])->assertCreated();
+
+        $ids = collect($created->json('drawings'))->pluck('id')->all();
+
+        $other = User::factory()->create(['role' => 'trader']);
+        $foreign = $this->actingAs($other)->postJson(route('chart.data.drawings.store'), $this->payload())->assertCreated()->json('drawing.id');
+
+        $this->actingAs($this->trader)
+            ->putJson(route('chart.data.drawings.update', $ids[0]), [
+                'settings' => ['direction' => 'bullish', 'label' => 'Updated'],
+                'label' => 'Edited by AI',
+            ])
+            ->assertOk()
+            ->assertJsonPath('drawing.label', 'Edited by AI')
+            ->assertJsonPath('drawing.settings.direction', 'bullish');
+
+        $this->actingAs($this->trader)
+            ->deleteJson(route('chart.data.drawings.batch.destroy'), ['ids' => [$ids[0], $foreign]])
+            ->assertOk()
+            ->assertJsonPath('deleted', 1);
+
+        $this->assertDatabaseMissing('chart_drawings', ['id' => $ids[0]]);
+        $this->assertDatabaseHas('chart_drawings', ['id' => $ids[1]]);
+        $this->assertDatabaseHas('chart_drawings', ['id' => $foreign, 'user_id' => $other->id]);
+
+        $this->actingAs($this->trader)
+            ->postJson(route('chart.data.drawings.batch.store'), ['instrument_key' => 'symbol:2', 'drawings' => []])
+            ->assertStatus(422)
+            ->assertJsonValidationErrors('drawings');
     }
 }

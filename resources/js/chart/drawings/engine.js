@@ -1,8 +1,8 @@
-import { createDrawing, deleteDrawing, fetchDrawings, updateDrawing } from '../api';
+import { createDrawing, createDrawingsBatch, deleteDrawing, deleteDrawingsBatch, fetchDrawings, updateDrawing } from '../api';
 import { distance, distanceToSegment, pointInEllipse, pointInRect, pointInRectBox, pointToPolyline } from './geometry';
 import { DrawingLayer } from './layer';
 import { TimePriceMapper, projectPoints } from './mapper';
-import { handleIndexes, paintDrawing, paintHandles, pinPointLayout, textChipRect } from './painter';
+import { candleMarkerLayout, fvgLabelLayout, handleIndexes, paintDrawing, paintHandles, pinPointLayout, textChipRect } from './painter';
 import { DEFAULT_POSITION_AMOUNT, isPositionToolName, positionMetrics } from './position';
 import {
     CURSOR_TOOL,
@@ -103,9 +103,9 @@ export class DrawingEngine {
 
     // ------------------------------------------------------------------ lifecycle
 
-    async load(instrument) {
+    load(instrument) {
         if (!instrument || this.loadedInstrument === instrument) {
-            return;
+            return this.loadingPromise || Promise.resolve();
         }
 
         this.loadedInstrument = instrument;
@@ -116,21 +116,36 @@ export class DrawingEngine {
         this.emit();
         this.redraw();
 
-        try {
-            const payload = await fetchDrawings(this.host.apiUrl, instrument);
+        const run = (async () => {
+            try {
+                const payload = await fetchDrawings(this.host.apiUrl, instrument);
 
-            if (seq !== this.loadSeq || this.destroyed) {
-                return;
-            }
+                if (seq !== this.loadSeq || this.destroyed) {
+                    return;
+                }
 
-            this.drawings = (payload.drawings || []).map(normalizeDrawing);
-            this.redraw();
-            this.emit();
-        } catch (error) {
-            if (seq === this.loadSeq && !this.destroyed) {
-                this.host.notify?.(`Drawings load nahi hue: ${error.message || 'request failed'}`);
+                this.drawings = (payload.drawings || []).map(normalizeDrawing);
+                this.redraw();
+                this.emit();
+            } catch (error) {
+                if (seq === this.loadSeq && !this.destroyed) {
+                    this.host.notify?.(`Drawings load nahi hue: ${error.message || 'request failed'}`);
+                }
             }
-        }
+        })();
+
+        this.loadingPromise = run;
+        run.finally(() => {
+            if (this.loadingPromise === run) {
+                this.loadingPromise = null;
+            }
+        });
+
+        return run;
+    }
+
+    waitForLoad() {
+        return this.loadingPromise || Promise.resolve();
     }
 
     resetForInstrument() {
@@ -580,6 +595,29 @@ export class DrawingEngine {
             return;
         }
 
+        if (drawing.tool === 'candle_marker') {
+            const box = candleMarkerLayout(this.measureCtx, drawing, points[0], this.pinLabelEnv());
+
+            this.host.setQuickEditAnchor?.({
+                left: Math.min(points[0].x - 10, box.x),
+                right: Math.max(points[0].x + 10, box.x + box.w),
+                top: Math.min(points[0].y - 12, box.y),
+                bottom: Math.max(points[0].y + 10, box.y + box.h),
+            });
+
+            return;
+        }
+
+        if (drawing.tool === 'fvg_zone' && points.length >= 2) {
+            const box = fvgLabelLayout(this.measureCtx, drawing, points, this.pinLabelEnv());
+            const xs = [points[0].x, points[1].x, box.x, box.x + box.w];
+            const ys = [points[0].y, points[1].y, box.y, box.y + box.h];
+
+            this.host.setQuickEditAnchor?.({ left: Math.min(...xs), right: Math.max(...xs), top: Math.min(...ys), bottom: Math.max(...ys) });
+
+            return;
+        }
+
         const xs = points.map((point) => point.x);
         const ys = points.map((point) => point.y);
 
@@ -701,6 +739,20 @@ export class DrawingEngine {
 
                 return distance(x, y, points[0].x, points[0].y) <= tol + 10 || (box !== null && pointInRectBox(x, y, box, 2));
             }
+            case 'fvg_zone': {
+                if (points.length < 2) {
+                    return false;
+                }
+
+                const label = fvgLabelLayout(this.measureCtx, drawing, points, this.pinLabelEnv());
+
+                return pointInRect(x, y, points[0].x, points[0].y, points[1].x, points[1].y, tol) || pointInRectBox(x, y, label, 2);
+            }
+            case 'candle_marker': {
+                const box = candleMarkerLayout(this.measureCtx, drawing, points[0], this.pinLabelEnv());
+
+                return distance(x, y, points[0].x, points[0].y) <= tol + 10 || pointInRectBox(x, y, box, 2);
+            }
             case 'text':
                 return pointInRectBox(x, y, textChipRect(this.measureCtx, drawing, points[0]), 2);
             default:
@@ -741,7 +793,7 @@ export class DrawingEngine {
             return 'ew-resize';
         }
 
-        if (isPositionToolName(drawing.tool) || drawing.tool === 'brush' || drawing.tool === 'pin_point' || drawing.tool === 'text') {
+        if (isPositionToolName(drawing.tool) || drawing.tool === 'brush' || drawing.tool === 'pin_point' || drawing.tool === 'candle_marker' || drawing.tool === 'text') {
             return 'move';
         }
 
@@ -1878,6 +1930,10 @@ export class DrawingEngine {
             points: points.map((point) => ({ time: Math.round(point.time), price: Number(point.price) })),
             settings: { ...defaultSettings(tool), ...(settings || {}) },
             timeframe: options.timeframe || null,
+            source: options.source === 'ai' ? 'ai' : 'user',
+            group_id: options.group_id ?? null,
+            label: options.label ?? null,
+            created_at: null,
         };
 
         this.drawings.push(drawing);
@@ -1891,6 +1947,203 @@ export class DrawingEngine {
         this.persistCreate(drawing, action);
 
         return drawing;
+    }
+
+    normalizeBatchPoints(tool, rawPoints) {
+        if (!Array.isArray(rawPoints) || rawPoints.length === 0) {
+            throw new Error(`Drawing ${tool} needs anchor points.`);
+        }
+
+        const points = rawPoints.map((point) => {
+            const time = Math.round(Number(point?.time));
+            const price = Number(point?.price);
+
+            if (!Number.isFinite(time) || !Number.isFinite(price)) {
+                throw new Error('Every drawing point needs a numeric time and price.');
+            }
+
+            return { time, price };
+        });
+
+        const def = toolDef(tool);
+
+        if (def && def.points > 0 && points.length !== def.points) {
+            throw new Error(`${def.label} needs exactly ${def.points} anchor point${def.points === 1 ? '' : 's'}.`);
+        }
+
+        if (isFreehandTool(tool) && points.length < 2) {
+            throw new Error('Pencil needs at least 2 points.');
+        }
+
+        return points;
+    }
+
+    /**
+     * Programmatic batch creation used by AI tool calls and scanners. The whole batch is
+     * one local undoable action, persisted through the atomic batch endpoint.
+     */
+    async createDrawingsBatch(items, options = {}) {
+        if (!Array.isArray(items) || items.length === 0) {
+            throw new Error('At least one drawing is required.');
+        }
+
+        const batch = items.map((item) => {
+            if (!item || typeof item !== 'object') {
+                throw new Error('Each drawing must be an object.');
+            }
+
+            if (!isDrawingTool(item.tool)) {
+                throw new Error(`Unknown drawing tool: ${item.tool}`);
+            }
+
+            const source = item.source ?? options.source ?? 'user';
+
+            return {
+                id: this.nextTempId(),
+                tool: item.tool,
+                points: this.normalizeBatchPoints(item.tool, item.points),
+                settings: {
+                    ...defaultSettings(item.tool),
+                    ...(item.settings && typeof item.settings === 'object' ? item.settings : {}),
+                },
+                timeframe: item.timeframe !== undefined ? (item.timeframe || null) : (options.timeframe || null),
+                source: source === 'ai' ? 'ai' : 'user',
+                group_id: item.group_id ?? options.group_id ?? null,
+                label: item.label ?? options.label ?? null,
+                created_at: null,
+            };
+        });
+
+        this.drawings.push(...batch);
+        this.selectedId = null;
+
+        const action = { type: 'createBatch', drawings: batch.map(cloneDrawing) };
+        this.pushAction(action);
+        this.emit();
+        this.redraw();
+
+        await this.persistCreateBatch(batch, action);
+
+        return batch.map(cloneDrawing);
+    }
+
+    /**
+     * Programmatic update used by AI tool calls (points / settings / metadata / timeframe).
+     */
+    async updateDrawingById(id, patch = {}) {
+        let drawing = this.findDrawing(id);
+
+        if (!drawing) {
+            throw new Error(`Drawing ${id} not found.`);
+        }
+
+        if (drawing.id < 0) {
+            const pending = this.pendingCreates.get(drawing.id);
+
+            if (pending) {
+                await pending.catch(() => {});
+            }
+
+            if (!this.drawings.includes(drawing)) {
+                throw new Error(`Drawing ${id} not found.`);
+            }
+        }
+
+        const before = cloneDrawing(drawing);
+        let changed = false;
+
+        if (Object.prototype.hasOwnProperty.call(patch, 'points')) {
+            drawing.points = this.normalizeBatchPoints(drawing.tool, patch.points);
+            changed = true;
+        }
+
+        if (patch.settings && typeof patch.settings === 'object') {
+            drawing.settings = { ...(drawing.settings || {}), ...patch.settings };
+            changed = true;
+        }
+
+        if (Object.prototype.hasOwnProperty.call(patch, 'timeframe')) {
+            drawing.timeframe = patch.timeframe || null;
+            changed = true;
+        }
+
+        if (Object.prototype.hasOwnProperty.call(patch, 'label')) {
+            drawing.label = typeof patch.label === 'string' ? patch.label.trim().slice(0, 120) || null : null;
+            changed = true;
+        }
+
+        if (Object.prototype.hasOwnProperty.call(patch, 'group_id')) {
+            drawing.group_id = typeof patch.group_id === 'string' ? patch.group_id.trim().slice(0, 64) || null : null;
+            changed = true;
+        }
+
+        if (patch.source === 'ai' || patch.source === 'user') {
+            drawing.source = patch.source;
+            changed = true;
+        }
+
+        if (!changed) {
+            return cloneDrawing(drawing);
+        }
+
+        const after = cloneDrawing(drawing);
+        this.pushAction({ type: 'update', id: drawing.id, before, after });
+        this.redraw();
+        await this.persistUpdate(drawing);
+
+        return cloneDrawing(drawing);
+    }
+
+    /**
+     * Programmatic batch delete used by AI tool calls. Undo restores the whole batch.
+     */
+    async deleteDrawings(ids, { record = true } = {}) {
+        const wanted = new Set((Array.isArray(ids) ? ids : [ids]).map((value) => Number(value)));
+        const targets = this.drawings.filter((drawing) => wanted.has(Number(drawing.id)));
+
+        if (targets.length === 0) {
+            return [];
+        }
+
+        this.closeTextEditor(true);
+        this.settingsPreview = null;
+
+        const snapshots = targets.map(cloneDrawing);
+
+        this.drawings = this.drawings.filter((drawing) => !wanted.has(Number(drawing.id)));
+
+        if (this.selectedId !== null && wanted.has(Number(this.selectedId))) {
+            this.selectedId = null;
+        }
+
+        if (record) {
+            this.pushAction({ type: 'deleteBatch', drawings: snapshots });
+        }
+
+        this.redraw();
+        this.emit();
+
+        const savedIds = snapshots.map((snapshot) => snapshot.id).filter((id) => id > 0);
+
+        if (savedIds.length > 0) {
+            await this.persistDeleteMany(savedIds);
+        }
+
+        return snapshots;
+    }
+
+    /**
+     * Serializable drawing list (latest first by default) for AI context and the drawings manager.
+     */
+    listDrawings({ latestFirst = true } = {}) {
+        const ordered = latestFirst ? [...this.drawings].reverse() : [...this.drawings];
+
+        return ordered.map((drawing, index) => ({
+            ...cloneDrawing(drawing),
+            index: index + 1,
+            selected: drawing.id === this.selectedId,
+            visible: this.isVisible(drawing),
+        }));
     }
 
     removeDrawing(drawing, record) {
@@ -1947,6 +2200,14 @@ export class DrawingEngine {
             if (action.drawing && action.drawing.id === oldId) {
                 action.drawing.id = newId;
             }
+
+            if (Array.isArray(action.drawings)) {
+                action.drawings.forEach((snapshot) => {
+                    if (snapshot && snapshot.id === oldId) {
+                        snapshot.id = newId;
+                    }
+                });
+            }
         };
 
         this.undoStack.forEach(remap);
@@ -1965,6 +2226,9 @@ export class DrawingEngine {
             points: drawing.points,
             settings: drawing.settings,
             timeframe: drawing.timeframe,
+            source: drawing.source || 'user',
+            group_id: drawing.group_id ?? null,
+            label: drawing.label ?? null,
         };
 
         const pending = (async () => {
@@ -1982,6 +2246,10 @@ export class DrawingEngine {
             drawing.points = saved.points.map((point) => ({ time: Number(point.time), price: Number(point.price) }));
             drawing.settings = { ...(saved.settings || {}) };
             drawing.timeframe = saved.timeframe || null;
+            drawing.source = saved.source === 'ai' ? 'ai' : 'user';
+            drawing.group_id = saved.group_id ?? null;
+            drawing.label = saved.label ?? null;
+            drawing.created_at = saved.created_at ?? drawing.created_at ?? null;
 
             if (action) {
                 action.drawing = cloneDrawing(drawing);
@@ -2019,6 +2287,119 @@ export class DrawingEngine {
         }
     }
 
+    async persistCreateBatch(batch, action = null) {
+        const tempIds = batch.map((drawing) => drawing.id);
+        const body = {
+            instrument_key: this.instrument,
+            drawings: batch.map((drawing) => ({
+                tool: drawing.tool,
+                points: drawing.points,
+                settings: drawing.settings,
+                timeframe: drawing.timeframe,
+                source: drawing.source || 'user',
+                group_id: drawing.group_id ?? null,
+                label: drawing.label ?? null,
+            })),
+        };
+
+        const pending = (async () => {
+            let payload;
+
+            try {
+                payload = await createDrawingsBatch(this.host.apiUrl, body);
+            } catch (error) {
+                batch.forEach((drawing) => {
+                    const index = this.drawings.indexOf(drawing);
+
+                    if (index !== -1) {
+                        this.drawings.splice(index, 1);
+                    }
+                });
+
+                if (this.selectedId !== null && tempIds.includes(this.selectedId)) {
+                    this.selectedId = null;
+                }
+
+                if (action) {
+                    this.dropAction(action);
+                }
+
+                this.emit();
+                this.redraw();
+                this.host.notify?.(`Drawings save nahi hue: ${error.message || 'request failed'}`);
+                throw error;
+            }
+
+            const savedList = payload.drawings || [];
+            const staleIds = [];
+
+            batch.forEach((drawing, index) => {
+                const saved = savedList[index];
+                const tempId = tempIds[index];
+
+                if (!saved) {
+                    return;
+                }
+
+                if (!this.drawings.includes(drawing)) {
+                    staleIds.push(saved.id);
+
+                    return;
+                }
+
+                drawing.id = saved.id;
+                drawing.points = saved.points.map((point) => ({ time: Number(point.time), price: Number(point.price) }));
+                drawing.settings = { ...(saved.settings || {}) };
+                drawing.timeframe = saved.timeframe || null;
+                drawing.source = saved.source === 'ai' ? 'ai' : 'user';
+                drawing.group_id = saved.group_id ?? null;
+                drawing.label = saved.label ?? null;
+                drawing.created_at = saved.created_at ?? drawing.created_at ?? null;
+
+                if (action && Array.isArray(action.drawings)) {
+                    action.drawings[index] = cloneDrawing(drawing);
+                }
+
+                this.remapId(tempId, saved.id);
+            });
+
+            if (staleIds.length > 0) {
+                await this.persistDeleteMany(staleIds);
+            }
+
+            this.emit();
+            this.redraw();
+        })();
+
+        batch.forEach((drawing, index) => this.pendingCreates.set(tempIds[index], pending));
+
+        try {
+            await pending;
+        } finally {
+            tempIds.forEach((id) => this.pendingCreates.delete(id));
+        }
+    }
+
+    async persistDeleteMany(ids) {
+        const clean = [...new Set(ids.filter((id) => Number.isInteger(id) && id > 0))];
+
+        if (clean.length === 0) {
+            return;
+        }
+
+        try {
+            if (clean.length === 1) {
+                await deleteDrawing(`${this.host.apiUrl}/${clean[0]}`);
+            } else {
+                await deleteDrawingsBatch(this.host.apiUrl, clean);
+            }
+        } catch (error) {
+            if (error.status !== 404) {
+                this.host.notify?.(`Drawing delete nahi hua: ${error.message || 'request failed'}`);
+            }
+        }
+    }
+
     persistUpdate(drawing) {
         if (drawing.id < 0) {
             const pending = this.pendingCreates.get(drawing.id);
@@ -2043,6 +2424,9 @@ export class DrawingEngine {
                     points: drawing.points,
                     settings: drawing.settings,
                     timeframe: drawing.timeframe,
+                    source: drawing.source || 'user',
+                    group_id: drawing.group_id ?? null,
+                    label: drawing.label ?? null,
                 });
 
                 const saved = payload.drawing;
@@ -2054,6 +2438,10 @@ export class DrawingEngine {
                 drawing.points = saved.points.map((point) => ({ time: Number(point.time), price: Number(point.price) }));
                 drawing.settings = { ...(saved.settings || {}) };
                 drawing.timeframe = saved.timeframe || null;
+                drawing.source = saved.source === 'ai' ? 'ai' : drawing.source || 'user';
+                drawing.group_id = saved.group_id ?? null;
+                drawing.label = saved.label ?? null;
+                drawing.created_at = saved.created_at ?? drawing.created_at ?? null;
                 this.redraw();
             } catch (error) {
                 if (this.updateVersions.get(drawing) === version) {
@@ -2134,6 +2522,48 @@ export class DrawingEngine {
                     await this.persistDelete(drawing.id);
                 }
             }
+        } else if (action.type === 'createBatch') {
+            if (direction === 'undo') {
+                const snapshots = action.drawings || [];
+                const ids = new Set(snapshots.map((snapshot) => snapshot.id));
+                const savedIds = snapshots.map((snapshot) => snapshot.id).filter((id) => id > 0);
+
+                this.drawings = this.drawings.filter((drawing) => !ids.has(drawing.id));
+
+                if (this.selectedId !== null && ids.has(this.selectedId)) {
+                    this.selectedId = null;
+                }
+
+                this.redraw();
+                this.emit();
+
+                if (savedIds.length > 0) {
+                    await this.persistDeleteMany(savedIds);
+                }
+            } else {
+                await this.recreateBatch(action);
+            }
+        } else if (action.type === 'deleteBatch') {
+            if (direction === 'undo') {
+                await this.recreateBatch(action);
+            } else {
+                const snapshots = action.drawings || [];
+                const ids = new Set(snapshots.map((snapshot) => snapshot.id));
+                this.drawings = this.drawings.filter((drawing) => !ids.has(drawing.id));
+
+                if (this.selectedId !== null && ids.has(this.selectedId)) {
+                    this.selectedId = null;
+                }
+
+                this.redraw();
+                this.emit();
+
+                const savedIds = snapshots.map((snapshot) => snapshot.id).filter((id) => id > 0);
+
+                if (savedIds.length > 0) {
+                    await this.persistDeleteMany(savedIds);
+                }
+            }
         } else if (action.type === 'deleteAll') {
             if (direction === 'undo') {
                 for (const snapshot of action.drawings) {
@@ -2165,6 +2595,10 @@ export class DrawingEngine {
             drawing.points = snapshot.points.map((point) => ({ ...point }));
             drawing.settings = { ...snapshot.settings };
             drawing.timeframe = snapshot.timeframe;
+            drawing.source = snapshot.source === 'ai' ? 'ai' : snapshot.source || 'user';
+            drawing.group_id = snapshot.group_id ?? null;
+            drawing.label = snapshot.label ?? null;
+            drawing.created_at = snapshot.created_at ?? drawing.created_at ?? null;
 
             if (this.selectedId === drawing.id && !this.isVisible(drawing)) {
                 this.selectedId = null;
@@ -2204,6 +2638,10 @@ export class DrawingEngine {
             points: snapshot.points.map((point) => ({ ...point })),
             settings: { ...snapshot.settings },
             timeframe: snapshot.timeframe || null,
+            source: snapshot.source === 'ai' ? 'ai' : 'user',
+            group_id: snapshot.group_id ?? null,
+            label: snapshot.label ?? null,
+            created_at: snapshot.created_at ?? null,
         };
 
         this.drawings.push(drawing);
@@ -2211,5 +2649,31 @@ export class DrawingEngine {
         this.emit();
         this.redraw();
         await this.persistCreate(drawing, action);
+    }
+
+    async recreateBatch(action) {
+        const snapshots = Array.isArray(action.drawings) ? action.drawings : [];
+
+        if (snapshots.length === 0) {
+            return;
+        }
+
+        const batch = snapshots.map((snapshot) => ({
+            id: this.nextTempId(),
+            tool: snapshot.tool,
+            points: snapshot.points.map((point) => ({ ...point })),
+            settings: { ...snapshot.settings },
+            timeframe: snapshot.timeframe || null,
+            source: snapshot.source === 'ai' ? 'ai' : 'user',
+            group_id: snapshot.group_id ?? null,
+            label: snapshot.label ?? null,
+            created_at: snapshot.created_at ?? null,
+        }));
+
+        this.drawings.push(...batch);
+        this.selectedId = null;
+        this.emit();
+        this.redraw();
+        await this.persistCreateBatch(batch, action);
     }
 }

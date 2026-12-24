@@ -123,3 +123,11 @@ export function updateDrawing(url, payload) {
 export function deleteDrawing(url) {
     return requestJson(url, { method: 'DELETE' });
 }
+
+export function createDrawingsBatch(drawingsUrl, payload) {
+    return requestJson(`${drawingsUrl}/batch`, { method: 'POST', body: payload });
+}
+
+export function deleteDrawingsBatch(drawingsUrl, ids) {
+    return requestJson(`${drawingsUrl}/batch`, { method: 'DELETE', body: { ids } });
+}

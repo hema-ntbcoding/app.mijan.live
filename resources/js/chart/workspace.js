@@ -398,12 +398,229 @@ export class ChartWorkspace {
         const next = String(token || '').trim();
 
         if (!next || next === this.timeframe) {
-            return;
+            return Promise.resolve();
         }
 
         this.timeframe = next;
         this.syncToolbar();
-        this.loadInitial();
+
+        return this.loadInitial();
+    }
+
+    selectInstrument(key) {
+        const next = String(key || '').trim();
+        const known = [...(this.config.symbols || []), ...(this.config.datasets || [])].find((entry) => entry.key === next);
+
+        if (!known) {
+            return Promise.reject(new Error(`Unknown instrument: ${next}`));
+        }
+
+        if (next === this.instrument) {
+            return Promise.resolve();
+        }
+
+        this.instrument = next;
+        this.instrumentPicker?.setValue(next, known);
+
+        return this.loadInitial();
+    }
+
+    // ---------------------------------------------------------------- AI action API (chart tool layer)
+
+    /**
+     * Snapshot of instrument / timeframe / visible candles / drawings that an AI copilot can use
+     * to plan markings. Returned objects are plain serializable data (safe to send to providers).
+     */
+    getChartContext({ includeDrawings = true } = {}) {
+        const entries = [...(this.config.symbols || []), ...(this.config.datasets || [])];
+        const instrumentMeta = entries.find((entry) => entry.key === this.instrument) || null;
+        const last = this.candles[this.candles.length - 1] || null;
+        let range = null;
+
+        try {
+            const raw = this.chart?.timeScale()?.getVisibleLogicalRange?.();
+            range = raw ? { from: raw.from, to: raw.to } : null;
+        } catch (error) {
+            range = null;
+        }
+
+        const fromIndex = range ? Math.max(0, Math.ceil(range.from)) : null;
+        const toIndex = range ? Math.min(this.candles.length - 1, Math.floor(range.to)) : null;
+        const firstVisible = fromIndex !== null && fromIndex <= toIndex ? this.candles[fromIndex] : null;
+        const lastVisible = toIndex !== null && toIndex >= fromIndex ? this.candles[toIndex] : null;
+
+        return {
+            instrument: this.instrument,
+            instrumentMeta: instrumentMeta ? { ...instrumentMeta } : null,
+            timeframe: this.timeframeToken || this.timeframe,
+            timeframeMinutes: this.timeframeMinutes(),
+            digits: Number(this.digits) || 2,
+            candleCount: this.candles.length,
+            latestCandle: last
+                ? {
+                    time: Number(last.time),
+                    open: Number(last.open),
+                    high: Number(last.high),
+                    low: Number(last.low),
+                    close: Number(last.close),
+                    volume: Number(last.volume) || 0,
+                }
+                : null,
+            firstVisibleCandleTime: firstVisible ? Number(firstVisible.time) : null,
+            lastVisibleCandleTime: lastVisible ? Number(lastVisible.time) : null,
+            visibleRange: range,
+            selectedDrawingId: this.engine?.selectedId ?? null,
+            activeTool: this.engine?.tool || 'cursor',
+            canUndo: (this.engine?.undoStack?.length || 0) > 0,
+            canRedo: (this.engine?.redoStack?.length || 0) > 0,
+            drawings: includeDrawings ? this.listDrawingsForAi() : [],
+        };
+    }
+
+    /**
+     * OHLCV slice (oldest → newest) for deterministic local scanners / AI analysis.
+     */
+    getCandlesForAi(limit = 500) {
+        const max = clamp(Math.floor(Number(limit) || 500), 1, 2000);
+
+        return this.candles.slice(-max).map((candle) => ({
+            time: Number(candle.time),
+            open: Number(candle.open),
+            high: Number(candle.high),
+            low: Number(candle.low),
+            close: Number(candle.close),
+            volume: Number(candle.volume) || 0,
+        }));
+    }
+
+    listDrawingsForAi(options = {}) {
+        return this.engine?.listDrawings(options) || [];
+    }
+
+    /**
+     * Plot one or many AI markings in a single undoable group. Each item follows the drawing
+     * shape: { tool, points, settings?, timeframe?, label? }.
+     */
+    createDrawingsForAi(items, options = {}) {
+        if (!this.engine) {
+            return Promise.reject(new Error('Drawing engine is not ready.'));
+        }
+
+        const list = Array.isArray(items) ? items : [items];
+        const source = options.source || 'ai';
+        const groupId = options.group_id !== undefined
+            ? options.group_id
+            : `ai-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
+        const prepared = list.map((item) => ({
+            ...item,
+            source: item?.source ?? source,
+            group_id: item?.group_id !== undefined ? item.group_id : groupId,
+        }));
+
+        return this.engine.createDrawingsBatch(prepared, { ...options, source, group_id: groupId });
+    }
+
+    updateDrawingForAi(id, patch = {}) {
+        if (!this.engine) {
+            return Promise.reject(new Error('Drawing engine is not ready.'));
+        }
+
+        return this.engine.updateDrawingById(Number(id), patch);
+    }
+
+    async deleteDrawingsForAi(ids) {
+        if (!this.engine) {
+            throw new Error('Drawing engine is not ready.');
+        }
+
+        const snapshots = await this.engine.deleteDrawings(ids);
+
+        return { deleted: snapshots.length, drawings: snapshots };
+    }
+
+    focusDrawingForAi(id) {
+        if (!this.engine) {
+            return Promise.reject(new Error('Drawing engine is not ready.'));
+        }
+
+        const drawing = this.engine.findDrawing(Number(id));
+
+        if (!drawing) {
+            return Promise.reject(new Error(`Drawing ${id} not found.`));
+        }
+
+        this.engine.select(drawing.id);
+
+        try {
+            const logicals = drawing.points
+                .map((point) => this.engine.mapper.timeToLogical(point.time))
+                .filter((value) => value !== null && Number.isFinite(value));
+            const range = this.chart?.timeScale()?.getVisibleLogicalRange?.();
+
+            if (logicals.length > 0 && range) {
+                const span = Math.max(24, range.to - range.from);
+                const center = (Math.min(...logicals) + Math.max(...logicals)) / 2;
+                this.chart.timeScale().setVisibleLogicalRange({ from: center - span / 2, to: center + span / 2 });
+            }
+        } catch (error) {
+            // Selection still works even if the range scroll fails.
+        }
+
+        return Promise.resolve(this.engine.listDrawings().find((item) => item.id === drawing.id) || null);
+    }
+
+    async selectTimeframeForAi(token) {
+        const next = String(token || '').trim();
+        const listed = Array.isArray(this.config.timeframes) && this.config.timeframes.includes(next);
+
+        if (!next || (!listed && !/^\d+(m|h|d|w|M|y)$/.test(next))) {
+            throw new Error(`Unsupported timeframe: ${next || '(empty)'}`);
+        }
+
+        await this.selectTimeframe(next);
+        await this.engine?.waitForLoad?.();
+
+        return this.getChartContext();
+    }
+
+    async selectInstrumentForAi(key) {
+        await this.selectInstrument(key);
+        await this.engine?.waitForLoad?.();
+
+        return this.getChartContext();
+    }
+
+    /**
+     * Single safe entry point for an AI gateway to run chart actions. Providers/LLMs should call
+     * this with structured actions instead of touching engine internals directly.
+     */
+    async runAiAction(action) {
+        if (!action || typeof action !== 'object' || typeof action.type !== 'string') {
+            throw new Error('AI action must be an object with a type.');
+        }
+
+        switch (action.type) {
+            case 'get_context':
+                return { context: this.getChartContext(action.options || {}) };
+            case 'get_candles':
+                return { candles: this.getCandlesForAi(action.limit || 500) };
+            case 'list_drawings':
+                return { drawings: this.listDrawingsForAi(action.options || {}) };
+            case 'create_drawings':
+                return { created: await this.createDrawingsForAi(action.drawings, action.options || {}) };
+            case 'update_drawing':
+                return { drawing: await this.updateDrawingForAi(action.id, action.patch || {}) };
+            case 'delete_drawings':
+                return await this.deleteDrawingsForAi(action.ids || []);
+            case 'focus_drawing':
+                return { drawing: await this.focusDrawingForAi(action.id) };
+            case 'set_timeframe':
+                return { context: await this.selectTimeframeForAi(action.timeframe) };
+            case 'set_instrument':
+                return { context: await this.selectInstrumentForAi(action.instrument) };
+            default:
+                throw new Error(`Unsupported AI action: ${action.type}`);
+        }
     }
 
     bindEvents() {
