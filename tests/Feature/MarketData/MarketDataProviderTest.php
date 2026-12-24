@@ -13,6 +13,7 @@ use App\Services\MarketData\Exceptions\ProviderNotConfiguredException;
 use App\Services\MarketData\Exceptions\UnsupportedTimeframeException;
 use App\Services\MarketData\MarketDataManager;
 use App\Services\MarketData\Providers\BinanceProvider;
+use App\Services\MarketData\Providers\ExnessProvider;
 use Carbon\CarbonImmutable;
 use Database\Seeders\MarketDataSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -74,18 +75,30 @@ class MarketDataProviderTest extends TestCase
         $this->assertSame($provider, $manager->driver('binance'));
         $this->assertSame($provider, $manager->forSource(DataSource::where('code', 'binance')->firstOrFail()));
         $this->assertContains('binance', $manager->available());
-        $this->assertNotContains('exness', $manager->available());
+        $this->assertContains('exness', $manager->available());
 
         $manager->forget('binance');
         $this->assertNotSame($provider, $manager->driver('binance'));
     }
 
+    public function test_manager_resolves_exness_driver_from_config(): void
+    {
+        $manager = app(MarketDataManager::class);
+
+        $provider = $manager->driver('exness');
+
+        $this->assertInstanceOf(ExnessProvider::class, $provider);
+        $this->assertInstanceOf(MarketDataProvider::class, $provider);
+        $this->assertSame('exness', $provider->code());
+        $this->assertSame($provider, $manager->forSource(DataSource::where('code', 'exness')->firstOrFail()));
+    }
+
     public function test_manager_throws_clear_exception_when_provider_is_not_configured(): void
     {
         $this->expectException(ProviderNotConfiguredException::class);
-        $this->expectExceptionMessage('[exness]');
+        $this->expectExceptionMessage('[custom]');
 
-        app(MarketDataManager::class)->driver('exness');
+        app(MarketDataManager::class)->driver('custom');
     }
 
     public function test_manager_throws_for_unknown_source(): void

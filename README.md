@@ -28,7 +28,7 @@ Multi-source data layer — a chart can be driven by **Exness**, **Binance**, a 
 | Table | Purpose |
 |---|---|
 | `data_sources` | Source registry — `exness` (broker), `binance` (exchange), `custom` (synthetic) |
-| `symbols` | Instruments per source with precision / contract metadata (seeded: `XAUUSD` @ Exness, `BTCUSDT` & `ETHUSDT` @ Binance) |
+| `symbols` | Instruments per source with precision / contract metadata (seeded: `XAUUSD` @ Exness, `BTCUSDT` & `ETHUSDT` @ Binance; `ExnessSymbolSeeder` adds the real Exness catalog — `XAUUSD`, `EURUSD`, `GBPUSD`, `USDJPY`, `XAGUSD`, `BTCUSD`, `ETHUSD` @ Exness) |
 | `market_candles` | Bid OHLC + ask OHLC + spread (points & price) + tick/real volume, unique per symbol + timeframe + UTC time |
 | `data_sync_runs` | Resumable sync checkpoints for backfill / incremental / live ingestion |
 | `market_quotes` | Latest bid/ask snapshot per symbol (overwritten by the live recorder) |
@@ -42,8 +42,24 @@ Multi-source data layer — a chart can be driven by **Exness**, **Binance**, a 
 - `App\Services\MarketData\MarketDataManager` resolves a driver per `data_sources.code` (mapped in `config/market.php` → `providers`)
 - Contract: `App\Services\MarketData\Contracts\MarketDataProvider` → `fetchCandles()` (normalised `CandleData`) + `fetchQuote()` (`QuoteData` bid/ask)
 - **Binance** — live public market data (klines + book ticker). No API key needed; optional `BINANCE_API_KEY` only lifts rate limits. Base URL override: `BINANCE_API_BASE_URL` (default `https://data-api.binance.vision`)
-- **Exness** — pending API credentials (`EXNESS_API_BASE_URL`, `EXNESS_API_KEY`); driver stays unconfigured with a clear exception until the API contract is confirmed
+- **Exness** — **real live MT5 data** through the local MetaTrader 5 bridge (`ExnessProvider` → `http://127.0.0.1:8765`, see below). No API key needed — Exness has no public REST market-data API; its feed is the MT5 terminal
 - Other provider env: `MARKET_HTTP_TIMEOUT`, `MARKET_HTTP_RETRIES`
+
+### Exness MT5 bridge (real live data)
+
+Exness data comes straight from the logged-in **Exness MetaTrader 5 terminal** on this Windows machine through the official `MetaTrader5` Python package, wrapped in a tiny localhost JSON API (`tools/mt5-bridge/bridge.py`) that `ExnessProvider` talks to.
+
+| Piece | Detail |
+|---|---|
+| Terminal | `C:\Program Files\MetaTrader 5\terminal64.exe` (logged in to Exness — here trial `473228586 @ Exness-MT5Trial16`) — must stay running while collecting |
+| Python | 3.12 (`%LOCALAPPDATA%\Programs\Python\Python312`) + `pip install MetaTrader5` (see `tools/mt5-bridge/requirements.txt`) |
+| Start bridge | `tools\mt5-bridge\start-bridge.cmd` (or `python tools\mt5-bridge\bridge.py`) — prints `connected … · account …` then listens on `http://127.0.0.1:8765` |
+| Env | `MT5_TERMINAL_PATH` (terminal exe override), `MT5_BRIDGE_HOST` / `MT5_BRIDGE_PORT` (default `127.0.0.1:8765`), `MT5_BRIDGE_TOKEN` (optional shared secret → sent as `X-Bridge-Token`, Laravel side `EXNESS_BRIDGE_TOKEN`) |
+| Endpoints | `GET /health` (terminal + account) · `GET /symbols?pattern=*XAU*` · `GET /symbols/{name}` · `GET /quote?symbol=XAUUSDm` (bid/ask/time/spread) · `GET /rates?symbol=XAUUSDm&timeframe=1m&from=<unix>&to=<unix>&count=5000` |
+| Candles | MT5 `copy_rates_range` read forward in windows (skips weekend/market-closed gaps until `count` bars or `to`), so `BackfillService` / `LiveRecorder` chunking works unchanged; `real_volume = 0` on CFDs falls back to MT5 **tick volume**; spread in points stored per candle |
+| Symbols | `config('market.providers.exness.symbol_map')` maps platform codes to broker names (`XAUUSD → XAUUSDm`, `EURUSD → EURUSDm`, … — Exness Standard accounts suffix `m`). Broker time equals UTC (verified from live ticks), so the Exness catalog is seeded with `UTC` trading sessions |
+| Seed catalog | `php artisan db:seed --class=ExnessSymbolSeeder` (7 symbols; updates `XAUUSD` sessions to UTC) |
+| History + live | `php artisan market:backfill XAUUSD --from="<30 days ago UTC>" --to="<now UTC>"` (≈6s per symbol, 30k–43k 1m candles) then `php artisan market:collect --interval=5` — polls every configured symbol (Exness + Binance together) |
 
 ### Backfill (Step 3)
 
@@ -72,6 +88,7 @@ php artisan market:collect --interval=5             # continuous polling for all
 - `TimeframeAggregator::aggregate($symbol, $timeframe, $from, $to)` derives candles on demand from the stored `1m` base — e.g. `5m`, `4h`, `1D`, `7m`, `90m`, `2D`, `2W`
 - **Minutes / hours** → UTC epoch-aligned buckets · **Days / weeks** → aligned to the symbol's trading timezone (`trading_sessions.timezone`, e.g. `Europe/Athens` for XAUUSD; weeks start Monday)
 - Aggregates bid + ask OHLC, spread, tick/real volume, trades; `is_final` is true only when the bucket is fully covered by final base candles
+- **Performance:** higher timeframes read the `1m` base rows through the raw query builder (no Eloquent hydration) and UTC-timezone instruments (Exness) bucket with plain epoch arithmetic — `1D`/`1W` over 30 days of real Exness candles load in ~0.9–1.0s (was ~6–7s)
 - `App\Support\MarketData\Timeframe` parses standard + custom tokens (`7m`, `90m`, `2D`, `2W`; aliases like `60m → 1h`, `24h → 1D`)
 
 ### Dataset engine (Step 6)

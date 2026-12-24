@@ -54,12 +54,14 @@ class TimeframeAggregator
         $timezone = $this->timezone($symbol);
         [$firstBucket, , $endExclusive] = $this->bounds($fromUtc, $toUtc, $tf, $timezone);
 
+        // Raw rows (no Eloquent hydration): higher timeframes fold tens of thousands of base candles per request.
         $rows = MarketCandle::query()
             ->where('symbol_id', $symbol->id)
             ->where('timeframe', $base->token)
             ->where('time', '>=', $firstBucket)
             ->where('time', '<', $endExclusive)
             ->orderBy('time')
+            ->toBase()
             ->cursor();
 
         return $this->accumulate($rows, $tf, $timezone, $base);
@@ -109,6 +111,19 @@ class TimeframeAggregator
             $bucketMinutes = intdiv($epochMinutes, $tf->minutes) * $tf->minutes;
 
             return CarbonImmutable::createFromTimestampUTC($bucketMinutes * 60);
+        }
+
+        if ($timezone === 'UTC') {
+            // Cheap epoch arithmetic for UTC instruments (Exness) — avoids per-row Carbon parsing.
+            $size = $tf->unit === 'w' ? max(1, intdiv($tf->minutes, 10080)) : max(1, intdiv($tf->minutes, 1440));
+
+            if ($tf->unit === 'w') {
+                $week = intdiv(intdiv($utc->getTimestamp() - 345600, 86400), 7); // 1970-01-05 was a Monday
+
+                return CarbonImmutable::createFromTimestampUTC(345600 + intdiv($week, $size) * $size * 604800);
+            }
+
+            return CarbonImmutable::createFromTimestampUTC(intdiv(intdiv($utc->getTimestamp(), 86400), $size) * $size * 86400);
         }
 
         if ($tf->unit === 'w') {
@@ -168,7 +183,7 @@ class TimeframeAggregator
     }
 
     /**
-     * @param  iterable<int, MarketCandle|ChartDatasetCandle>  $rows  ordered by time ascending
+     * @param  iterable<int, MarketCandle|ChartDatasetCandle|object>  $rows  ordered by time ascending
      * @return Collection<int, CandleData>
      */
     protected function accumulate(iterable $rows, Timeframe $tf, string $timezone, Timeframe $base): Collection
@@ -176,7 +191,9 @@ class TimeframeAggregator
         $buckets = [];
 
         foreach ($rows as $row) {
-            $time = CarbonImmutable::instance($row->time)->utc();
+            $time = $row->time instanceof DateTimeInterface
+                ? CarbonImmutable::instance($row->time)->utc()
+                : CarbonImmutable::parse((string) $row->time, 'UTC');
             $start = $this->bucketStart($time, $tf, $timezone);
             $key = $start->format('Y-m-d H:i:s');
 
@@ -265,7 +282,7 @@ class TimeframeAggregator
     /**
      * @return array<string, mixed>
      */
-    protected function newBucket(CarbonImmutable $start, MarketCandle|ChartDatasetCandle $row): array
+    protected function newBucket(CarbonImmutable $start, object $row): array
     {
         return [
             'start' => $start,
@@ -294,7 +311,7 @@ class TimeframeAggregator
     /**
      * @param  array<string, mixed>  $bucket
      */
-    protected function addToBucket(array &$bucket, MarketCandle|ChartDatasetCandle $row, CarbonImmutable $time): void
+    protected function addToBucket(array &$bucket, object $row, CarbonImmutable $time): void
     {
         $bucket['high'] = max($bucket['high'], (float) $row->high);
         $bucket['low'] = min($bucket['low'], (float) $row->low);
@@ -340,7 +357,9 @@ class TimeframeAggregator
             $bucket['trades_count'] = ($bucket['trades_count'] ?? 0) + (int) $row->trades_count;
         }
 
-        match ($row->bid_ask_source) {
+        $source = $row->bid_ask_source instanceof BidAskSource ? $row->bid_ask_source : BidAskSource::from((string) $row->bid_ask_source);
+
+        match ($source) {
             BidAskSource::Exact => $bucket['exact_count']++,
             BidAskSource::Derived => $bucket['derived_count']++,
             BidAskSource::None => $bucket['none_count']++,

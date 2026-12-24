@@ -1,6 +1,7 @@
 <?php
 
 use App\Services\MarketData\Providers\BinanceProvider;
+use App\Services\MarketData\Providers\ExnessProvider;
 
 return [
 
@@ -120,14 +121,24 @@ return [
             'retries' => (int) env('MARKET_HTTP_RETRIES', 2),
         ],
 
-        // Exness: add EXNESS_API_BASE_URL + EXNESS_API_KEY, then map its driver
-        // once the API contract (REST / WebSocket / MT5 bridge) is confirmed.
+        // Exness: real MT5 data through the local MetaTrader 5 bridge (tools/mt5-bridge/bridge.py)
+        // running next to the logged-in Exness terminal. No API key — it talks to 127.0.0.1 only.
         'exness' => [
-            'driver' => null,
-            'base_url' => env('EXNESS_API_BASE_URL'),
-            'api_key' => env('EXNESS_API_KEY'),
+            'driver' => ExnessProvider::class,
+            'base_url' => env('EXNESS_API_BASE_URL') ?: 'http://127.0.0.1:8765',
+            'token' => env('EXNESS_BRIDGE_TOKEN'),
             'timeout' => (int) env('MARKET_HTTP_TIMEOUT', 15),
             'retries' => (int) env('MARKET_HTTP_RETRIES', 2),
+            // Exness Standard accounts suffix every symbol with "m" (XAUUSD → XAUUSDm).
+            'symbol_map' => [
+                'XAUUSD' => 'XAUUSDm',
+                'XAGUSD' => 'XAGUSDm',
+                'EURUSD' => 'EURUSDm',
+                'GBPUSD' => 'GBPUSDm',
+                'USDJPY' => 'USDJPYm',
+                'BTCUSD' => 'BTCUSDm',
+                'ETHUSD' => 'ETHUSDm',
+            ],
         ],
     ],
 

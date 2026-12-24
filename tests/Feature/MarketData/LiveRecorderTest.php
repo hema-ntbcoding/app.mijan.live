@@ -31,6 +31,8 @@ class LiveRecorderTest extends TestCase
         $this->seed(MarketDataSeeder::class);
 
         config()->set('market.providers.binance.driver', FakeMarketDataProvider::class);
+        // Keep the suite hermetic: Exness is wired to a real local bridge in production, tests treat it as unconfigured.
+        config()->set('market.providers.exness.driver', null);
         app(MarketDataManager::class)->forget();
         FakeMarketDataProvider::reset();
     }
