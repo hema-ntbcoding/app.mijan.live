@@ -121,13 +121,27 @@ class ChartPageTest extends TestCase
 
     public function test_chart_prompt_welcome_greets_the_logged_in_user_by_first_name(): void
     {
-        $trader = User::factory()->create(['role' => 'trader', 'first_name' => 'Rahul', 'last_name' => 'Sharma']);
+        $trader = User::factory()->create([
+            'role' => 'trader',
+            'first_name' => 'Rahul',
+            'last_name' => 'Sharma',
+            'preferred_currency' => 'USD',
+        ]);
 
         $this->actingAs($trader)
             ->get('/trader/chart')
             ->assertOk()
             ->assertSee('data-ai-user-name="Rahul"', false)
-            ->assertSee('Hi Rahul, what should I mark on this chart?');
+            ->assertSee('data-ai-user-role="Trader"', false)
+            ->assertSee('data-ai-user-currency="USD"', false)
+            ->assertSee('ai-welcome__avatar-core">RS</span>', false)
+            ->assertSee('Hi Rahul')
+            ->assertSee('Trader account')
+            ->assertSee('Since '.$trader->created_at->format('M Y'))
+            ->assertSee('Quick scans for you')
+            ->assertSee('Private to your account')
+            ->assertSee('data-ai-welcome-title', false)
+            ->assertSee('data-ai-suggestion-template="Mark FVG zones on the visible {chart}"', false);
     }
 
     public function test_admin_can_open_the_chart_page(): void

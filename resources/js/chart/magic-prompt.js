@@ -55,6 +55,11 @@ export class MagicPromptBox {
         this.resizeHandles = [...(this.layer?.querySelectorAll('[data-ai-resize]') || [])];
         this.symbolLabelEl = this.layer?.querySelector('[data-ai-context-symbol-label]');
         this.timeframeLabelEl = this.layer?.querySelector('[data-ai-context-timeframe-label]');
+        this.welcomeTitleEl = this.layer?.querySelector('[data-ai-welcome-title]');
+        this.welcomeFocusEls = [...(this.layer?.querySelectorAll('[data-ai-welcome-focus]') || [])];
+        this.suggestionButtons = [...(this.layer?.querySelectorAll('[data-ai-suggestion]') || [])];
+        this.userName = (this.layer?.dataset.aiUserName || '').trim();
+        this.userRole = (this.layer?.dataset.aiUserRole || '').trim();
 
         this.isOpen = false;
         this.isMaximized = false;
@@ -215,7 +220,7 @@ export class MagicPromptBox {
         this.input?.addEventListener('blur', () => {
             if (!this.thinking && !this.isReactiveState(this.mascot?.dataset.state)) {
                 this.setMascotState('idle');
-                this.setStatus('Chart copilot · built-in tools');
+                this.setStatus(`${this.personalStatus()} · built-in tools`);
             }
         });
         this.stopBtn?.addEventListener('click', () => this.stopThinking());
@@ -354,7 +359,7 @@ export class MagicPromptBox {
         this.syncContext();
         this.applyPromptLayout();
         this.setMascotState('listening');
-        this.setStatus('Chart copilot · ready');
+        this.setStatus(`${this.personalStatus()} · ready`);
 
         if (!this.isMobile()) {
             window.requestAnimationFrame(() => this.input?.focus({ preventScroll: true }));
@@ -377,7 +382,7 @@ export class MagicPromptBox {
         this.mascot.setAttribute('aria-expanded', 'false');
         this.layer.classList.remove('is-prompt-open');
         this.setMascotState('idle');
-        this.setStatus('Chart copilot · built-in tools');
+        this.setStatus(`${this.personalStatus()} · built-in tools`);
 
         if (focusMascot) {
             this.mascot.focus({ preventScroll: true });
@@ -443,7 +448,9 @@ export class MagicPromptBox {
     // ---------------------------------------------------------------- context + mascot state
 
     syncContext() {
-        if (!this.workspace || !this.symbolLabelEl) {
+        if (!this.workspace) {
+            this.syncWelcome('', '');
+
             return;
         }
 
@@ -457,8 +464,86 @@ export class MagicPromptBox {
             symbol = String(this.workspace.instrument).replace(/^(symbol|dataset):/, '#');
         }
 
-        this.symbolLabelEl.textContent = symbol || '—';
-        this.timeframeLabelEl && (this.timeframeLabelEl.textContent = this.workspace.timeframe || '—');
+        const timeframe = String(this.workspace.timeframe || '').trim();
+
+        if (this.symbolLabelEl) {
+            this.symbolLabelEl.textContent = symbol || '—';
+        }
+
+        if (this.timeframeLabelEl) {
+            this.timeframeLabelEl.textContent = timeframe || '—';
+        }
+
+        this.syncWelcome(symbol, timeframe);
+    }
+
+    personalGreeting() {
+        const hour = new Date().getHours();
+
+        if (hour >= 5 && hour < 12) {
+            return 'Good morning';
+        }
+
+        if (hour >= 12 && hour < 17) {
+            return 'Good afternoon';
+        }
+
+        if (hour >= 17 && hour < 22) {
+            return 'Good evening';
+        }
+
+        return 'Hello';
+    }
+
+    personalStatus() {
+        return this.userName ? `${this.userName}'s chart copilot` : 'Chart copilot';
+    }
+
+    syncWelcome(symbol = '', timeframe = '') {
+        if (!this.layer) {
+            return;
+        }
+
+        const greeting = this.personalGreeting();
+        const title = this.userName ? `${greeting}, ${this.userName}` : greeting;
+
+        if (this.welcomeTitleEl) {
+            this.welcomeTitleEl.textContent = title;
+        }
+
+        const cleanSymbol = String(symbol || '').trim();
+        const cleanTimeframe = String(timeframe || '').trim();
+        const focus = cleanSymbol
+            ? `${cleanSymbol}${cleanTimeframe ? ` · ${cleanTimeframe}` : ''}`
+            : (cleanTimeframe ? `chart · ${cleanTimeframe}` : 'your chart');
+        const chartLabel = cleanSymbol ? `${cleanSymbol} chart` : 'chart';
+
+        this.welcomeFocusEls.forEach((el) => {
+            el.textContent = focus;
+        });
+
+        this.suggestionButtons.forEach((button) => {
+            const template = button.dataset.aiSuggestionTemplate;
+            const sub = button.querySelector('[data-ai-suggestion-sub]');
+            const resolve = (value) => value
+                .replaceAll('{chart}', chartLabel)
+                .replaceAll('{focus}', focus)
+                .replaceAll('{symbol}', cleanSymbol || 'this');
+
+            if (template) {
+                button.dataset.aiSuggestion = resolve(template);
+            }
+
+            if (sub?.dataset.aiSuggestionSub) {
+                sub.textContent = resolve(sub.dataset.aiSuggestionSub);
+            }
+        });
+
+        if (this.input) {
+            this.input.placeholder = this.userName
+                ? `Ask Mijan AI, ${this.userName}…`
+                : 'Ask Mijan AI to mark, scan or explain…';
+        }
     }
 
     setMascotState(state) {
@@ -495,7 +580,7 @@ export class MagicPromptBox {
 
         const listening = this.isOpen && document.activeElement === this.input;
         this.setMascotState(listening ? 'listening' : 'idle');
-        this.setStatus(listening ? 'Listening…' : 'Chart copilot · built-in tools');
+        this.setStatus(listening ? 'Listening…' : `${this.personalStatus()} · built-in tools`);
     }
 
     clearReactTimer() {
@@ -629,7 +714,7 @@ export class MagicPromptBox {
                 happy: 'Hi! Need a hand?',
                 excited: 'Ooh, let’s mark it!',
             };
-            this.setStatus(statuses[next] || 'Chart copilot · built-in tools');
+            this.setStatus(statuses[next] || `${this.personalStatus()} · built-in tools`);
         }
 
         this.scheduleReactiveIdle(1400);
@@ -1084,7 +1169,7 @@ export class MagicPromptBox {
             textEl.className = 'ai-msg__text ai-msg__text--markdown';
             bubble.append(textEl);
             this.streamingReply = { row: this.typingEl, bubble, textEl, rawText: '' };
-            this.setStatus('Writing…');
+            this.setStatus(this.userName ? `Writing for ${this.userName}…` : 'Writing…');
         }
 
         this.streamingReply.rawText += text;
@@ -1189,7 +1274,7 @@ export class MagicPromptBox {
         this.thinking = true;
         this.streamingReply = null;
         this.setMascotState('thinking');
-        this.setStatus('Thinking…');
+        this.setStatus(this.userName ? `Analysing for ${this.userName}…` : 'Thinking…');
         this.typingEl = document.createElement('div');
         this.typingEl.className = 'ai-msg ai-msg--assistant ai-msg--typing';
         this.typingEl.innerHTML = '<span class="ai-msg__avatar" aria-hidden="true">✦</span><span class="ai-msg__bubble"><span class="ai-typing-dots"><i></i><i></i><i></i></span></span>';
@@ -1234,7 +1319,7 @@ export class MagicPromptBox {
             this.typingEl = null;
             this.streamingReply = null;
             this.setMascotState(this.isOpen ? 'listening' : 'idle');
-            this.setStatus('Stopped · Chart copilot ready');
+            this.setStatus(`Stopped · ${this.personalStatus()}`);
             this.scrollMessagesToBottom();
         } else if (silent) {
             this.typingEl?.remove();
@@ -1339,9 +1424,10 @@ export class MagicPromptBox {
             this.resizeInput();
         }
 
+        this.syncContext();
         this.syncComposer();
         this.setMascotState(this.isOpen ? 'listening' : 'idle');
-        this.setStatus('Chart copilot · built-in tools');
+        this.setStatus(`${this.personalStatus()} · built-in tools`);
 
         if (this.messagesEl) {
             this.messagesEl.scrollTop = 0;
