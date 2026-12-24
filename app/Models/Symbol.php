@@ -14,6 +14,7 @@ class Symbol extends Model
     protected $fillable = [
         'data_source_id',
         'code',
+        'provider_symbol',
         'name',
         'market_type',
         'digits',

@@ -9,4 +9,8 @@ enum MarketType: string
     case Crypto = 'crypto';
     case Index = 'index';
     case Synthetic = 'synthetic';
+    case Equity = 'equity';
+    case Futures = 'futures';
+    case Commodity = 'commodity';
+    case Currency = 'currency';
 }

@@ -2,6 +2,7 @@
 
 use App\Services\MarketData\Providers\BinanceProvider;
 use App\Services\MarketData\Providers\ExnessProvider;
+use App\Services\MarketData\Providers\FyersProvider;
 
 return [
 
@@ -140,6 +141,24 @@ return [
                 'USDJPY' => 'USDJPYm',
                 'BTCUSD' => 'BTCUSDm',
                 'ETHUSD' => 'ETHUSDm',
+            ],
+        ],
+
+        // Fyers API v3 (admin shared OAuth connection, data-only non-trading app).
+        'fyers' => [
+            'driver' => FyersProvider::class,
+            'base_url' => env('FYERS_API_BASE_URL', 'https://api-t1.fyers.in'),
+            'client_id' => env('FYERS_CLIENT_ID'),
+            'secret_key' => env('FYERS_SECRET_KEY'),
+            'redirect_uri' => env('FYERS_REDIRECT_URI', 'https://trade.fyers.in/api-login/redirect-uri/index.html'),
+            'timeout' => (int) env('MARKET_HTTP_TIMEOUT', 15),
+            'retries' => (int) env('MARKET_HTTP_RETRIES', 2),
+            'segments' => [
+                'NSE_CM' => 'https://public.fyers.in/sym_details/NSE_CM_sym_master.json',
+                'NSE_FO' => 'https://public.fyers.in/sym_details/NSE_FO_sym_master.json',
+                'NSE_CD' => 'https://public.fyers.in/sym_details/NSE_CD_sym_master.json',
+                'BSE_CM' => 'https://public.fyers.in/sym_details/BSE_CM_sym_master.json',
+                'MCX_COM' => 'https://public.fyers.in/sym_details/MCX_COM_sym_master.json',
             ],
         ],
     ],

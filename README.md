@@ -61,6 +61,14 @@ Exness data comes straight from the logged-in **Exness MetaTrader 5 terminal** o
 | Seed catalog | `php artisan db:seed --class=ExnessSymbolSeeder` (7 symbols; updates `XAUUSD` sessions to UTC) |
 | History + live | `php artisan market:backfill XAUUSD --from="<30 days ago UTC>" --to="<now UTC>"` (≈6s per symbol, 30k–43k 1m candles) then `php artisan market:collect --interval=5` — polls every configured symbol (Exness + Binance together) |
 
+### Fyers integration (data-only, API v3)
+
+- **Admin shared connection** — `/admin/integrations/fyers` (Livewire `FyersPage`, admin-only; dashboard me direct button). Credentials `FYERS_CLIENT_ID`, `FYERS_SECRET_KEY`, `FYERS_REDIRECT_URI` `.env` me rehte hain; App Secret server-side only. `FyersConnectionService` OAuth login URL generate karta hai (`/api/v3/generate-authcode`), state cache me 30 min store hota hai, auth code / full redirect URL ko `/api/v3/validate-authcode` se exchange karke `market_connections` table me **encrypted** `access_token` + `refresh_token` save karta hai. Fyers token daily **6:30 AM IST** expire hota hai; admin page par status/expiry/Reconnect/Disconnect controls hain. Automatic callback route `/integrations/fyers/callback` bhi ready hai (jab app domain par live ho).
+- **Local/no-domain flow** — Fyers default redirect (`https://trade.fyers.in/api-login/redirect-uri/index.html`) ke saath login karke `auth_code` (ya full redirect URL) admin page ke textarea me paste karo; sab kuch local server se outbound API calls se chalta hai.
+- **`FyersProvider`** (`MarketDataProvider`) — `/data/history` se historical candles (resolutions `1,3,5,15,30,60,120,240,1D,1W`; intraday auto 90-day chunking, daily/weekly 360-day chunking; completed-candle `is_final` handling) aur `/data/quotes` se bid/ask/ltp quote laata hai; `Authorization: {client_id}:{access_token}` header automatically. Existing `BackfillService`, `LiveRecorder`, `market:backfill` aur `market:collect` commands isi provider ke saath kaam karte hain.
+- **Symbol catalog** — `market:fyers:sync-symbols --segments=NSE_CM,BSE_CM,NSE_CD,MCX_COM [--limit=0]` public symbol master JSON files (`public.fyers.in/sym_details/...`) se active symbols ko `symbols` table me sync karta hai (`provider_symbol` column, `NSE:SBIN-EQ` jaisa ticker, market type Equity/Index/Futures/Commodity/Currency, tickSize se digits/point); admin page se bhi "Sync symbols" chala sakte hain. F&O file bada hai isliye segment/limit optional.
+- **Local connect ke baad data** — `php artisan market:backfill "NSE:SBIN-EQ" --timeframe=1m --from="..."`, phir `php artisan market:collect "NSE:SBIN-EQ" --once` (ya `--interval=5` live loop); chart me symbol DB catalog se available hota hai. Fyers provider/connection/sync/callback `Http::fake()` tests covered hain (`FyersIntegrationTest`).
+
 ### Backfill (Step 3)
 
 ```powershell

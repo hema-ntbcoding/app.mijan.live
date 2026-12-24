@@ -147,6 +147,10 @@ class ExnessProvider implements MarketDataProvider
      */
     public function brokerSymbol(Symbol $symbol): string
     {
+        if (! empty($symbol->provider_symbol)) {
+            return (string) $symbol->provider_symbol;
+        }
+
         $code = (string) $symbol->code;
         $map = (array) ($this->config['symbol_map'] ?? []);
 
