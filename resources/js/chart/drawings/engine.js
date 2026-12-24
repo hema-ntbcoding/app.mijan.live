@@ -1907,7 +1907,14 @@ export class DrawingEngine {
             patch.showPriceLabels = true;
         }
 
+        if (drawing.tool === 'horizontal_line' || drawing.tool === 'vertical_line') {
+            patch.text = '';
+            patch.textAlign = 'right';
+        }
+
         if (drawing.tool === 'pin_point') {
+            patch.text = '';
+            patch.textAlign = 'right';
             patch.showPrice = true;
             patch.showDate = true;
             patch.showTime = true;

@@ -2051,6 +2051,8 @@ export class ChartWorkspace {
             colorCustomEl: popupEl?.querySelector('[data-chart-prop-color-custom]'),
             widthBtns: popupEl ? Array.from(popupEl.querySelectorAll('[data-chart-prop-width]')) : [],
             fillEl: popupEl?.querySelector('[data-chart-prop-fill]'),
+            lineTextEl: popupEl?.querySelector('[data-chart-prop-line-text]'),
+            lineTextAlignBtns: popupEl ? Array.from(popupEl.querySelectorAll('[data-chart-prop-text-align]')) : [],
             rectExtendLeftEl: popupEl?.querySelector('[data-chart-prop-extend-left]'),
             rectExtendRightEl: popupEl?.querySelector('[data-chart-prop-extend-right]'),
             rectShowPriceLabelsEl: popupEl?.querySelector('[data-chart-prop-show-price-labels]'),
@@ -2188,6 +2190,15 @@ export class ChartWorkspace {
 
         els.fillEl?.addEventListener('change', (event) => {
             this.engine?.applySelectedSettings({ fill: event.target.checked });
+        });
+
+        els.lineTextEl?.addEventListener('change', (event) => {
+            this.engine?.applySelectedSettings({ text: String(event.target.value || '').trim() });
+        });
+        els.lineTextAlignBtns.forEach((btn) => {
+            btn.addEventListener('click', () => {
+                this.engine?.applySelectedSettings({ textAlign: btn.dataset.chartPropTextAlign });
+            });
         });
 
         els.rectExtendLeftEl?.addEventListener('change', (event) => {
@@ -2467,6 +2478,16 @@ export class ChartWorkspace {
         if (els.fillEl) {
             els.fillEl.checked = drawing.settings?.fill !== false;
         }
+
+        if (els.lineTextEl && document.activeElement !== els.lineTextEl) {
+            els.lineTextEl.value = drawing.settings?.text || '';
+        }
+
+        const textAlign = ['left', 'center', 'right'].includes(drawing.settings?.textAlign) ? drawing.settings.textAlign : 'right';
+
+        els.lineTextAlignBtns.forEach((btn) => {
+            btn.setAttribute('aria-pressed', btn.dataset.chartPropTextAlign === textAlign ? 'true' : 'false');
+        });
 
         if (els.rectExtendLeftEl) {
             els.rectExtendLeftEl.checked = drawing.settings?.extendLeft === true;

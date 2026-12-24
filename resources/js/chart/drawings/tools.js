@@ -74,8 +74,8 @@ export const COLOR_PALETTE = [
  */
 export const TOOL_STYLE = {
     trend_line: { color: true, width: true },
-    horizontal_line: { color: true, width: true },
-    vertical_line: { color: true, width: true },
+    horizontal_line: { color: true, width: true, lineText: true },
+    vertical_line: { color: true, width: true, lineText: true },
     price_range: {},
     long_position: { position: true, labels: true },
     short_position: { position: true, labels: true },
@@ -83,7 +83,7 @@ export const TOOL_STYLE = {
     rectangle: { color: true, width: true, fill: true, rectangle: true },
     circle: { color: true, width: true, fill: true },
     brush: { color: true, width: true },
-    pin_point: { color: true, pin: true },
+    pin_point: { color: true, pin: true, lineText: true },
     fvg_zone: { color: true, width: true, fill: true, aiMarker: true },
     candle_marker: { color: true, width: true, aiMarker: true },
     text: { color: true, text: true, fontSize: true },
@@ -160,9 +160,15 @@ export function defaultSettings(tool) {
         return { ...base, extendLeft: false, extendRight: false, showPriceLabels: true };
     }
 
+    if (tool === 'horizontal_line' || tool === 'vertical_line') {
+        return { ...base, text: '', textAlign: 'right' };
+    }
+
     if (tool === 'pin_point') {
         return {
             ...base,
+            text: '',
+            textAlign: 'right',
             showPrice: true,
             showDate: true,
             showTime: true,

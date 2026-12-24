@@ -362,6 +362,20 @@
                             </div>
                         </section>
 
+                        <section data-chart-prop-section="lineText" hidden>
+                            <label for="chart-prop-line-text" class="chart-prop-label">Custom text</label>
+                            <input id="chart-prop-line-text" type="text" maxlength="120" autocomplete="off" spellcheck="false" data-chart-prop-line-text placeholder="Text on line / pinâ€¦" class="chart-prop-input mt-1.5" />
+                            <div class="mt-2.5">
+                                <span class="chart-prop-label">Text position</span>
+                                <div class="mt-1.5 grid grid-cols-3 gap-1.5" role="group" aria-label="Custom text position">
+                                    @foreach (['left' => 'Left', 'center' => 'Center', 'right' => 'Right'] as $align => $alignLabel)
+                                        <button type="button" data-chart-prop-text-align="{{ $align }}" aria-pressed="{{ $align === 'right' ? 'true' : 'false' }}" title="Place custom text {{ $align }}" class="chart-prop-rr">{{ $alignLabel }}</button>
+                                    @endforeach
+                                </div>
+                            </div>
+                            <p class="mt-1.5 text-[10px] font-medium text-slate-400 dark:text-slate-500">Shown on HR / VR lines and inside the pin badge; right is the default.</p>
+                        </section>
+
                         <section data-chart-prop-section="color" hidden>
                             <div class="mb-1.5 flex items-center justify-between">
                                 <span class="chart-prop-label">Color</span>

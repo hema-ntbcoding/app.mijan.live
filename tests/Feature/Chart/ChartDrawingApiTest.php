@@ -225,6 +225,58 @@ class ChartDrawingApiTest extends TestCase
             ->assertJsonValidationErrors('settings.extendRight');
     }
 
+    public function test_line_and_pin_custom_text_alignment_is_validated_and_persisted(): void
+    {
+        $point = [['time' => 1766610000, 'price' => 46900]];
+
+        $lineId = $this->actingAs($this->trader)
+            ->postJson(route('chart.data.drawings.store'), $this->payload([
+                'tool' => 'horizontal_line',
+                'points' => $point,
+                'settings' => ['text' => '  Daily high  ', 'textAlign' => 'center'],
+            ]))
+            ->assertCreated()
+            ->assertJsonPath('drawing.settings.text', 'Daily high')
+            ->assertJsonPath('drawing.settings.textAlign', 'center')
+            ->json('drawing.id');
+
+        $this->actingAs($this->trader)
+            ->putJson(route('chart.data.drawings.update', $lineId), [
+                'settings' => ['text' => '', 'textAlign' => 'left'],
+            ])
+            ->assertOk()
+            ->assertJsonPath('drawing.settings.text', '')
+            ->assertJsonPath('drawing.settings.textAlign', 'left');
+
+        $this->actingAs($this->trader)
+            ->postJson(route('chart.data.drawings.store'), $this->payload([
+                'tool' => 'pin_point',
+                'points' => $point,
+                'settings' => ['text' => 'Breakout retest', 'textAlign' => 'right'],
+            ]))
+            ->assertCreated()
+            ->assertJsonPath('drawing.settings.text', 'Breakout retest')
+            ->assertJsonPath('drawing.settings.textAlign', 'right');
+
+        $this->actingAs($this->trader)
+            ->postJson(route('chart.data.drawings.store'), $this->payload([
+                'tool' => 'vertical_line',
+                'points' => $point,
+                'settings' => ['textAlign' => 'top'],
+            ]))
+            ->assertStatus(422)
+            ->assertJsonValidationErrors('settings.textAlign');
+
+        $this->actingAs($this->trader)
+            ->postJson(route('chart.data.drawings.store'), $this->payload([
+                'tool' => 'vertical_line',
+                'points' => $point,
+                'settings' => ['text' => str_repeat('a', 121)],
+            ]))
+            ->assertStatus(422)
+            ->assertJsonValidationErrors('settings.text');
+    }
+
     public function test_text_note_content_and_font_size_can_be_updated(): void
     {
         $id = $this->actingAs($this->trader)

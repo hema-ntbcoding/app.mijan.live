@@ -411,6 +411,26 @@ class DrawingService
             $clean[$flagKey] = $flag;
         }
 
+        if (in_array($tool->value, ['horizontal_line', 'vertical_line', 'pin_point'], true)) {
+            if (array_key_exists('text', $settings)) {
+                if ($settings['text'] === null) {
+                    $clean['text'] = '';
+                } elseif (! is_string($settings['text']) || mb_strlen(trim($settings['text'])) > 120) {
+                    throw ValidationException::withMessages(['settings.text' => 'Custom text must be a string up to 120 characters.']);
+                } else {
+                    $clean['text'] = trim($settings['text']);
+                }
+            }
+
+            if (array_key_exists('textAlign', $settings)) {
+                if (! is_string($settings['textAlign']) || ! in_array($settings['textAlign'], ['left', 'center', 'right'], true)) {
+                    throw ValidationException::withMessages(['settings.textAlign' => 'Text position must be left, center or right.']);
+                }
+
+                $clean['textAlign'] = $settings['textAlign'];
+            }
+        }
+
         if (in_array($tool->value, ['fvg_zone', 'candle_marker'], true)) {
             if (array_key_exists('direction', $settings)) {
                 $allowedDirections = $tool === DrawingTool::FvgZone ? ['bullish', 'bearish'] : ['bullish', 'bearish', 'neutral'];

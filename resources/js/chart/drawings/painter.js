@@ -163,7 +163,30 @@ function paintTrendLine(ctx, points, color, lineWidth, state) {
     ctx.stroke();
 }
 
-function paintHorizontalLine(ctx, points, color, lineWidth, env) {
+function customTextAlign(settings) {
+    return ['left', 'center', 'right'].includes(settings?.textAlign) ? settings.textAlign : 'right';
+}
+
+function paintLineTextChip(ctx, text, color, env, x, top, align) {
+    const value = typeof text === 'string' ? text.trim() : '';
+
+    if (!value) {
+        return;
+    }
+
+    drawChip(ctx, value, x, top, {
+        bg: hexToRgba(color, 0.94),
+        fg: isLightHex(color) ? '#0f172a' : '#ffffff',
+        align,
+        size: 10,
+        bold: true,
+        padX: 6,
+        padY: 3,
+        paneWidth: env.paneWidth,
+    });
+}
+
+function paintHorizontalLine(ctx, drawing, points, color, lineWidth, env) {
     const y = points[0].y;
 
     ctx.strokeStyle = color;
@@ -172,9 +195,27 @@ function paintHorizontalLine(ctx, points, color, lineWidth, env) {
     ctx.moveTo(0, y);
     ctx.lineTo(env.paneWidth, y);
     ctx.stroke();
+
+    const text = drawing.settings?.text;
+    const align = customTextAlign(drawing.settings);
+
+    if (!text || !String(text).trim()) {
+        return;
+    }
+
+    const safeLeft = Math.max(2, (Number(env.insetLeft) || 0) + 6);
+    const safeRight = Math.max(safeLeft, env.paneWidth - 6);
+    const x = align === 'left' ? safeLeft : align === 'center' ? Math.max(safeLeft, env.paneWidth / 2) : safeRight;
+    let top = y - 21;
+
+    if (top < 2) {
+        top = Math.min(Math.max(2, env.paneHeight - 18), y + 4);
+    }
+
+    paintLineTextChip(ctx, text, color, env, x, top, align);
 }
 
-function paintVerticalLine(ctx, points, color, lineWidth, env) {
+function paintVerticalLine(ctx, drawing, points, color, lineWidth, env) {
     const x = points[0].x;
 
     ctx.strokeStyle = color;
@@ -198,6 +239,19 @@ function paintVerticalLine(ctx, points, color, lineWidth, env) {
     ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
     ctx.fillText(label, left + 5, top + 8);
+
+    const text = drawing.settings?.text;
+
+    if (!text || !String(text).trim()) {
+        return;
+    }
+
+    const align = customTextAlign(drawing.settings);
+    const chipX = align === 'left' ? x - 6 : align === 'center' ? x : x + 6;
+    const chipAlign = align === 'left' ? 'right' : align === 'center' ? 'center' : 'left';
+    const chipTop = clamp(6, 2, Math.max(2, env.paneHeight - 18));
+
+    paintLineTextChip(ctx, text, color, env, chipX, chipTop, chipAlign);
 }
 
 function paintPriceRange(ctx, points, env) {
@@ -739,7 +793,19 @@ export function pinPointLayout(ctx, point, env, settings = {}) {
     const light = isLightHex(labelBg);
     const priceText = showPrice ? env.priceLabel(point.price) : '';
     const dateTimeText = formatPinDateTime(point.time, showDate, showTime);
+    const customText = typeof settings?.text === 'string' ? settings.text.trim() : '';
+    const textAlign = ['left', 'center', 'right'].includes(settings?.textAlign) ? settings.textAlign : 'right';
     const lines = [];
+
+    if (customText) {
+        lines.push({
+            text: compactLabel(customText, 44),
+            font: `700 10px ${FONT_STACK}`,
+            color: light ? '#0f172a' : '#ffffff',
+            height: 11,
+            align: textAlign,
+        });
+    }
 
     if (priceText) {
         lines.push({ text: priceText, font: `700 10px ${FONT_STACK}`, color: light ? '#0f172a' : '#ffffff', height: 11 });
@@ -868,16 +934,27 @@ function paintPinPoint(ctx, drawing, point, color, env) {
     ctx.lineWidth = 1;
     ctx.stroke();
 
-    ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
     let cursorY = box.y + box.padY;
 
     for (const line of box.lines) {
+        const align = line.align || 'left';
+        let lineX = box.x + box.padX;
+
+        if (align === 'center') {
+            lineX = box.x + box.w / 2;
+        } else if (align === 'right') {
+            lineX = box.x + box.w - box.padX;
+        }
+
         ctx.font = line.font;
         ctx.fillStyle = line.color;
-        ctx.fillText(line.text, box.x + box.padX, cursorY + line.height / 2 + 0.5);
+        ctx.textAlign = align;
+        ctx.fillText(line.text, lineX, cursorY + line.height / 2 + 0.5);
         cursorY += line.height + box.gap;
     }
+
+    ctx.textAlign = 'left';
 }
 
 // ------------------------------------------------------------------ public API
@@ -1090,10 +1167,10 @@ export function paintDrawing(ctx, drawing, env, state = {}) {
             paintTrendLine(ctx, points, color, lineWidth, state);
             break;
         case 'horizontal_line':
-            paintHorizontalLine(ctx, points, color, lineWidth, env);
+            paintHorizontalLine(ctx, drawing, points, color, lineWidth, env);
             break;
         case 'vertical_line':
-            paintVerticalLine(ctx, points, color, lineWidth, env);
+            paintVerticalLine(ctx, drawing, points, color, lineWidth, env);
             break;
         case 'price_range':
             paintPriceRange(ctx, points, env);
