@@ -435,63 +435,113 @@
 
 .ai-mascot__pill {
     position: absolute;
-    right: calc(100% + 8px);
+    right: calc(100% + 11px);
     top: 50%;
-    transform: translateY(-50%);
+    transform: translateY(-50%) translateX(5px) scale(0.96);
+    transform-origin: right center;
     display: inline-flex;
     align-items: center;
-    gap: 4px;
-    height: 24px;
-    padding: 0 7px 0 9px;
-    border-radius: 999px;
-    border: 1px solid rgba(255, 255, 255, 0.12);
-    background: rgba(15, 23, 42, 0.92);
-    color: #f8fafc;
-    font-size: 9.5px;
-    font-weight: 800;
-    letter-spacing: 0.01em;
+    gap: 5px;
+    height: 30px;
+    padding: 0 8px;
+    border-radius: 11px;
+    border: 1px solid rgba(203, 213, 225, 0.85);
+    background: rgba(255, 255, 255, 0.97);
+    color: #0f172a;
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: -0.005em;
     white-space: nowrap;
-    box-shadow: 0 8px 20px -8px rgba(15, 23, 42, 0.5);
-    backdrop-filter: blur(8px);
+    box-shadow:
+        0 10px 24px -12px rgba(15, 23, 42, 0.35),
+        0 2px 6px rgba(15, 23, 42, 0.08);
+    backdrop-filter: blur(12px);
     pointer-events: none;
-    opacity: 0.96;
-    animation: ai-pill-float 4.8s ease-in-out infinite;
-    transition: opacity 0.16s ease, transform 0.16s ease;
+    opacity: 0;
+    visibility: hidden;
+    transition: opacity 0.16s ease, transform 0.16s ease, visibility 0.16s ease;
+}
+
+.ai-mascot__pill::after {
+    content: '';
+    position: absolute;
+    right: -4px;
+    top: 50%;
+    width: 8px;
+    height: 8px;
+    border-radius: 1.5px;
+    background: rgba(255, 255, 255, 0.97);
+    border-top: 1px solid rgba(203, 213, 225, 0.85);
+    border-right: 1px solid rgba(203, 213, 225, 0.85);
+    transform: translateY(-50%) rotate(45deg);
+}
+
+.ai-mascot__pill-spark {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 17px;
+    height: 17px;
+    border-radius: 6px;
+    background: rgba(16, 185, 129, 0.13);
+    color: #059669;
+    font-size: 9px;
+    line-height: 1;
 }
 
 .ai-mascot__pill kbd {
     display: inline-flex;
     align-items: center;
-    height: 15px;
-    padding: 0 4px;
-    border-radius: 4px;
-    background: rgba(255, 255, 255, 0.13);
-    color: rgba(248, 250, 252, 0.82);
+    height: 18px;
+    margin-left: 1px;
+    padding: 0 5px;
+    border-radius: 5px;
+    border: 1px solid rgba(203, 213, 225, 0.8);
+    background: rgba(248, 250, 252, 0.95);
+    color: #64748b;
     font: inherit;
     font-size: 8px;
-    font-weight: 700;
+    font-weight: 800;
     letter-spacing: 0.02em;
 }
 
 .dark .ai-mascot__pill {
-    border-color: rgba(15, 23, 42, 0.1);
-    background: rgba(248, 250, 252, 0.94);
-    color: #0f172a;
-    box-shadow: 0 8px 20px -8px rgba(0, 0, 0, 0.55);
+    border-color: rgba(51, 65, 85, 0.95);
+    background: rgba(15, 23, 42, 0.96);
+    color: #f8fafc;
+    box-shadow:
+        0 12px 26px -12px rgba(0, 0, 0, 0.65),
+        0 2px 8px rgba(0, 0, 0, 0.25);
+}
+
+.dark .ai-mascot__pill::after {
+    background: rgba(15, 23, 42, 0.96);
+    border-color: rgba(51, 65, 85, 0.95);
+}
+
+.dark .ai-mascot__pill-spark {
+    background: rgba(16, 185, 129, 0.16);
+    color: #6ee7b7;
 }
 
 .dark .ai-mascot__pill kbd {
-    background: rgba(15, 23, 42, 0.1);
-    color: rgba(15, 23, 42, 0.72);
+    border-color: rgba(71, 85, 105, 0.8);
+    background: rgba(30, 41, 59, 0.9);
+    color: #cbd5e1;
 }
 
-.ai-mascot:hover .ai-mascot__pill {
+.ai-mascot:hover .ai-mascot__pill,
+.ai-mascot:focus-visible .ai-mascot__pill {
     opacity: 1;
+    visibility: visible;
+    transform: translateY(-50%) translateX(0) scale(1);
 }
 
-.ai-layer.is-prompt-open .ai-mascot__pill {
+.ai-layer.is-prompt-open .ai-mascot__pill,
+.ai-mascot.is-dragging .ai-mascot__pill {
     opacity: 0;
-    transform: translateY(-50%) translateX(6px);
+    visibility: hidden;
+    transform: translateY(-50%) translateX(5px) scale(0.96);
     pointer-events: none;
 }
 
@@ -1216,11 +1266,6 @@
 @keyframes ai-spark {
     0%, 100% { opacity: 0.86; transform: rotate(0deg) scale(1); }
     50% { opacity: 1; transform: rotate(18deg) scale(1.08); }
-}
-
-@keyframes ai-pill-float {
-    0%, 100% { transform: translateY(-50%) translateX(0); }
-    50% { transform: translateY(-50%) translateX(-3px); }
 }
 
 @keyframes ai-panel-in {

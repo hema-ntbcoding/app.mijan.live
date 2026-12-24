@@ -40,7 +40,8 @@
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.7 5.3L19 10l-5.3 1.7L12 17l-1.7-5.3L5 10l5.3-1.7L12 3z" /></svg>
         </span>
         <span class="ai-mascot__pill" aria-hidden="true">
-            <span>Ask AI</span>
+            <span class="ai-mascot__pill-spark">✦</span>
+            <span>Ask Mijan AI</span>
             <kbd>Space M</kbd>
         </span>
     </button>
