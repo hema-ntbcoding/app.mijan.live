@@ -269,6 +269,39 @@ function drawZone(ctx, left, right, yA, yB, tone) {
     ctx.stroke();
 }
 
+/**
+ * TradingView-style live fill: the part of the position between the entry line and the current
+ * market price is shaded stronger — towards the target while in profit, towards the stop while
+ * in loss, clamped at the zone edges once price overshoots them.
+ */
+function paintPositionProgress(ctx, env, m, entry, target, stop, left, right) {
+    const lastPrice = Number(env.lastPrice);
+
+    if (!Number.isFinite(lastPrice) || lastPrice <= 0 || right - left <= 2) {
+        return;
+    }
+
+    const lastY = env.mapper.priceToY(lastPrice);
+
+    if (lastY === null || lastY === undefined) {
+        return;
+    }
+
+    const towardTarget = (lastPrice - m.entryPrice) * m.direction >= 0;
+    const edgeY = towardTarget ? target.y : stop.y;
+    const endY = clamp(lastY, Math.min(entry.y, edgeY), Math.max(entry.y, edgeY));
+    const top = Math.min(entry.y, endY);
+    const height = Math.abs(endY - entry.y);
+
+    if (height < 0.5) {
+        return;
+    }
+
+    roundRectPath(ctx, left + 1, top, right - left - 2, height, 2);
+    ctx.fillStyle = hexToRgba(towardTarget ? PROFIT.line : LOSS.line, env.dark ? 0.34 : 0.3);
+    ctx.fill();
+}
+
 const POSITION_GREEN = '#0a9981';
 const POSITION_RED = '#f23545';
 /** Compact labels must still fit on tiny boxes, so their measuring width never drops below this. */
@@ -389,6 +422,7 @@ function paintPosition(ctx, drawing, points, env) {
     // One box: profit and loss zones share the same left/right edges even while an anchor is mid-drag.
     drawZone(ctx, left, right, entry.y, target.y, PROFIT);
     drawZone(ctx, left, right, entry.y, stop.y, LOSS);
+    paintPositionProgress(ctx, env, m, entry, target, stop, left, right);
 
     ctx.strokeStyle = tool === 'long_position' ? PROFIT.line : LOSS.line;
     ctx.lineWidth = 1.5;
