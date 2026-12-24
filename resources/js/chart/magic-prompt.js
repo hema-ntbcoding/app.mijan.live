@@ -47,6 +47,7 @@ export class MagicPromptBox {
         this.reactTimer = null;
         this.lastPointer = null;
         this.hoveringMascot = false;
+        this.spaceHeld = false;
 
         if (!this.layer || !this.mascot || !this.panel) {
             return;
@@ -131,6 +132,16 @@ export class MagicPromptBox {
 
         this.onKeydown = (event) => this.handleGlobalKeydown(event);
         document.addEventListener('keydown', this.onKeydown, true);
+        this.onShortcutKeyUp = (event) => {
+            if (event.code === 'Space' || event.key === ' ') {
+                this.spaceHeld = false;
+            }
+        };
+        this.onShortcutBlur = () => {
+            this.spaceHeld = false;
+        };
+        window.addEventListener('keyup', this.onShortcutKeyUp);
+        window.addEventListener('blur', this.onShortcutBlur);
 
         this.onPointerMove = (event) => this.scheduleEyeLook(event.clientX, event.clientY);
         window.addEventListener('pointermove', this.onPointerMove, { passive: true });
@@ -175,6 +186,27 @@ export class MagicPromptBox {
     }
 
     handleGlobalKeydown(event) {
+        const target = event.target;
+        const editable = target instanceof HTMLElement && target.matches('input, textarea, select, [contenteditable="true"]');
+
+        if (event.code === 'Space' || event.key === ' ') {
+            this.spaceHeld = !editable;
+
+            return;
+        }
+
+        if (this.spaceHeld && !editable && !event.ctrlKey && !event.metaKey && !event.altKey && String(event.key).toLowerCase() === 'm') {
+            event.preventDefault();
+            event.stopPropagation();
+
+            if (!event.repeat) {
+                this.open();
+                this.input?.focus({ preventScroll: true });
+            }
+
+            return;
+        }
+
         if (event.key === 'Escape') {
             if (this.isOpen) {
                 event.preventDefault();
@@ -182,22 +214,6 @@ export class MagicPromptBox {
                 this.close({ focusMascot: true });
 
                 return;
-            }
-        }
-
-        if (event.altKey && !event.ctrlKey && !event.metaKey && String(event.key).toLowerCase() === 'a') {
-            const target = event.target;
-            const editable = target instanceof HTMLElement && target.matches('input, textarea, select, [contenteditable="true"]');
-
-            if (editable) {
-                return;
-            }
-
-            event.preventDefault();
-            this.toggle();
-
-            if (this.isOpen) {
-                window.requestAnimationFrame(() => this.input?.focus({ preventScroll: true }));
             }
         }
     }
@@ -929,6 +945,8 @@ export class MagicPromptBox {
         this.mascot?.removeEventListener('pointerenter', this.onMascotEnter);
         this.mascot?.removeEventListener('pointerleave', this.onMascotLeave);
         document.removeEventListener('keydown', this.onKeydown, true);
+        window.removeEventListener('keyup', this.onShortcutKeyUp);
+        window.removeEventListener('blur', this.onShortcutBlur);
         window.removeEventListener('pointermove', this.onPointerMove, { passive: true });
         window.removeEventListener('resize', this.onResize);
         this.resizeObserver?.disconnect();

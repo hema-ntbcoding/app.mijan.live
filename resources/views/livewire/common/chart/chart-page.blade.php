@@ -122,7 +122,7 @@
                         <button type="button" data-chart-tool="vertical_line" title="Vertical line (time marker) — Space + V" aria-label="Vertical line" aria-pressed="false" class="chart-tool-btn">
                             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v18" /><circle cx="12" cy="12" r="1.6" fill="currentColor" stroke="none" /></svg>
                         </button>
-                        <button type="button" data-chart-tool="price_range" title="Price range / measure — Space + M" aria-label="Price range measure" aria-pressed="false" class="chart-tool-btn">
+                        <button type="button" data-chart-tool="price_range" title="Price range / measure — Space + P" aria-label="Price range measure" aria-pressed="false" class="chart-tool-btn">
                             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 4v16M5.5 6.5L8 4l2.5 2.5M16 20V4M13.5 17.5L16 20l2.5-2.5" /></svg>
                         </button>
                         <button type="button" data-chart-tool="long_position" title="Long position (entry → target → stop) — Space + B" aria-label="Long position" aria-pressed="false" class="chart-tool-btn">

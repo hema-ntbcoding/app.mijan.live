@@ -33,7 +33,7 @@ const TOOL_SHORTCUTS = {
     l: 'trend_line',
     f: 'fib_retracement',
     e: 'circle',
-    m: 'price_range',
+    p: 'price_range',
 };
 const AXIS_TAG_ENTRY = '#475569';
 const AXIS_TAG_TARGET = '#0a9981';

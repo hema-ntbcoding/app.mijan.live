@@ -2,7 +2,7 @@
 <div data-ai-layer class="ai-layer">
 
     {{-- Floating brand mascot: eyes follow the cursor, click opens the prompt box --}}
-    <button type="button" data-ai-mascot class="ai-mascot" aria-label="Ask Mijan AI" aria-expanded="false" aria-controls="mijan-ai-prompt" title="Ask Mijan AI · Alt+A" data-state="idle">
+    <button type="button" data-ai-mascot class="ai-mascot" aria-label="Ask Mijan AI" aria-expanded="false" aria-controls="mijan-ai-prompt" title="Ask Mijan AI · Space + M" data-state="idle">
         <span class="ai-mascot__halo" aria-hidden="true"></span>
         <span class="ai-mascot__face" aria-hidden="true">
             <svg viewBox="0 0 48 48" fill="none" class="ai-mascot__svg">
@@ -41,7 +41,7 @@
         </span>
         <span class="ai-mascot__pill" aria-hidden="true">
             <span>Ask AI</span>
-            <kbd>Alt A</kbd>
+            <kbd>Space M</kbd>
         </span>
     </button>
 
