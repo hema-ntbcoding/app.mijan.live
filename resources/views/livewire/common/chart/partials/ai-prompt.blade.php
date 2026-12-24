@@ -127,9 +127,41 @@
                         <p class="ai-welcome__sub">Trader Bot · ready to help</p>
                     </div>
                 </div>
-                <div class="ai-welcome__chips" data-ai-suggestions>
-                    <button type="button" class="ai-prompt-chip" data-ai-suggestion="Latest 3 STH mark karo" data-ai-suggestion-template="Latest 3 STH mark karo {chart} pe">Latest 3 STH mark karo</button>
-                    <button type="button" class="ai-prompt-chip" data-ai-suggestion="Latest unused FVG mark karo — top ya bottom jo valid ho" data-ai-suggestion-template="Latest unused FVG mark karo {chart} pe — top ya bottom jo valid ho">Latest unused FVG mark karo</button>
+                <div class="ai-prompt-list">
+                    <div class="ai-prompt-list__head">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l1.7 5.3L19 10l-5.3 1.7L12 17l-1.7-5.3L5 10l5.3-1.7L12 3z" /></svg>
+                        Quick prompts
+                    </div>
+                    <button type="button" class="ai-prompt-item" data-ai-suggestion="Latest 3 STH mark karo" data-ai-suggestion-template="Latest 3 STH mark karo {chart} pe">
+                        <span class="ai-prompt-item__icon ai-prompt-item__icon--emerald" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 18l5-5 3.5 3.5L20 8" /><path d="M15 8h5v5" /></svg></span>
+                        <span class="ai-prompt-item__text">Latest 3 STH mark karo</span>
+                        <svg class="ai-prompt-item__arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6" /></svg>
+                    </button>
+                    <button type="button" class="ai-prompt-item" data-ai-suggestion="Latest unused FVG mark karo — top ya bottom jo valid ho" data-ai-suggestion-template="Latest unused FVG mark karo {chart} pe — top ya bottom jo valid ho">
+                        <span class="ai-prompt-item__icon ai-prompt-item__icon--violet" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="6" width="16" height="5" rx="1.6" /><rect x="4" y="13" width="16" height="5" rx="1.6" /></svg></span>
+                        <span class="ai-prompt-item__text">Latest unused FVG mark karo</span>
+                        <svg class="ai-prompt-item__arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6" /></svg>
+                    </button>
+                    <button type="button" class="ai-prompt-item" data-ai-suggestion="Latest bullish engulfing candle mark karo" data-ai-suggestion-template="Latest bullish engulfing candle mark karo {chart} pe">
+                        <span class="ai-prompt-item__icon ai-prompt-item__icon--amber" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M7 8v10M7 6v2M4.6 10h4.8v6H4.6zM17 4v12M17 18v-2M14.6 8h4.8v8h-4.8z" /></svg></span>
+                        <span class="ai-prompt-item__text">Bullish engulfing candle mark karo</span>
+                        <svg class="ai-prompt-item__arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6" /></svg>
+                    </button>
+                    <button type="button" class="ai-prompt-item" data-ai-suggestion="Key support & resistance mark karo" data-ai-suggestion-template="Key support aur resistance levels mark karo {chart} pe">
+                        <span class="ai-prompt-item__icon ai-prompt-item__icon--sky" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8h16M4 16h16" /><path d="M8 8v8M16 16V8" /></svg></span>
+                        <span class="ai-prompt-item__text">Key support &amp; resistance mark karo</span>
+                        <svg class="ai-prompt-item__arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6" /></svg>
+                    </button>
+                    <button type="button" class="ai-prompt-item" data-ai-suggestion="Trend aur structure samjhao" data-ai-suggestion-template="{chart} ka current trend aur price structure simple Hinglish me samjhao">
+                        <span class="ai-prompt-item__icon ai-prompt-item__icon--emerald" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M4 12h10M4 17h6" /></svg></span>
+                        <span class="ai-prompt-item__text">Trend aur structure samjhao</span>
+                        <svg class="ai-prompt-item__arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6" /></svg>
+                    </button>
+                    <button type="button" class="ai-prompt-item" data-ai-suggestion="Risk-reward entry aur SL batao" data-ai-suggestion-template="{chart} par current setup ke liye risk-reward ke hisaab se entry aur stop loss batao">
+                        <span class="ai-prompt-item__icon ai-prompt-item__icon--amber" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="7" /><path d="M12 5v4M12 15v4M5 12h4M15 12h4" /></svg></span>
+                        <span class="ai-prompt-item__text">Risk-reward entry aur SL batao</span>
+                        <svg class="ai-prompt-item__arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6" /></svg>
+                    </button>
                 </div>
             </div>        </div>
 
