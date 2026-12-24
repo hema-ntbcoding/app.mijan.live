@@ -17,7 +17,6 @@
     }
     $defaultMeta = $instrumentIndex[$defaultInstrument] ?? null;
     $defaultInstrumentLabel = $defaultMeta['code'] ?? 'Select instrument';
-    $defaultInstrumentBadge = $defaultMeta ? (($defaultMeta['type'] ?? '') === 'dataset' ? 'Custom' : ($defaultMeta['source_name'] ?? '')) : '';
 @endphp
 
 <x-page-container padding="none" spacing="none" class="h-full min-h-0">
@@ -34,25 +33,13 @@
                 </button>
 
                 <div data-chart-toolbar-scroll class="chart-toolbar-scroll relative flex min-w-0 flex-1 flex-nowrap items-center gap-1.5 overflow-x-auto">
-                {{-- Instrument picker: live search over symbols + datasets --}}
-                <div data-chart-instrument-picker data-chart-toolbar-item class="relative min-w-0 shrink-0">
-                    <button type="button" data-chart-instrument-trigger aria-haspopup="listbox" aria-expanded="false" aria-label="Switch chart instrument"
-                            class="flex h-7 w-auto max-w-[240px] cursor-pointer items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-2 text-left text-[11px] font-bold whitespace-nowrap text-slate-700 outline-none transition hover:bg-slate-100 focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:hover:bg-slate-700">
+                {{-- Instrument button: only the selected symbol + search icon → opens the x-popup drawer below --}}
+                <div data-chart-instrument-picker data-chart-toolbar-item class="min-w-0 shrink-0">
+                    <button type="button" data-chart-instrument-trigger aria-haspopup="dialog" aria-expanded="false" aria-label="Chart instrument: {{ $defaultInstrumentLabel }}" title="Instrument: {{ $defaultInstrumentLabel }} — click to change"
+                            class="chart-instrument-trigger flex h-7 w-auto max-w-[160px] cursor-pointer items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-2 text-left text-[11px] leading-none font-bold whitespace-nowrap text-slate-700 outline-none transition hover:bg-slate-100 focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:hover:bg-slate-700">
                         <span data-chart-instrument-label class="min-w-0 truncate">{{ $defaultInstrumentLabel }}</span>
-                        <span data-chart-instrument-kind class="max-w-[84px] shrink-0 truncate rounded bg-slate-200/70 px-1 text-[9px] font-bold tracking-wide text-slate-500 uppercase dark:bg-slate-700/60 dark:text-slate-300{{ $defaultInstrumentBadge === '' ? ' hidden' : '' }}">{{ $defaultInstrumentBadge }}</span>
-                        <svg class="ml-auto h-3.5 w-3.5 shrink-0 text-slate-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6" /></svg>
+                        <svg class="h-3.5 w-3.5 shrink-0 text-slate-400 dark:text-slate-500" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="M20.5 20.5l-3.6-3.6" /></svg>
                     </button>
-
-                    <div data-chart-instrument-panel hidden
-                         class="absolute top-full left-0 z-40 mt-1.5 hidden w-72 max-w-[calc(100vw-2rem)] overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xl dark:border-slate-700 dark:bg-slate-900">
-                        <div class="flex items-center gap-1.5 border-b border-slate-100 px-2.5 py-1.5 dark:border-slate-800">
-                            <svg class="h-3.5 w-3.5 shrink-0 text-slate-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="M20.5 20.5l-3.6-3.6" /></svg>
-                            <input data-chart-instrument-search type="text" inputmode="search" autocomplete="off" spellcheck="false" placeholder="Search symbol or dataset…" aria-label="Search chart instrument"
-                                   class="h-6 w-full min-w-0 border-0 bg-transparent p-0 text-[11px] font-semibold text-slate-700 outline-none placeholder:font-medium placeholder:text-slate-400 dark:text-slate-100" />
-                        </div>
-                        <div data-chart-instrument-list role="listbox" aria-label="Chart instruments" class="max-h-64 overflow-y-auto p-1"></div>
-                        <div data-chart-instrument-empty class="hidden px-3 py-4 text-center text-[11px] font-semibold text-slate-400">No instrument matches your search.</div>
-                    </div>
                 </div>
 
                 {{-- Timeframe button (like the OHLC button) → opens the x-popup drawer below --}}
@@ -370,6 +357,36 @@
                             </button>
                         </div>
                     </x-slot:footer>
+                </x-popup>
+            </div>
+
+            {{-- Instrument picker: shared x-popup drawer — right-side drawer on desktop, draggable bottom sheet on mobile --}}
+            <div data-chart-instrument-popup>
+                <x-popup name="chart-instrument-picker" :drawer="true" :mobile-sheet="true" size="sm" :title="false" :closable="false">
+                    <x-slot:header>
+                        <div class="flex items-center gap-2.5 border-b border-slate-100 bg-white px-3.5 pb-2.5 pt-7 sm:pt-2.5 dark:border-slate-800 dark:bg-slate-900">
+                            <span class="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-emerald-500/10 text-emerald-600 ring-1 ring-emerald-500/20 dark:text-emerald-400">
+                                <x-heroicon-o-magnifying-glass class="h-4 w-4" />
+                            </span>
+                            <div class="min-w-0 flex-1">
+                                <h3 id="modal-title-chart-instrument-picker" class="truncate text-sm font-black tracking-tight text-slate-800 dark:text-white">Instrument</h3>
+                                <p class="mt-0.5 truncate text-[10px] font-bold tracking-wide text-slate-400 uppercase dark:text-slate-500">Chart symbol · currently <span data-chart-instrument-current class="text-emerald-700 dark:text-emerald-400">{{ $defaultInstrumentLabel }}</span></p>
+                            </div>
+                            <button type="button" data-chart-instrument-close @click="$store.popup.close('chart-instrument-picker')" aria-label="Close instrument picker" title="Close"
+                                    class="flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-full text-slate-400 transition hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200">
+                                <x-heroicon-o-x-mark class="h-4 w-4" />
+                            </button>
+                        </div>
+                    </x-slot:header>
+
+                    <div class="chart-instrument-sections">
+                        <label class="chart-instrument-search-row">
+                            <svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="M20.5 20.5l-3.6-3.6" /></svg>
+                            <input data-chart-instrument-search type="text" inputmode="search" autocomplete="off" spellcheck="false" placeholder="Search symbol or dataset…" aria-label="Search chart instrument" class="chart-instrument-search" />
+                        </label>
+                        <div data-chart-instrument-list role="listbox" aria-label="Chart instruments" class="chart-instrument-list"></div>
+                        <div data-chart-instrument-empty class="chart-instrument-empty hidden">No instrument matches your search.</div>
+                    </div>
                 </x-popup>
             </div>
 

@@ -186,6 +186,12 @@ export class ChartWorkspace {
                 return;
             }
 
+            if (this.instrumentPicker?.isOpen) {
+                this.instrumentPicker.close({ focusTrigger: true });
+
+                return;
+            }
+
             if (this.timeframePicker?.isOpen) {
                 this.timeframePicker.close({ focusTrigger: true });
 

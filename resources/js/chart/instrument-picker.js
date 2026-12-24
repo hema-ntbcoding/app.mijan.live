@@ -1,68 +1,43 @@
 /**
- * Searchable chart instrument switcher (live symbols + custom datasets).
- * Trigger button → dropdown panel with a live search input, grouped results and
- * keyboard navigation (↑ / ↓ / Enter / Esc; Tab closes).
+ * Chart instrument picker (live symbols + custom datasets).
+ *
+ * The toolbar shows only the selected symbol + a search icon; clicking it opens the shared
+ * `<x-popup>` drawer (`chart-instrument-picker`) — right-side drawer on desktop, draggable
+ * bottom sheet on mobile. Inside: live search, grouped results and keyboard navigation.
  */
 export class InstrumentPicker {
     constructor({ root, instruments, onSelect }) {
-        this.pickerEl = root.querySelector('[data-chart-instrument-picker]');
+        this.popupEl = root.querySelector('[data-chart-instrument-popup]');
         this.triggerEl = root.querySelector('[data-chart-instrument-trigger]');
         this.labelEl = root.querySelector('[data-chart-instrument-label]');
-        this.kindEl = root.querySelector('[data-chart-instrument-kind]');
-        this.panelEl = root.querySelector('[data-chart-instrument-panel]');
-        this.searchEl = root.querySelector('[data-chart-instrument-search]');
-        this.listEl = root.querySelector('[data-chart-instrument-list]');
-        this.emptyEl = root.querySelector('[data-chart-instrument-empty]');
+        this.currentEl = this.popupEl?.querySelector('[data-chart-instrument-current]');
+        this.searchEl = this.popupEl?.querySelector('[data-chart-instrument-search]');
+        this.listEl = this.popupEl?.querySelector('[data-chart-instrument-list]');
+        this.emptyEl = this.popupEl?.querySelector('[data-chart-instrument-empty]');
 
         this.instruments = instruments || [];
         this.onSelect = onSelect;
-        this.open = false;
+        this.isOpen = false;
+        this.popupName = 'chart-instrument-picker';
         this.selectedKey = null;
         this.activeIndex = -1;
         this.visible = [];
 
-        this.onDocumentPointerDown = (event) => {
-            if (this.open && this.pickerEl && !this.pickerEl.contains(event.target)) {
-                this.closePanel();
-            }
-        };
-
-        this.onWindowResize = () => {
-            if (this.open) {
-                this.positionPanel();
-                this.fitPanel();
-            }
-        };
-
-        // The toolbar strip scrolls horizontally on narrow screens; keep the fixed panel glued to its trigger.
-        this.onWindowScroll = (event) => {
-            if (!this.open) {
-                return;
-            }
-
-            if (this.panelEl && event.target instanceof Node && this.panelEl.contains(event.target)) {
-                return;
-            }
-
-            this.positionPanel();
-            this.fitPanel();
-        };
-
-        this.triggerEl?.addEventListener('click', () => this.togglePanel());
-        this.triggerEl?.addEventListener('keydown', (event) => this.handleTriggerKeyDown(event));
-        this.searchEl?.addEventListener('input', () => {
+        this.onTriggerClick = () => this.toggle();
+        this.onTriggerKeydown = (event) => this.handleTriggerKeyDown(event);
+        this.onSearchInput = () => {
             this.activeIndex = -1;
             this.render();
-        });
-        this.searchEl?.addEventListener('keydown', (event) => this.handleSearchKeyDown(event));
-        this.listEl?.addEventListener('click', (event) => {
+        };
+        this.onSearchKeydown = (event) => this.handleSearchKeyDown(event);
+        this.onListClick = (event) => {
             const option = event.target.closest('[data-instrument-key]');
 
             if (option) {
                 this.select(option.dataset.instrumentKey);
             }
-        });
-        this.listEl?.addEventListener('mousemove', (event) => {
+        };
+        this.onListMousemove = (event) => {
             const option = event.target.closest('[data-instrument-key]');
 
             if (!option) {
@@ -75,34 +50,26 @@ export class InstrumentPicker {
                 this.activeIndex = index;
                 this.syncActive();
             }
-        });
+        };
+        this.onPopupClosed = (event) => {
+            if (event.detail !== this.popupName) {
+                return;
+            }
 
-        document.addEventListener('pointerdown', this.onDocumentPointerDown, true);
-        window.addEventListener('resize', this.onWindowResize);
-        window.addEventListener('scroll', this.onWindowScroll, true);
+            this.handleClosed();
+        };
+
+        this.triggerEl?.addEventListener('click', this.onTriggerClick);
+        this.triggerEl?.addEventListener('keydown', this.onTriggerKeydown);
+        this.searchEl?.addEventListener('input', this.onSearchInput);
+        this.searchEl?.addEventListener('keydown', this.onSearchKeydown);
+        this.listEl?.addEventListener('click', this.onListClick);
+        this.listEl?.addEventListener('mousemove', this.onListMousemove);
+        window.addEventListener('popup-closed', this.onPopupClosed);
     }
 
-    /**
-     * The panel is fixed to the viewport (not absolute inside the toolbar) so it never gets clipped
-     * by the horizontally scrollable toolbar strip; position it right under the trigger.
-     */
-    positionPanel() {
-        if (!this.panelEl || !this.triggerEl) {
-            return;
-        }
-
-        const rect = this.triggerEl.getBoundingClientRect();
-        const viewportWidth = window.innerWidth || document.documentElement.clientWidth;
-        const width = Math.max(200, Math.min(288, viewportWidth - 16));
-        const left = Math.max(8, Math.min(rect.left, viewportWidth - width - 8));
-
-        this.panelEl.style.position = 'fixed';
-        this.panelEl.style.marginTop = '0';
-        this.panelEl.style.width = `${width}px`;
-        this.panelEl.style.left = `${Math.round(left)}px`;
-        this.panelEl.style.top = `${Math.round(rect.bottom + 6)}px`;
-        this.panelEl.style.right = 'auto';
-        this.panelEl.style.zIndex = '80';
+    popupStore() {
+        return window.Alpine?.store?.('popup');
     }
 
     /**
@@ -110,44 +77,52 @@ export class InstrumentPicker {
      */
     setValue(key, meta = null) {
         const known = this.instruments.find((item) => item.key === key);
-        const inst = known || meta || { key, code: key || 'Select instrument', badge: '' };
+        const inst = known || meta || { key, code: key || 'Select instrument' };
+        const label = inst.code || key || 'Select instrument';
 
         this.selectedKey = key || null;
 
         if (this.labelEl) {
-            this.labelEl.textContent = inst.code || key || 'Select instrument';
+            this.labelEl.textContent = label;
         }
 
-        if (this.kindEl) {
-            const badge = inst.badge ?? inst.source_name ?? '';
-
-            this.kindEl.textContent = badge;
-            this.kindEl.classList.toggle('hidden', !badge);
+        if (this.currentEl) {
+            this.currentEl.textContent = label;
         }
 
-        if (this.open) {
+        if (this.triggerEl) {
+            this.triggerEl.title = `Instrument: ${label} — click to change`;
+            this.triggerEl.setAttribute('aria-label', `Chart instrument: ${label}`);
+        }
+
+        if (this.isOpen) {
             this.render();
         }
     }
 
-    togglePanel() {
-        if (this.open) {
-            this.closePanel();
+    toggle() {
+        if (this.isOpen) {
+            this.close();
         } else {
             this.openPanel();
         }
     }
 
     openPanel() {
-        if (this.open || !this.panelEl) {
+        if (this.isOpen) {
             return;
         }
 
-        this.open = true;
-        this.panelEl.hidden = false;
-        this.panelEl.classList.remove('hidden');
+        const store = this.popupStore();
+
+        if (!store) {
+            return;
+        }
+
+        this.isOpen = true;
+        store.open(this.popupName);
         this.triggerEl?.setAttribute('aria-expanded', 'true');
-        this.positionPanel();
+        this.triggerEl?.classList.add('is-open');
 
         if (this.searchEl) {
             this.searchEl.value = '';
@@ -156,47 +131,39 @@ export class InstrumentPicker {
         this.render();
         this.activeIndex = this.visible.findIndex((inst) => inst.key === this.selectedKey);
         this.syncActive();
-        this.fitPanel();
 
-        requestAnimationFrame(() => this.searchEl?.focus());
+        // Desktop right-side drawer: focus the search box once the slide-in settles.
+        if (window.matchMedia && !window.matchMedia('(max-width: 639px)').matches) {
+            window.setTimeout(() => {
+                if (!this.isOpen) {
+                    return;
+                }
+
+                this.searchEl?.focus({ preventScroll: true });
+            }, 320);
+        }
     }
 
-    closePanel({ focusTrigger = false } = {}) {
-        if (!this.open) {
-            return;
+    close({ focusTrigger = false } = {}) {
+        const store = this.popupStore();
+
+        if (this.isOpen) {
+            this.handleClosed();
+
+            if (store?.isOpen?.(this.popupName)) {
+                store.close(this.popupName);
+            }
         }
-
-        this.open = false;
-
-        if (this.panelEl) {
-            this.panelEl.hidden = true;
-            this.panelEl.classList.add('hidden');
-        }
-
-        this.triggerEl?.setAttribute('aria-expanded', 'false');
 
         if (focusTrigger) {
-            this.triggerEl?.focus();
+            this.triggerEl?.focus({ preventScroll: true });
         }
     }
 
-    /**
-     * Cap the results list to the space left inside the chart workspace so the panel
-     * is never clipped on short viewports (e.g. landscape phones).
-     */
-    fitPanel() {
-        if (!this.panelEl || !this.listEl) {
-            return;
-        }
-
-        const host = this.pickerEl?.closest('[data-chart-workspace]') || document.documentElement;
-        const hostBottom = host.getBoundingClientRect().bottom;
-        const panelTop = this.panelEl.getBoundingClientRect().top;
-        const searchRow = this.searchEl?.parentElement;
-        const chrome = (searchRow?.offsetHeight || 0) + 20;
-        const available = Math.floor(hostBottom - panelTop - chrome);
-
-        this.listEl.style.maxHeight = `${Math.max(96, Math.min(256, available))}px`;
+    handleClosed() {
+        this.isOpen = false;
+        this.triggerEl?.setAttribute('aria-expanded', 'false');
+        this.triggerEl?.classList.remove('is-open');
     }
 
     select(key) {
@@ -208,7 +175,7 @@ export class InstrumentPicker {
 
         const unchanged = this.selectedKey === key;
 
-        this.closePanel();
+        this.close();
         this.setValue(key, inst);
 
         if (!unchanged) {
@@ -262,7 +229,7 @@ export class InstrumentPicker {
             }
 
             const heading = document.createElement('div');
-            heading.className = 'px-2 pt-1.5 pb-1 text-[9px] font-black tracking-wider text-slate-400 uppercase';
+            heading.className = 'chart-instrument-group-label';
             heading.textContent = group.label;
             fragment.appendChild(heading);
 
@@ -341,16 +308,16 @@ export class InstrumentPicker {
     }
 
     handleTriggerKeyDown(event) {
-        if (!this.open && (event.key === 'ArrowDown' || event.key === 'Enter' || event.key === ' ')) {
+        if (!this.isOpen && (event.key === 'ArrowDown' || event.key === 'Enter' || event.key === ' ')) {
             event.preventDefault();
             this.openPanel();
 
             return;
         }
 
-        if (event.key === 'Escape' && this.open) {
+        if (event.key === 'Escape' && this.isOpen) {
             event.preventDefault();
-            this.closePanel();
+            this.close();
         }
     }
 
@@ -374,15 +341,25 @@ export class InstrumentPicker {
             }
         } else if (event.key === 'Escape') {
             event.preventDefault();
-            this.closePanel({ focusTrigger: true });
+            this.close({ focusTrigger: true });
         } else if (event.key === 'Tab') {
-            this.closePanel();
+            this.close();
         }
     }
 
     destroy() {
-        document.removeEventListener('pointerdown', this.onDocumentPointerDown, true);
-        window.removeEventListener('resize', this.onWindowResize);
-        window.removeEventListener('scroll', this.onWindowScroll, true);
+        this.triggerEl?.removeEventListener('click', this.onTriggerClick);
+        this.triggerEl?.removeEventListener('keydown', this.onTriggerKeydown);
+        this.searchEl?.removeEventListener('input', this.onSearchInput);
+        this.searchEl?.removeEventListener('keydown', this.onSearchKeydown);
+        this.listEl?.removeEventListener('click', this.onListClick);
+        this.listEl?.removeEventListener('mousemove', this.onListMousemove);
+        window.removeEventListener('popup-closed', this.onPopupClosed);
+
+        if (this.isOpen) {
+            this.popupStore()?.close?.(this.popupName);
+        }
+
+        this.isOpen = false;
     }
 }

@@ -447,16 +447,119 @@ html.chart-fullscreen-lock body {
 }
 
 /* ==========================================================================
-   Chart workspace — instrument picker (searchable dropdown)
+   Chart workspace — instrument picker (x-popup drawer / bottom sheet content)
    ========================================================================== */
+
+.chart-workspace .chart-instrument-trigger.is-open {
+    border-color: rgb(16 185 129 / 0.55);
+    background-color: rgb(16 185 129 / 0.12);
+    color: #047857;
+}
+
+.dark .chart-workspace .chart-instrument-trigger.is-open {
+    border-color: rgb(16 185 129 / 0.4);
+    background-color: rgb(16 185 129 / 0.16);
+    color: #6ee7b7;
+}
+
+.chart-instrument-sections {
+    display: flex;
+    flex-direction: column;
+    gap: 0.55rem;
+}
+
+.chart-instrument-search-row {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    height: 2.25rem;
+    padding: 0 0.65rem;
+    border: 1px solid #e2e8f0;
+    border-radius: 0.6rem;
+    background-color: #f8fafc;
+    cursor: text;
+    transition: border-color 0.12s ease, box-shadow 0.12s ease;
+}
+
+.chart-instrument-search-row:focus-within {
+    border-color: #10b981;
+    box-shadow: 0 0 0 2px rgb(16 185 129 / 0.2);
+}
+
+.chart-instrument-search-row svg {
+    color: #94a3b8;
+}
+
+.dark .chart-instrument-search-row {
+    border-color: #334155;
+    background-color: #1e293b;
+}
+
+.dark .chart-instrument-search-row svg {
+    color: #64748b;
+}
+
+.chart-instrument-search {
+    width: 100%;
+    min-width: 0;
+    height: 100%;
+    padding: 0;
+    border: 0;
+    background-color: transparent;
+    color: #0f172a;
+    font-size: 11px;
+    font-weight: 700;
+    outline: none;
+}
+
+.chart-instrument-search::placeholder {
+    color: #94a3b8;
+    font-weight: 600;
+}
+
+.dark .chart-instrument-search {
+    color: #f1f5f9;
+}
+
+.chart-instrument-list {
+    display: flex;
+    flex-direction: column;
+    gap: 0.1rem;
+}
+
+.chart-instrument-group-label {
+    padding: 0.45rem 0.55rem 0.2rem;
+    font-size: 9px;
+    font-weight: 800;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: #94a3b8;
+}
+
+.dark .chart-instrument-group-label {
+    color: #64748b;
+}
+
+.chart-instrument-empty {
+    margin: 0;
+    padding: 1rem 0.75rem;
+    text-align: center;
+    font-size: 11px;
+    font-weight: 600;
+    color: #94a3b8;
+}
+
+.dark .chart-instrument-empty {
+    color: #64748b;
+}
 
 .instrument-option {
     display: flex;
     align-items: center;
-    gap: 0.5rem;
+    gap: 0.55rem;
     width: 100%;
-    padding: 0.3rem 0.5rem;
-    border-radius: 0.5rem;
+    padding: 0.42rem 0.55rem;
+    border-radius: 0.55rem;
     text-align: left;
     cursor: pointer;
     transition: background-color 0.12s ease;
@@ -1229,6 +1332,45 @@ html.chart-fullscreen-lock body {
     }
 
     [data-chart-timeframe-popup] .custom-scrollbar::-webkit-scrollbar {
+        display: none;
+        width: 0;
+        height: 0;
+    }
+
+    [data-chart-instrument-popup] .chart-instrument-search-row {
+        height: 2.6rem;
+        border-radius: 0.7rem;
+    }
+
+    [data-chart-instrument-popup] .chart-instrument-search {
+        font-size: 16px;
+    }
+
+    [data-chart-instrument-popup] .instrument-option {
+        gap: 0.6rem;
+        padding: 0.6rem 0.65rem;
+        border-radius: 0.65rem;
+    }
+
+    [data-chart-instrument-popup] .instrument-option__code {
+        font-size: 12.5px;
+    }
+
+    [data-chart-instrument-popup] .instrument-option__meta {
+        font-size: 11px;
+    }
+
+    [data-chart-instrument-popup] .chart-instrument-group-label {
+        padding-top: 0.55rem;
+        font-size: 10px;
+    }
+
+    [data-chart-instrument-popup] .custom-scrollbar {
+        scrollbar-width: none;
+        -ms-overflow-style: none;
+    }
+
+    [data-chart-instrument-popup] .custom-scrollbar::-webkit-scrollbar {
         display: none;
         width: 0;
         height: 0;
