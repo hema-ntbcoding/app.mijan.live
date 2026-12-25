@@ -88,6 +88,8 @@ class ChartPageTest extends TestCase
             ->assertSee('data-chart-levels-opacity-value', false)
             ->assertSee('data-chart-fvg-toggle', false)
             ->assertSee('aria-label="FVG indicator"', false)
+            ->assertDontSee('chart-levels-toggle is-active', false)
+            ->assertDontSee('chart-fvg-toggle is-active', false)
             ->assertSee('data-chart-fvg-panel', false)
             ->assertSee('data-chart-fvg-enabled', false)
             ->assertSee('data-chart-fvg-summary', false)

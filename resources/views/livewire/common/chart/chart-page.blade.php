@@ -86,14 +86,14 @@
                 </div>
                 </div>
 
-                <button type="button" data-chart-levels-toggle data-chart-toolbar-item aria-haspopup="dialog" aria-expanded="false" aria-controls="chart-levels-popup" aria-pressed="true" aria-label="Levels indicator" title="Levels — SMC swing levels (STH/STL, ITH/ITL, LTH/LTL)"
-                        class="chart-levels-toggle is-active flex h-7 shrink-0 cursor-pointer items-center justify-center gap-1 rounded-lg border border-slate-200 px-1.5 text-[10px] leading-none font-black tracking-wide text-slate-500 transition hover:bg-slate-100 hover:text-slate-800 dark:border-slate-700 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-100">
+                <button type="button" data-chart-levels-toggle data-chart-toolbar-item aria-haspopup="dialog" aria-expanded="false" aria-controls="chart-levels-popup" aria-pressed="false" aria-label="Levels indicator" title="Levels — SMC swing levels (STH/STL, ITH/ITL, LTH/LTL)"
+                        class="chart-levels-toggle flex h-7 shrink-0 cursor-pointer items-center justify-center gap-1 rounded-lg border border-slate-200 px-1.5 text-[10px] leading-none font-black tracking-wide text-slate-500 transition hover:bg-slate-100 hover:text-slate-800 dark:border-slate-700 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-100">
                     <svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 3 7.5 12 12l9-4.5L12 3Z" /><path d="m3 12 9 4.5 9-4.5" /><path d="m3 16.5 9 4.5 9-4.5" /></svg>
                     <span>Levels</span>
                 </button>
 
-                <button type="button" data-chart-fvg-toggle data-chart-toolbar-item aria-haspopup="dialog" aria-expanded="false" aria-controls="chart-fvg-popup" aria-pressed="true" aria-label="FVG indicator" title="FVG — Fair Value Gaps & imbalances (BISI, SIBI, IFVG, VI)"
-                        class="chart-fvg-toggle is-active flex h-7 shrink-0 cursor-pointer items-center justify-center gap-1 rounded-lg border border-slate-200 px-1.5 text-[10px] leading-none font-black tracking-wide text-slate-500 transition hover:bg-slate-100 hover:text-slate-800 dark:border-slate-700 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-100">
+                <button type="button" data-chart-fvg-toggle data-chart-toolbar-item aria-haspopup="dialog" aria-expanded="false" aria-controls="chart-fvg-popup" aria-pressed="false" aria-label="FVG indicator" title="FVG — Fair Value Gaps & imbalances (BISI, SIBI, IFVG, VI)"
+                        class="chart-fvg-toggle flex h-7 shrink-0 cursor-pointer items-center justify-center gap-1 rounded-lg border border-slate-200 px-1.5 text-[10px] leading-none font-black tracking-wide text-slate-500 transition hover:bg-slate-100 hover:text-slate-800 dark:border-slate-700 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-100">
                     <svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="5" width="5.5" height="14" rx="1.4" /><rect x="15" y="5" width="5.5" height="14" rx="1.4" /><path d="M9 9h6M9 15h6" /></svg>
                     <span>FVG</span>
                 </button>
@@ -803,7 +803,7 @@
                                 <span class="block text-[11px] font-bold text-slate-700 dark:text-slate-200">Show FVG zones on chart</span>
                                 <span class="block text-[10px] font-medium text-slate-400 dark:text-slate-500">Master switch for all fair value gaps &amp; imbalances</span>
                             </span>
-                            <input type="checkbox" data-chart-fvg-enabled class="chart-prop-switch" aria-label="Show FVG zones on chart" checked />
+                            <input type="checkbox" data-chart-fvg-enabled class="chart-prop-switch" aria-label="Show FVG zones on chart" />
                         </label>
 
                         @php

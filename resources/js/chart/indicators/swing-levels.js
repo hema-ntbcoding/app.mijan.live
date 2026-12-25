@@ -32,7 +32,7 @@ function cleanLabel(value, fallback) {
 }
 
 export const DEFAULT_SWING_LEVEL_SETTINGS = {
-    enabled: true,
+    enabled: false,
     greyUsed: true,
     showUsed: true,
     usedColor: '#64748b',
@@ -56,7 +56,7 @@ export function normalizeSwingLevelSettings(raw) {
         ? Number.NaN
         : Number(source.opacity);
     const normalized = {
-        enabled: source.enabled !== false,
+        enabled: source.enabled === true,
         greyUsed: source.greyUsed !== false,
         showUsed: source.showUsed !== false,
         usedColor: cleanColor(source.usedColor, DEFAULT_SWING_LEVEL_SETTINGS.usedColor),

@@ -85,7 +85,7 @@ function cleanLabel(value, fallback) {
 }
 
 export const DEFAULT_FVG_SETTINGS = {
-    enabled: true,
+    enabled: false,
     midline: false,
     unmitigatedOnly: false,
     greyUsed: true,
@@ -110,7 +110,7 @@ export function normalizeFvgSettings(raw) {
         ? Number.NaN
         : Number(source.fillOpacity);
     const normalized = {
-        enabled: source.enabled !== false,
+        enabled: source.enabled === true,
         midline: source.midline === true,
         unmitigatedOnly: source.unmitigatedOnly === true,
         greyUsed: source.greyUsed !== false,
