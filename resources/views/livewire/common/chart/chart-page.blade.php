@@ -713,8 +713,8 @@
                         @php
                             $levelGroups = [
                                 ['title' => 'Short-Term', 'hint' => 'Minor swings · dots + level lines', 'types' => [
-                                    ['key' => 'STH', 'name' => 'Short-Term High', 'color' => '#f08080', 'label' => '', 'placeholder' => 'Optional tag'],
-                                    ['key' => 'STL', 'name' => 'Short-Term Low', 'color' => '#3cb371', 'label' => '', 'placeholder' => 'Optional tag'],
+                                    ['key' => 'STH', 'name' => 'Short-Term High', 'color' => '#f08080', 'label' => 'STH', 'placeholder' => 'Optional tag'],
+                                    ['key' => 'STL', 'name' => 'Short-Term Low', 'color' => '#3cb371', 'label' => 'STL', 'placeholder' => 'Optional tag'],
                                 ]],
                                 ['title' => 'Intermediate-Term', 'hint' => 'Structure tags · ITH / ITL', 'types' => [
                                     ['key' => 'ITH', 'name' => 'Intermediate High', 'color' => '#1e90ff', 'label' => 'ITH', 'placeholder' => 'Tag text'],

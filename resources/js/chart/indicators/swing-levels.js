@@ -39,9 +39,9 @@ export const DEFAULT_SWING_LEVEL_SETTINGS = {
     usedLabel: 'Used',
     opacity: 100,
     types: {
-        // STH/STL use MQL dots by default; their label is optional custom text displayed beside the dot.
-        STH: { mark: true, line: true, color: '#f08080', label: '' },
-        STL: { mark: true, line: true, color: '#3cb371', label: '' },
+        // STH/STL use MQL dots with a short tag beside the dot; label text remains editable/clearable.
+        STH: { mark: true, line: true, color: '#f08080', label: 'STH' },
+        STL: { mark: true, line: true, color: '#3cb371', label: 'STL' },
         ITH: { mark: true, line: true, color: '#1e90ff', label: 'ITH' },
         ITL: { mark: true, line: true, color: '#ff7f50', label: 'ITL' },
         LTH: { mark: true, line: true, color: '#dc143c', label: 'LTH' },

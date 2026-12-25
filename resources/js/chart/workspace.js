@@ -37,6 +37,8 @@ const FAVORITES_STORAGE_KEY = 'mijan:chart:favorites';
 const CANVAS_SETTINGS_STORAGE_KEY = 'mijan:chart:canvas-settings';
 const CANVAS_SETTINGS_POPUP = 'chart-canvas-settings';
 const LEVELS_STORAGE_KEY = 'mijan:chart:levels';
+const LEVELS_STORAGE_VERSION_KEY = 'mijan:chart:levels:version';
+const LEVELS_STORAGE_VERSION = '2';
 const LEVELS_POPUP = 'chart-levels';
 const FVG_STORAGE_KEY = 'mijan:chart:fvg';
 const FVG_POPUP = 'chart-fvg';
@@ -3380,6 +3382,29 @@ export class ChartWorkspace {
     loadLevelsSettings() {
         try {
             const raw = JSON.parse(window.localStorage.getItem(LEVELS_STORAGE_KEY) || 'null');
+
+            if (window.localStorage.getItem(LEVELS_STORAGE_VERSION_KEY) !== LEVELS_STORAGE_VERSION) {
+                window.localStorage.setItem(LEVELS_STORAGE_VERSION_KEY, LEVELS_STORAGE_VERSION);
+
+                if (raw && typeof raw === 'object') {
+                    const legacyTypes = raw.types && typeof raw.types === 'object' ? raw.types : raw;
+                    const hasLegacyBlankLabel = ['STH', 'STL'].some((key) => legacyTypes?.[key]?.label === '');
+
+                    if (hasLegacyBlankLabel) {
+                        const migrated = normalizeSwingLevelSettings(raw);
+
+                        for (const key of ['STH', 'STL']) {
+                            if (migrated.types[key].label === '') {
+                                migrated.types[key].label = key;
+                            }
+                        }
+
+                        window.localStorage.setItem(LEVELS_STORAGE_KEY, JSON.stringify(migrated));
+
+                        return migrated;
+                    }
+                }
+            }
 
             return normalizeSwingLevelSettings(raw);
         } catch {

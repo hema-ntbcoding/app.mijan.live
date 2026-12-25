@@ -81,6 +81,8 @@ class ChartPageTest extends TestCase
             ->assertSee('data-chart-levels-line="LTH"', false)
             ->assertSee('data-chart-levels-count="ITL"', false)
             ->assertSee('data-chart-levels-color="STH"', false)
+            ->assertSee('data-chart-levels-label="STH" value="STH"', false)
+            ->assertSee('data-chart-levels-label="STL" value="STL"', false)
             ->assertSee('data-chart-levels-label="ITH"', false)
             ->assertSee('data-chart-levels-grey-used', false)
             ->assertSee('data-chart-levels-show-used', false)
