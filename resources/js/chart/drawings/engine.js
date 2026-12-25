@@ -86,6 +86,7 @@ export class DrawingEngine {
         this.updateQueues = new WeakMap();
         this.updateVersions = new WeakMap();
         this.settingsPreview = null;
+        this.lastPointerType = null;
         this.measureCtx = document.createElement('canvas').getContext('2d');
 
         this.mapper = new TimePriceMapper({
@@ -926,6 +927,8 @@ export class DrawingEngine {
             return;
         }
 
+        this.lastPointerType = event.pointerType || 'mouse';
+
         const point = this.localPoint(event);
 
         if (this.tool !== CURSOR_TOOL) {
@@ -1507,6 +1510,12 @@ export class DrawingEngine {
     handleContextMenu(event) {
         event.preventDefault();
         event.stopPropagation();
+
+        // Touch long-press fires contextmenu while grabbing a drawing — never open canvas settings mid-gesture.
+        if (this.lastPointerType === 'touch' || this.drag || this.draft || this.pointerDown) {
+            return;
+        }
+
         this.host.openCanvasSettings?.({ x: event.clientX, y: event.clientY });
     }
 

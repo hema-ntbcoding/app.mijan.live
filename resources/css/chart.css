@@ -35,6 +35,15 @@ html.chart-fullscreen-lock body {
    Chart workspace — touch devices
    ========================================================================== */
 
+/* Keep drawing gestures inside the chart — browser pan/zoom/long-press must not cancel pointer drags. */
+.chart-workspace [data-chart-canvas],
+.chart-workspace [data-chart-canvas] canvas {
+    touch-action: none;
+    -webkit-user-select: none;
+    user-select: none;
+    -webkit-touch-callout: none;
+}
+
 /* iOS Safari zooms the page when a text field with font-size < 16px gets focus */
 @media (pointer: coarse) {
     .chart-workspace [data-chart-instrument-search],
