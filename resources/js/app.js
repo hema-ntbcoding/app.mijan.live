@@ -9,6 +9,7 @@ import { registerPWAStore } from './pwa/pwa-engine.js';
 import './components/date-picker';
 import './components/pdf-exporter';
 import { initChartWorkspaces } from './chart';
+import { registerNavigationFeedback } from './navigation';
 
 dayjs.extend(utc);
 dayjs.extend(timezone);
@@ -63,6 +64,8 @@ Alpine.store('popup', {
         this.loading = {};
     },
 });
+
+registerNavigationFeedback();
 
 Livewire.start();
 

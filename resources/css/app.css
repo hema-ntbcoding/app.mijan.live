@@ -3,6 +3,7 @@
 @import './pwa/pwa.css';
 @import './chart.css';
 @import './ai-prompt.css';
+@import './navigation.css';
 
 @custom-variant dark (&:where(.dark, .dark *));
 

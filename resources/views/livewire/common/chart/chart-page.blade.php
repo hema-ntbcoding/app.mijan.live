@@ -302,8 +302,11 @@
                     </button>
                 </div>
 
-                <div data-chart-loading class="pointer-events-none absolute inset-0 z-10 hidden items-center justify-center bg-white/50 backdrop-blur-[1px] dark:bg-slate-900/50">
-                    <span class="mijan-pulse-dot h-2.5 w-2.5 rounded-full bg-emerald-500"></span>
+                <div data-chart-loading class="pointer-events-none absolute inset-0 z-10 hidden items-center justify-center bg-white/60 backdrop-blur-[2px] dark:bg-slate-900/60" role="status" aria-live="polite">
+                    <div class="flex items-center gap-2 rounded-xl border border-slate-200/80 bg-white/95 px-3 py-2 text-[11px] font-bold text-slate-600 shadow-lg shadow-slate-900/5 dark:border-slate-700 dark:bg-slate-900/95 dark:text-slate-200">
+                        <span class="h-3.5 w-3.5 animate-spin rounded-full border-2 border-slate-200 border-t-emerald-500 dark:border-slate-700 dark:border-t-emerald-400" aria-hidden="true"></span>
+                        Loading chart…
+                    </div>
                 </div>
 
                 <div data-chart-history-loading class="pointer-events-none absolute bottom-3 left-3 z-20 hidden items-center gap-1.5 rounded-full border border-slate-200/80 bg-white/90 px-2.5 py-1 text-[10px] font-bold text-slate-600 shadow-sm backdrop-blur-sm dark:border-slate-700 dark:bg-slate-900/90 dark:text-slate-300" role="status" aria-live="polite">

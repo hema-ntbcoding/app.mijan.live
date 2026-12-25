@@ -74,7 +74,7 @@
                         $url = \Illuminate\Support\Facades\Route::has($fullRouteName) ? route($fullRouteName) : '#';
                     @endphp
 
-                    <a href="{{ $url }}" wire:navigate
+                    <a href="{{ $url }}" wire:navigate.hover
                        class="group flex cursor-pointer items-center gap-3 rounded-xl px-2.5 py-1.75 text-[13px] transition-all outline-none {{ $isParentActive ? $accent['link_active'] : 'font-medium text-slate-600 hover:bg-slate-100/60 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800/50 dark:hover:text-slate-100' }}">
 
                         <div class="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg transition-all {{ $isParentActive ? $accent['icon_bg_active'] : 'bg-transparent group-hover:bg-white group-hover:shadow-sm dark:group-hover:bg-slate-700/50' }}">

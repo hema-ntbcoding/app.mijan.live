@@ -48,10 +48,22 @@ class RoleAccessTest extends TestCase
         $this->actingAs($trader)->get(route('trader.dashboard'))
             ->assertOk()
             ->assertSee('data-trader-chart-action', false)
+            ->assertSee('wire:navigate.hover', false)
+            ->assertSee('data-route-pending-label="Opening Chart…"', false)
+            ->assertSee('data-route-pending-spinner', false)
             ->assertSee('Open Chart')
             ->assertSee('Manage Profile')
             ->assertSee('href="'.route('trader.chart').'"', false)
             ->assertDontSee('data-trader-chart-widget', false);
+    }
+
+    public function test_dashboard_mobile_backdrop_is_hidden_at_desktop_breakpoint(): void
+    {
+        $trader = User::factory()->create();
+
+        $this->actingAs($trader)->get(route('trader.dashboard'))
+            ->assertOk()
+            ->assertSee('backdrop-blur-sm lg:hidden! cursor-pointer', false);
     }
 
     public function test_inactive_user_session_is_logged_out(): void

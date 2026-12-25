@@ -16,9 +16,10 @@
                 <x-heroicon-o-user-circle class="h-4 w-4" />
                 Manage Profile
             </button>
-            <a href="{{ route('trader.chart') }}" wire:navigate data-trader-chart-action class="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-white/15 px-3.5 py-2 text-xs font-bold text-white ring-1 ring-white/25 transition ring-inset hover:bg-white/25">
-                <x-heroicon-o-chart-bar-square class="h-4 w-4" />
-                Open Chart
+            <a href="{{ route('trader.chart') }}" wire:navigate.hover data-trader-chart-action data-route-pending data-route-pending-label="Opening Chart…" class="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-white/15 px-3.5 py-2 text-xs font-bold text-white ring-1 ring-white/25 transition ring-inset hover:bg-white/25">
+                <x-heroicon-o-chart-bar-square class="h-4 w-4" data-route-pending-icon />
+                <span data-route-pending-spinner aria-hidden="true"></span>
+                <span data-route-pending-text>Open Chart</span>
             </a>
         </x-slot:actions>
     </x-panel-hero>

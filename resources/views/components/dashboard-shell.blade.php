@@ -34,7 +34,7 @@
                  x-cloak 
                  x-transition.opacity.duration.300ms 
                  @click="sidebarOpen = false" 
-                 class="fixed inset-0 z-40 bg-slate-900/60 backdrop-blur-sm lg:hidden cursor-pointer"></div>
+                 class="fixed inset-0 z-40 bg-slate-900/60 backdrop-blur-sm lg:hidden! cursor-pointer"></div>
 
             {{-- ⬅️ 3. SIDEBAR SECTION --}}
             <aside class="fixed lg:relative top-0 left-0 h-dvh lg:h-full z-50 flex flex-col shrink-0 w-65 max-w-65 overflow-hidden bg-white border-r border-slate-200 dark:bg-slate-900 dark:border-slate-800 shadow-xl lg:shadow-none transform-gpu -translate-x-full lg:translate-x-0 lg:ml-0" 

@@ -34,6 +34,8 @@ class ChartPageTest extends TestCase
             ->assertOk()
             ->assertSeeLivewire(ChartPage::class)
             ->assertSee('data-chart-workspace', false)
+            ->assertSee('data-chart-loading', false)
+            ->assertSee('Loading chart', false)
             ->assertSee('data-reload-btn', false)
             ->assertSee('aria-label="Refresh — hold 3 seconds for hard reset"', false)
             ->assertSee('data-chart-quick-edit', false)
