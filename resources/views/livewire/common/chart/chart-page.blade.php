@@ -160,12 +160,14 @@
                             <label class="chart-replay-widget__speed">
                                 <span class="sr-only">Replay speed</span>
                                 <select data-chart-replay-speed aria-label="Replay speed">
-                                    <option value="1">1x</option>
+                                    <option value="0.25">0.25x</option>
+                                    <option value="0.5">0.5x</option>
+                                    <option value="0.75">0.75x</option>
+                                    <option value="1" selected>1x</option>
+                                    <option value="1.25">1.25x</option>
+                                    <option value="1.5">1.5x</option>
+                                    <option value="1.75">1.75x</option>
                                     <option value="2">2x</option>
-                                    <option value="5">5x</option>
-                                    <option value="10">10x</option>
-                                    <option value="30">30x</option>
-                                    <option value="60">60x</option>
                                 </select>
                                 <svg class="chart-replay-widget__chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6" /></svg>
                             </label>

@@ -2048,7 +2048,7 @@ export class ChartWorkspace {
             this.stepReplay();
         });
         this.replaySpeedSelect?.addEventListener('change', () => {
-            this.replayState.speed = Math.max(1, Number(this.replaySpeedSelect.value) || 1);
+            this.replayState.speed = this.normalizeReplaySpeed(this.replaySpeedSelect.value);
 
             if (this.replayState.playing) {
                 this.scheduleReplayTick();
@@ -2082,8 +2082,14 @@ export class ChartWorkspace {
             }
         };
         window.addEventListener('popup-closed', this.onReplayPopupClosed);
-        this.replayState.speed = Math.max(1, Number(this.replaySpeedSelect?.value) || 1);
+        this.replayState.speed = this.normalizeReplaySpeed(this.replaySpeedSelect?.value);
         this.syncReplayUi();
+    }
+
+    normalizeReplaySpeed(value) {
+        const speed = Number(value);
+
+        return Math.min(2, Math.max(0.25, Number.isFinite(speed) && speed > 0 ? speed : 1));
     }
 
     formatReplayUtc(epochSeconds) {
@@ -2315,11 +2321,12 @@ export class ChartWorkspace {
 
         this.pauseReplay();
         this.stopReplayTimers();
+        this.setViewMode('auto');
         this.replayState.active = true;
         this.replayState.playing = false;
         this.replayState.atEnd = false;
         this.replayState.cursor = picked + REPLAY_BASE_STEP_SECONDS;
-        this.replayState.speed = Math.max(1, Number(this.replaySpeedSelect?.value) || 1);
+        this.replayState.speed = this.normalizeReplaySpeed(this.replaySpeedSelect?.value);
         this.syncReplayUi();
 
         try {
@@ -2509,8 +2516,8 @@ export class ChartWorkspace {
             return;
         }
 
-        const speed = Math.max(1, Number(this.replayState.speed) || 1);
-        const delay = Math.max(250, Math.round((REPLAY_BASE_STEP_SECONDS * 1000) / speed));
+        const speed = this.normalizeReplaySpeed(this.replayState.speed);
+        const delay = Math.max(100, Math.round(1000 / speed));
 
         this.replayState.clockBaseCursor = this.replayState.cursor;
         this.replayState.clockBaseReal = performance.now();
@@ -2722,7 +2729,9 @@ export class ChartWorkspace {
         const baseCursor = Number(this.replayState.clockBaseCursor) || 0;
 
         if (this.replayState.playing && this.replayState.clockBaseReal) {
-            const elapsed = ((performance.now() - this.replayState.clockBaseReal) / 1000) * Math.max(1, Number(this.replayState.speed) || 1);
+            const elapsed = ((performance.now() - this.replayState.clockBaseReal) / 1000)
+                * this.normalizeReplaySpeed(this.replayState.speed)
+                * REPLAY_BASE_STEP_SECONDS;
             effectiveCursor = baseCursor + Math.min(elapsed, REPLAY_BASE_STEP_SECONDS);
         }
 
