@@ -1045,6 +1045,28 @@ class AiChatTest extends TestCase
         $this->assertContains('configure_indicator', $names('FVG off kardo'));
         $this->assertContains('get_chart_state', $names('kya levels on hai'));
         $this->assertContains('get_chart_state', $names('available timeframes batao'));
+
+        $complexPrompt = '1 H ki candle ka sth, stl mark kro or phir 15m ki fvg mark kro 1m k timeframe pe chart ko clean rkhte hue';
+        $complexTools = $names($complexPrompt);
+        $this->assertContains('scan_swings', $complexTools);
+        $this->assertContains('scan_fvgs', $complexTools);
+        $this->assertContains('configure_indicator', $complexTools);
+        $this->assertNotContains('set_timeframe', $complexTools);
+    }
+
+    public function test_scan_tools_expose_source_timeframe_for_multi_timeframe_scanning(): void
+    {
+        $definitions = collect(AiToolCatalog::definitions())->keyBy(fn (array $definition) => $definition['function']['name']);
+
+        foreach (['scan_fvgs', 'scan_swings', 'scan_levels', 'scan_candle_patterns'] as $tool) {
+            $properties = $definitions[$tool]['function']['parameters']['properties'] ?? [];
+            $this->assertArrayHasKey('source_timeframe', $properties, "{$tool} must expose source_timeframe.");
+            $this->assertArrayNotHasKey('timeframe', $properties, "{$tool} must not confuse source timeframe with drawing visibility.");
+        }
+
+        $guide = AiToolCatalog::systemGuide();
+        $this->assertStringContainsString('1H candle ka STH/STL mark karo aur 15m ki FVG mark karo 1m chart pe', $guide);
+        $this->assertStringContainsString('configure_indicator indicator:"all", enabled:false', $guide);
     }
 
     public function test_format_context_includes_indicator_replay_and_custom_timeframe_state(): void

@@ -1140,6 +1140,32 @@ export class MagicPromptBox {
         return this.workspace?.getCandlesForAi ? this.workspace.getCandlesForAi(AI_CONTEXT_CANDLES) : [];
     }
 
+    async collectCandlesForScan(args = {}) {
+        const raw = typeof args.source_timeframe === 'string' ? args.source_timeframe.trim() : '';
+        const current = String(this.workspace?.timeframeToken || this.workspace?.timeframe || '');
+
+        if (!raw) {
+            return { candles: this.collectAiCandles(), sourceTimeframe: current, crossTimeframe: false };
+        }
+
+        const canonical = this.workspace?.resolveTimeframeTokenForAi
+            ? this.workspace.resolveTimeframeTokenForAi(raw)
+            : raw;
+
+        if (canonical === current) {
+            return { candles: this.collectAiCandles(), sourceTimeframe: current, crossTimeframe: false };
+        }
+
+        const payload = await this.workspace.fetchCandlesForAiTimeframe(canonical, { limit: AI_CONTEXT_CANDLES });
+        const candles = Array.isArray(payload?.candles) ? payload.candles : [];
+
+        if (candles.length === 0) {
+            throw new Error(`No candles available for ${canonical} timeframe.`);
+        }
+
+        return { candles, sourceTimeframe: String(payload.timeframe || canonical), crossTimeframe: true };
+    }
+
     createTypingRow() {
         const row = document.createElement('div');
         row.className = 'ai-msg ai-msg--assistant ai-msg--typing';
@@ -1601,7 +1627,7 @@ export class MagicPromptBox {
             }
 
             case 'scan_fvgs': {
-                const candles = this.collectAiCandles();
+                const { candles, sourceTimeframe, crossTimeframe } = await this.collectCandlesForScan(args);
 
                 if (candles.length < 3) {
                     throw new Error('FVG scan ke liye candles available nahi hain.');
@@ -1610,7 +1636,8 @@ export class MagicPromptBox {
                 const direction = ['bullish', 'bearish'].includes(args.direction) ? args.direction : 'any';
                 const count = Math.min(5, Math.max(1, Math.floor(Number(args.count) || 1)));
                 const unusedOnly = args.unused_only !== false;
-                const timeframe = typeof args.timeframe === 'string' ? args.timeframe.trim() : '';
+                const drawingTimeframe = typeof args.drawing_timeframe === 'string' ? args.drawing_timeframe.trim() : '';
+                const timeframeSuffix = crossTimeframe ? ` · ${sourceTimeframe}` : '';
                 const existingBoxes = this.aiFvgBoxes();
                 const candidates = [];
 
@@ -1671,7 +1698,7 @@ export class MagicPromptBox {
                     }
 
                     const dirLabel = candidate.fvgDirection === 'bullish' ? 'Bullish' : 'Bearish';
-                    const label = `${dirLabel} FVG ${this.formatAiPrice(candidate.top)}-${this.formatAiPrice(candidate.bottom)}`;
+                    const label = `${dirLabel} FVG ${this.formatAiPrice(candidate.top)}-${this.formatAiPrice(candidate.bottom)}${timeframeSuffix}`;
                     const drawing = {
                         tool: 'fvg_zone',
                         points: candidate.points,
@@ -1684,8 +1711,8 @@ export class MagicPromptBox {
                         },
                     };
 
-                    if (timeframe) {
-                        drawing.timeframe = timeframe;
+                    if (drawingTimeframe) {
+                        drawing.timeframe = drawingTimeframe;
                     }
 
                     candidates.push({ ...candidate, label, mitigated, already_marked: alreadyMarked, drawing });
@@ -1707,22 +1734,24 @@ export class MagicPromptBox {
                     already_marked: item.already_marked,
                 }));
                 const plotted = args.plot === true
-                    ? await this.createDrawingsFromScanner(selected.map((item) => item.drawing), timeframe)
+                    ? await this.createDrawingsFromScanner(selected.map((item) => item.drawing), drawingTimeframe)
                     : { created_count: 0, drawings: [] };
 
                 return {
                     found: zones.length,
                     direction,
                     unused_only: unusedOnly,
+                    source_timeframe: sourceTimeframe,
+                    chart_timeframe: String(this.workspace?.timeframeToken || this.workspace?.timeframe || '') || null,
                     scanned_candles: candles.length,
                     zones,
                     ...plotted,
-                    ...(zones.length === 0 ? { note: 'No qualifying FVG found in the loaded candles.' } : {}),
+                    ...(zones.length === 0 ? { note: `No qualifying FVG found in ${sourceTimeframe || 'loaded'} candles.` } : {}),
                 };
             }
 
             case 'scan_swings': {
-                const candles = this.collectAiCandles();
+                const { candles, sourceTimeframe, crossTimeframe } = await this.collectCandlesForScan(args);
 
                 if (candles.length < 5) {
                     throw new Error('Swing scan ke liye candles available nahi hain.');
@@ -1731,7 +1760,8 @@ export class MagicPromptBox {
                 const kind = ['high', 'low', 'both'].includes(args.kind) ? args.kind : 'high';
                 const count = Math.min(10, Math.max(1, Math.floor(Number(args.count) || 3)));
                 const strength = Math.min(10, Math.max(1, Math.floor(Number(args.pivot_strength) || 2)));
-                const timeframe = typeof args.timeframe === 'string' ? args.timeframe.trim() : '';
+                const drawingTimeframe = typeof args.drawing_timeframe === 'string' ? args.drawing_timeframe.trim() : '';
+                const timeframeSuffix = crossTimeframe ? ` · ${sourceTimeframe}` : '';
                 const pivots = this.aiFindPivots(candles, strength);
                 const latestTime = Math.round(Number(candles[candles.length - 1].time));
                 const picks = [];
@@ -1748,15 +1778,15 @@ export class MagicPromptBox {
                 const drawings = [];
 
                 for (const pick of picks) {
-                    const text = `${pick.label} ${this.formatAiPrice(pick.price)} (${this.formatAiUtcTime(pick.time)})`;
+                    const text = `${pick.label} ${this.formatAiPrice(pick.price)} (${this.formatAiUtcTime(pick.time)})${timeframeSuffix}`;
                     const drawing = {
                         tool: 'horizontal_line',
                         points: [{ time: latestTime, price: pick.price }],
                         settings: { color: pick.color, width: 2, extendRight: true, text, textAlign: 'right' },
                     };
 
-                    if (timeframe) {
-                        drawing.timeframe = timeframe;
+                    if (drawingTimeframe) {
+                        drawing.timeframe = drawingTimeframe;
                     }
 
                     drawings.push(drawing);
@@ -1770,22 +1800,24 @@ export class MagicPromptBox {
                 }
 
                 const plotted = args.plot === true
-                    ? await this.createDrawingsFromScanner(drawings, timeframe)
+                    ? await this.createDrawingsFromScanner(drawings, drawingTimeframe)
                     : { created_count: 0, drawings: [] };
 
                 return {
                     kind,
                     pivot_strength: strength,
+                    source_timeframe: sourceTimeframe,
+                    chart_timeframe: String(this.workspace?.timeframeToken || this.workspace?.timeframe || '') || null,
                     scanned_candles: candles.length,
                     found: swings.length,
                     swings,
                     ...plotted,
-                    ...(swings.length === 0 ? { note: 'No confirmed swing pivots found with this pivot_strength; try a smaller pivot_strength.' } : {}),
+                    ...(swings.length === 0 ? { note: `No confirmed swing pivots found in ${sourceTimeframe || 'loaded'} candles with this pivot_strength; try a smaller pivot_strength.` } : {}),
                 };
             }
 
             case 'scan_levels': {
-                const candles = this.collectAiCandles();
+                const { candles, sourceTimeframe, crossTimeframe } = await this.collectCandlesForScan(args);
 
                 if (candles.length < 5) {
                     throw new Error('Levels scan ke liye candles available nahi hain.');
@@ -1793,7 +1825,8 @@ export class MagicPromptBox {
 
                 const count = Math.min(5, Math.max(1, Math.floor(Number(args.count_per_side) || 2)));
                 const strength = Math.min(10, Math.max(1, Math.floor(Number(args.pivot_strength) || 2)));
-                const timeframe = typeof args.timeframe === 'string' ? args.timeframe.trim() : '';
+                const drawingTimeframe = typeof args.drawing_timeframe === 'string' ? args.drawing_timeframe.trim() : '';
+                const timeframeSuffix = crossTimeframe ? ` · ${sourceTimeframe}` : '';
                 const latest = candles[candles.length - 1];
                 const current = Number(latest.close);
                 const latestTime = Math.round(Number(latest.time));
@@ -1838,15 +1871,15 @@ export class MagicPromptBox {
                 const support = [];
 
                 for (const level of levels) {
-                    const text = `${level.label} ${this.formatAiPrice(level.price)}`;
+                    const text = `${level.label} ${this.formatAiPrice(level.price)}${timeframeSuffix}`;
                     const drawing = {
                         tool: 'horizontal_line',
                         points: [{ time: latestTime, price: level.price }],
                         settings: { color: level.color, width: 2, extendRight: true, text, textAlign: 'right' },
                     };
 
-                    if (timeframe) {
-                        drawing.timeframe = timeframe;
+                    if (drawingTimeframe) {
+                        drawing.timeframe = drawingTimeframe;
                     }
 
                     drawings.push(drawing);
@@ -1865,12 +1898,15 @@ export class MagicPromptBox {
                 }
 
                 const plotted = args.plot === true
-                    ? await this.createDrawingsFromScanner(drawings, timeframe)
+                    ? await this.createDrawingsFromScanner(drawings, drawingTimeframe)
                     : { created_count: 0, drawings: [] };
 
                 return {
                     current_price: current,
                     pivot_strength: strength,
+                    source_timeframe: sourceTimeframe,
+                    chart_timeframe: String(this.workspace?.timeframeToken || this.workspace?.timeframe || '') || null,
+                    scanned_candles: candles.length,
                     resistance,
                     support,
                     found: levels.length,
@@ -1879,7 +1915,7 @@ export class MagicPromptBox {
             }
 
             case 'scan_candle_patterns': {
-                const candles = this.collectAiCandles();
+                const { candles, sourceTimeframe, crossTimeframe } = await this.collectCandlesForScan(args);
 
                 if (candles.length < 3) {
                     throw new Error('Pattern scan ke liye candles available nahi hain.');
@@ -1888,7 +1924,8 @@ export class MagicPromptBox {
                 const allowed = ['bullish_engulfing', 'bearish_engulfing', 'hammer', 'shooting_star', 'doji'];
                 const pattern = allowed.includes(args.pattern) ? args.pattern : 'bullish_engulfing';
                 const count = Math.min(5, Math.max(1, Math.floor(Number(args.count) || 1)));
-                const timeframe = typeof args.timeframe === 'string' ? args.timeframe.trim() : '';
+                const drawingTimeframe = typeof args.drawing_timeframe === 'string' ? args.drawing_timeframe.trim() : '';
+                const timeframeSuffix = crossTimeframe ? ` · ${sourceTimeframe}` : '';
                 const matches = [];
 
                 for (let i = 1; i < candles.length; i += 1) {
@@ -1943,15 +1980,15 @@ export class MagicPromptBox {
                         : patternDirection === 'bearish'
                             ? Number(candle.high)
                             : Number(candle.close);
-                    const text = `${patternLabel} (${this.formatAiUtcTime(candle.time)})`;
+                    const text = `${patternLabel} (${this.formatAiUtcTime(candle.time)})${timeframeSuffix}`;
                     const drawing = {
                         tool: 'candle_marker',
                         points: [{ time: Math.round(Number(candle.time)), price }],
                         settings: { direction: patternDirection, pattern, label: text, color },
                     };
 
-                    if (timeframe) {
-                        drawing.timeframe = timeframe;
+                    if (drawingTimeframe) {
+                        drawing.timeframe = drawingTimeframe;
                     }
 
                     drawings.push(drawing);
@@ -1968,17 +2005,19 @@ export class MagicPromptBox {
                 }
 
                 const plotted = args.plot === true
-                    ? await this.createDrawingsFromScanner(drawings, timeframe)
+                    ? await this.createDrawingsFromScanner(drawings, drawingTimeframe)
                     : { created_count: 0, drawings: [] };
 
                 return {
                     pattern,
                     label: patternLabel,
+                    source_timeframe: sourceTimeframe,
+                    chart_timeframe: String(this.workspace?.timeframeToken || this.workspace?.timeframe || '') || null,
                     scanned_candles: candles.length,
                     found: results.length,
                     matches: results,
                     ...plotted,
-                    ...(results.length === 0 ? { note: `No ${patternLabel} pattern found in the loaded candles.` } : {}),
+                    ...(results.length === 0 ? { note: `No ${patternLabel} pattern found in ${sourceTimeframe || 'loaded'} candles.` } : {}),
                 };
             }
 

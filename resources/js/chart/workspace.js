@@ -1500,6 +1500,55 @@ export class ChartWorkspace {
         return String(chosen.key);
     }
 
+    resolveTimeframeTokenForAi(token) {
+        const raw = String(token ?? '').trim();
+
+        if (!raw) {
+            throw new Error('Timeframe token required hai (jaise 15m, 1h, 4h, 1D).');
+        }
+
+        if (this.timeframePicker?.resolveToken) {
+            return this.timeframePicker.resolveToken(raw);
+        }
+
+        if (!/^\d{1,4}\s*[mMhHdDwWyY]$/.test(raw)) {
+            throw new Error(`Invalid timeframe "${raw}". Use tokens like 15m, 1h, 4h, 1D, 1W.`);
+        }
+
+        return raw.replace(/\s+/g, '');
+    }
+
+    async fetchCandlesForAiTimeframe(token, { limit = 140 } = {}) {
+        if (!this.instrument) {
+            throw new Error('Pehle instrument select karo.');
+        }
+
+        const next = this.resolveTimeframeTokenForAi(token);
+        const safeLimit = clamp(Math.floor(Number(limit) || 140), 1, 1500);
+        const payload = await fetchCandles(this.dataUrl, {
+            instrument: this.instrument,
+            timeframe: next,
+            limit: safeLimit,
+        });
+        const candles = (Array.isArray(payload?.candles) ? payload.candles : [])
+            .map((candle) => ({
+                time: Number(candle.time),
+                open: Number(candle.open),
+                high: Number(candle.high),
+                low: Number(candle.low),
+                close: Number(candle.close),
+                volume: Number(candle.volume) || 0,
+            }))
+            .filter((candle) => Number.isFinite(candle.time) && Number.isFinite(candle.open))
+            .sort((a, b) => a.time - b.time);
+
+        if (candles.length === 0) {
+            throw new Error(`Timeframe ${next} ke liye candles available nahi hain.`);
+        }
+
+        return { timeframe: String(payload?.timeframe || next), candles };
+    }
+
     async selectTimeframeForAi(tokenOrAmount, unit = null, { saveCustom = false } = {}) {
         const picker = this.timeframePicker;
         let next;
