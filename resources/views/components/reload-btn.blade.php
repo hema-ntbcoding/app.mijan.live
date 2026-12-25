@@ -16,6 +16,50 @@
 <div
     x-data="{
         purging: false,
+        holding: false,
+        hardTriggered: false,
+        suppressClick: false,
+        holdTimer: null,
+
+        startHold(event) {
+            if (this.purging) return;
+            if (event && event.pointerType === 'mouse' && event.button !== 0) return;
+
+            this.endHold();
+            this.holding = true;
+            this.hardTriggered = false;
+            this.suppressClick = false;
+
+            this.holdTimer = window.setTimeout(() => {
+                this.holdTimer = null;
+                this.holding = false;
+                this.hardTriggered = true;
+                this.suppressClick = true;
+                this.purgeAndReload();
+            }, 3000);
+        },
+
+        endHold() {
+            if (this.holdTimer !== null) {
+                window.clearTimeout(this.holdTimer);
+                this.holdTimer = null;
+            }
+
+            this.holding = false;
+        },
+
+        handleClick() {
+            if (this.purging) return;
+
+            if (this.hardTriggered || this.suppressClick) {
+                this.hardTriggered = false;
+                this.suppressClick = false;
+
+                return;
+            }
+
+            window.location.reload();
+        },
 
         async purgeAndReload() {
             if (this.purging) return;
@@ -58,22 +102,33 @@
             } catch (e) {}
 
             setTimeout(() => window.location.reload(), 450);
+        },
+
+        destroy() {
+            this.endHold();
         }
     }"
     class="group relative inline-flex w-max"
 >
     <button
         type="button"
-        @click="purgeAndReload()"
+        data-reload-btn
+        @pointerdown="startHold($event)"
+        @pointerup="endHold()"
+        @pointerleave="endHold()"
+        @pointercancel="endHold()"
+        @contextmenu.prevent
+        @click="handleClick()"
         :disabled="purging"
-        aria-label="Hard refresh and clear cache"
+        aria-label="Refresh — hold 3 seconds for hard reset"
+        title="Click to refresh · Hold 3 seconds for hard reset"
         {{ $attributes->merge([
-            'class' => 'inline-flex cursor-pointer select-none items-center justify-center rounded-full border border-slate-200/70 bg-white/80 font-semibold text-slate-700 shadow-sm outline-none backdrop-blur-xl transition-all duration-300 hover:border-slate-300 hover:bg-white hover:shadow-md hover:text-slate-900 active:scale-95 disabled:cursor-not-allowed disabled:opacity-60 disabled:active:scale-100 dark:border-slate-700/60 dark:bg-slate-900/80 dark:text-slate-300 dark:hover:border-slate-600 dark:hover:bg-slate-800 dark:hover:text-white ' . $sData['btn'],
+            'class' => 'reload-btn relative inline-flex cursor-pointer select-none items-center justify-center rounded-full border border-slate-200/70 bg-white/80 font-semibold text-slate-700 shadow-sm outline-none backdrop-blur-xl transition-all duration-300 hover:border-slate-300 hover:bg-white hover:shadow-md hover:text-slate-900 active:scale-95 disabled:cursor-not-allowed disabled:opacity-60 disabled:active:scale-100 dark:border-slate-700/60 dark:bg-slate-900/80 dark:text-slate-300 dark:hover:border-slate-600 dark:hover:bg-slate-800 dark:hover:text-white ' . $sData['btn'],
         ]) }}
     >
         <span
             class="relative flex shrink-0 items-center justify-center transition-colors {{ $sData['icon'] }}"
-            :class="purging ? 'animate-spin text-blue-500 dark:text-blue-400' : 'text-slate-400 group-hover:text-slate-600 dark:text-slate-400 dark:group-hover:text-slate-300'"
+            :class="purging ? 'animate-spin text-blue-500 dark:text-blue-400' : holding ? 'text-blue-500 dark:text-blue-400' : 'text-slate-400 group-hover:text-slate-600 dark:text-slate-400 dark:group-hover:text-slate-300'"
             style="animation-duration: 500ms;"
         >
             @if(isset($slot) && $slot->isNotEmpty())
@@ -83,6 +138,9 @@
                     <path stroke-linecap="round" stroke-linejoin="round" d="M16.023 9.348h4.992v-.001M2.985 19.644v-4.992m0 0h4.992m-4.993 0 3.181 3.183a8.25 8.25 0 0 0 13.803-3.7M4.031 9.865a8.25 8.25 0 0 1 13.803-3.7l3.181 3.182m0-4.991v4.99" />
                 </svg>
             @endif
+        </span>
+        <span x-show="holding && !purging" x-cloak class="pointer-events-none absolute bottom-0.5 left-1/2 h-0.5 w-5 -translate-x-1/2 overflow-hidden rounded-full bg-blue-500/20" aria-hidden="true">
+            <span class="reload-hold-fill block h-full w-full origin-left rounded-full bg-blue-500"></span>
         </span>
     </button>
 

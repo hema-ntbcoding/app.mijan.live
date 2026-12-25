@@ -158,3 +158,18 @@
         animation: none !important;
     }
 }
+
+/* Reload button: normal click refreshes, holding for 3 seconds runs hard reset */
+.reload-btn {
+    touch-action: manipulation;
+    -webkit-touch-callout: none;
+}
+
+.reload-hold-fill {
+    animation: reload-hold-fill 3s linear forwards;
+}
+
+@keyframes reload-hold-fill {
+    from { transform: scaleX(0); }
+    to { transform: scaleX(1); }
+}
