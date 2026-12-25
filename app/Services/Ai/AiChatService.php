@@ -125,16 +125,18 @@ class AiChatService
         ?int $excludeMessageId = null,
         bool $appendUserMessage = true,
     ): array {
+        $tools = $this->toolDefinitionsFor($conversation, $prompt);
+
         $messages = [
-            ['role' => 'system', 'content' => $this->systemPrompt($context, $candles, $conversation->user)],
+            ['role' => 'system', 'content' => $this->systemPrompt($context, $candles, $conversation->user, $tools !== [])],
         ];
 
-        $historyLimit = max(1, (int) config('ai.chat.history_messages', 16));
+        $historyLimit = max(1, (int) config('ai.chat.history_messages', 8));
         $query = AiMessage::query()
             ->where('ai_conversation_id', $conversation->id)
             ->whereIn('role', ['user', 'assistant', 'tool'])
             ->orderByDesc('id')
-            ->limit(max(60, $historyLimit * 3));
+            ->limit(max(24, $historyLimit * 3));
 
         if ($excludeMessageId) {
             $query->where('id', '!=', $excludeMessageId);
@@ -266,6 +268,10 @@ class AiChatService
             ];
         }
 
+        $messages = $this->trimHistoryMessages($messages, $historyLimit);
+        $messages = $this->compactOlderToolResults($messages, ! $appendUserMessage);
+        $messages = $this->trimHistoryByChars($messages);
+
         if ($appendUserMessage) {
             $messages[] = [
                 'role' => 'user',
@@ -276,12 +282,199 @@ class AiChatService
         return $messages;
     }
 
+    /**
+     * Keep only the newest complete history messages without orphaning a tool round.
+     *
+     * @param  array<int, array<string, mixed>>  $messages
+     * @return array<int, array<string, mixed>>
+     */
+    protected function trimHistoryMessages(array $messages, int $limit): array
+    {
+        if (count($messages) <= 1) {
+            return $messages;
+        }
+
+        $system = $messages[0];
+        $history = array_values(array_slice($messages, 1));
+
+        if (count($history) > $limit) {
+            $sliced = array_slice($history, -$limit);
+
+            while ($sliced !== [] && ($sliced[0]['role'] ?? '') !== 'user') {
+                array_shift($sliced);
+            }
+
+            if ($sliced === []) {
+                $lastUserIndex = null;
+
+                foreach ($history as $index => $message) {
+                    if (($message['role'] ?? '') === 'user') {
+                        $lastUserIndex = $index;
+                    }
+                }
+
+                $sliced = $lastUserIndex !== null ? array_slice($history, $lastUserIndex) : [];
+            }
+
+            $history = $sliced;
+        }
+
+        return array_merge([$system], $history);
+    }
+
+    /**
+     * Older tool outputs are replayed as a short summary; the latest tool round stays exact.
+     *
+     * @param  array<int, array<string, mixed>>  $messages
+     * @return array<int, array<string, mixed>>
+     */
+    protected function compactOlderToolResults(array $messages, bool $keepLatestToolRound = true): array
+    {
+        $latestToolAssistant = -1;
+
+        if ($keepLatestToolRound) {
+            foreach ($messages as $index => $message) {
+                if (($message['role'] ?? '') === 'assistant' && ! empty($message['tool_calls'])) {
+                    $latestToolAssistant = $index;
+                }
+            }
+        }
+
+        foreach ($messages as $index => $message) {
+            if (($message['role'] ?? '') !== 'tool') {
+                continue;
+            }
+
+            if ($keepLatestToolRound && $latestToolAssistant >= 0 && $index > $latestToolAssistant) {
+                continue;
+            }
+
+            $messages[$index]['content'] = $this->compactToolContent((string) ($message['content'] ?? ''));
+        }
+
+        return $messages;
+    }
+
+    protected function compactToolContent(string $content): string
+    {
+        $maxChars = max(200, (int) config('ai.chat.max_tool_result_chars', 1200));
+
+        if (strlen($content) <= $maxChars) {
+            return $content;
+        }
+
+        $decoded = json_decode($content, true);
+
+        if (is_array($decoded)) {
+            $encoded = json_encode($this->compactToolValue($decoded), JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+
+            if (is_string($encoded)) {
+                return strlen($encoded) <= $maxChars
+                    ? $encoded
+                    : Str::limit($encoded, $maxChars, '…[truncated]');
+            }
+        }
+
+        return Str::limit($content, $maxChars, '…[truncated]');
+    }
+
+    /**
+     * @param  array<mixed>  $value
+     * @return array<mixed>
+     */
+    protected function compactToolValue(array $value, int $depth = 0): array
+    {
+        $isList = array_is_list($value);
+        $out = [];
+        $kept = 0;
+
+        foreach ($value as $key => $item) {
+            if ($isList && $kept >= 6) {
+                $out[] = ['_truncated' => max(0, count($value) - $kept).' more item(s)'];
+                break;
+            }
+
+            if (is_array($item)) {
+                $out[$key] = $depth >= 4
+                    ? (count($item) > 0 ? '[array]' : [])
+                    : $this->compactToolValue($item, $depth + 1);
+            } elseif (is_string($item)) {
+                $out[$key] = Str::limit($item, 200);
+            } else {
+                $out[$key] = $item;
+            }
+
+            $kept++;
+        }
+
+        return $out;
+    }
+
+    /**
+     * Drop old history turns if the replay still exceeds the character budget.
+     *
+     * @param  array<int, array<string, mixed>>  $messages
+     * @return array<int, array<string, mixed>>
+     */
+    protected function trimHistoryByChars(array $messages): array
+    {
+        $maxChars = max(800, (int) config('ai.chat.max_history_chars', 4000));
+
+        if (count($messages) <= 1) {
+            return $messages;
+        }
+
+        $system = $messages[0];
+        $history = array_values(array_slice($messages, 1));
+
+        $historyChars = array_sum(array_map(fn (array $message) => strlen((string) ($message['content'] ?? '')) + 200, $history));
+
+        while ($historyChars > $maxChars) {
+            $nextUserIndex = null;
+
+            foreach ($history as $index => $message) {
+                if ($index > 0 && ($message['role'] ?? '') === 'user') {
+                    $nextUserIndex = $index;
+                    break;
+                }
+            }
+
+            // Keep at least the latest user turn (and its current tool round) intact.
+            if ($nextUserIndex === null) {
+                break;
+            }
+
+            $history = array_slice($history, $nextUserIndex);
+            $historyChars = array_sum(array_map(fn (array $message) => strlen((string) ($message['content'] ?? '')) + 200, $history));
+        }
+
+        return array_merge([$system], $history);
+    }
+
     public function findOwnedConversation(User $user, int $conversationId): ?AiConversation
     {
         return AiConversation::query()
             ->where('user_id', $user->id)
             ->whereKey($conversationId)
             ->first();
+    }
+
+    /**
+     * @return array<int, array<string, mixed>>
+     */
+    public function toolDefinitionsFor(AiConversation $conversation, string $prompt = ''): array
+    {
+        $text = trim($prompt);
+
+        if ($text === '') {
+            $text = (string) (AiMessage::query()
+                ->where('ai_conversation_id', $conversation->id)
+                ->where('role', 'user')
+                ->orderByDesc('id')
+                ->value('content') ?? '');
+        }
+
+        return AiToolCatalog::definitionsForPrompt($text);
     }
 
     /**
@@ -439,14 +632,23 @@ class AiChatService
      * @param  array<int, array<string, mixed>>  $messages
      * @return array{content: string, reasoning: ?string, usage: array<string, mixed>, finish_reason: ?string, model: string, refusal: ?string, tool_calls: array<int, array<string, mixed>>}
      */
-    public function streamReply(AiConversation $conversation, AiConfig $config, array $messages, callable $emit): array
+    public function streamReply(AiConversation $conversation, AiConfig $config, array $messages, callable $emit, ?array $tools = null): array
     {
+        $tools ??= $this->toolDefinitionsFor($conversation);
+        $modeMaxTokens = $tools === []
+            ? (int) config('ai.chat.max_tokens_chat', 2000)
+            : (int) config('ai.chat.max_tokens_action', 4096);
+
+        if ($modeMaxTokens > 0 && $config->maxTokens > $modeMaxTokens) {
+            $config = $config->withMaxTokens($modeMaxTokens);
+        }
+
         return $this->provider->chat(
             $config,
             $messages,
             fn (string $text) => $emit('delta', ['text' => $text]) !== false,
             fn (string $text) => $emit('reasoning', ['text' => $text]) !== false,
-            AiToolCatalog::definitions(),
+            $tools,
         );
     }
 
@@ -528,9 +730,10 @@ class AiChatService
      * @param  array<string, mixed>  $context
      * @param  array<int, mixed>  $candles
      */
-    protected function systemPrompt(array $context, array $candles, ?User $user = null): string
+    protected function systemPrompt(array $context, array $candles, ?User $user = null, bool $toolsEnabled = true): string
     {
         $firstName = $this->userFirstName($user);
+        $snapshotEpoch = $this->latestSnapshotEpoch($context, $candles);
 
         $lines = [
             'You are Mijan AI — the built-in Trader Bot (trading assistant) of Mijan, a trading platform.',
@@ -554,7 +757,9 @@ class AiChatService
             '- Use short markdown sections, bullets and bold key levels. Avoid huge essays unless the user asks for depth.',
             '- Base every market observation strictly on the live chart snapshot below. Never invent prices, indicators, patterns or news that are not in the snapshot.',
             '- When the user asks to mark or scan something (FVG, order blocks, STH/STL, candle patterns, support/resistance), give exact price zones and candle timestamps from the snapshot.',
-            '- Chart drawing tools ARE connected. Use the provided tools to actually plot, modify or delete drawings whenever the user asks — never claim an action succeeded unless the tool result says ok:true.',
+            $toolsEnabled
+                ? '- Chart drawing tools ARE connected. Use the provided tools to actually plot, modify or delete drawings whenever the user asks — never claim an action succeeded unless the tool result says ok:true.'
+                : '- No chart drawing tools are available for this turn. Answer from the snapshot only; do not claim to create, modify or delete drawings.',
             '- If reference images are attached, analyze them together with the chart snapshot and say clearly what you can and cannot see.',
             '- If snapshot data is missing (for example no candles), say so instead of guessing.',
             '- This is educational market analysis only. No guaranteed returns or financial advice; mention risk only when relevant.',
@@ -563,15 +768,38 @@ class AiChatService
             $firstName !== '' ? "- First name: {$firstName}" : '- First name: (not available)',
             '- You do not know any other account details. Never claim to know username, role, email, user code, account status, currency or settings.',
             '',
-            AiToolCatalog::systemGuide(),
-            '',
-            'Snapshot time: '.now()->utc()->format('Y-m-d H:i:s').' UTC',
+            ...($toolsEnabled ? [AiToolCatalog::systemGuide(), ''] : []),
+            'Snapshot time: '.gmdate('Y-m-d H:i:s', $snapshotEpoch).' UTC (latest candle time)',
             '',
             '## Live chart snapshot',
             $this->formatContext($context, $candles),
         ];
 
         return implode("\n", $lines);
+    }
+
+    /**
+     * Use the latest candle timestamp as the snapshot anchor so repeated tool rounds
+     * share the same prompt prefix and provider prompt-cache can hit.
+     *
+     * @param  array<string, mixed>  $context
+     * @param  array<int, mixed>  $candles
+     */
+    protected function latestSnapshotEpoch(array $context, array $candles): int
+    {
+        $latest = is_array($context['latestCandle'] ?? null) ? $context['latestCandle'] : null;
+
+        if (is_array($latest) && is_numeric($latest['time'] ?? null) && (int) $latest['time'] > 0) {
+            return (int) $latest['time'];
+        }
+
+        $last = $candles !== [] ? end($candles) : null;
+
+        if (is_array($last) && is_numeric($last['time'] ?? null) && (int) $last['time'] > 0) {
+            return (int) $last['time'];
+        }
+
+        return now()->timestamp;
     }
 
     protected function userFirstName(?User $user): string
@@ -637,10 +865,12 @@ class AiChatService
             .' | LTH '.$levelCounts['LTH'].' | LTL '.$levelCounts['LTL'];
 
         if ($swingLevels !== []) {
-            $maxLevels = max(1, (int) config('ai.chat.max_swing_levels_in_context', 18));
-            $lines[] = '  Swing levels (oldest → newest; type @ price | time_epoch = swing candle | mitigation_epoch = first sweep, or latest candle if unmitigated):';
+            $maxLevels = max(1, (int) config('ai.chat.max_swing_levels_in_context', 6));
+            $lines[] = '  Swing levels (oldest→newest; type@price|swing→mitigation|status):';
 
-            foreach (array_slice($swingLevels, -$maxLevels) as $level) {
+            $sampledLevels = $this->sampleIndicatorItems($swingLevels, $maxLevels, fn (array $level) => ! $level['broken']);
+
+            foreach ($sampledLevels as $level) {
                 $lines[] = sprintf(
                     '  - %s @ %s | time_epoch %s → mitigation_epoch %s | %s',
                     (string) $level['type'],
@@ -667,11 +897,11 @@ class AiChatService
                 'IFVG_BEAR' => 'IFVG [Resist]',
                 'VOL_IMB' => 'VI',
             ];
-            $maxZones = max(1, (int) config('ai.chat.max_fvg_zones_in_context', 18));
+            $maxZones = max(1, (int) config('ai.chat.max_fvg_zones_in_context', 6));
             $sampledZones = array_values(array_filter($fvgZones, fn (array $zone) => $zone['type'] !== 'VOL_IMB'));
-            $lines[] = '  FVG zones (standard + inversion sample — VI counted above; oldest → newest; type @ top–bottom | CE = 50% midpoint | time_epoch = center candle | mitigation_epoch = first sweep, or latest candle if open | status):';
+            $lines[] = '  FVG zones (standard+inversion sample; VI counted above; oldest→newest; type@top–bottom|CE|center→mitigation|status):';
 
-            foreach (array_slice($sampledZones, -$maxZones) as $zone) {
+            foreach ($this->sampleIndicatorItems($sampledZones, $maxZones, fn (array $zone) => ! $zone['mitigated']) as $zone) {
                 $lines[] = sprintf(
                     '  - %s @ %s–%s | CE %s | time_epoch %s → mitigation_epoch %s | %s',
                     $fvgLabels[$zone['type']] ?? (string) $zone['type'],
@@ -701,14 +931,20 @@ class AiChatService
                 'REJECT_BULL' => 'RB [Wick Demand]',
                 'REJECT_BEAR' => 'RB [Wick Supply]',
             ];
-            $maxBlocks = max(1, (int) config('ai.chat.max_blocks_in_context', 18));
+            $maxBlocks = max(1, (int) config('ai.chat.max_blocks_in_context', 6));
             $sampledBlocks = array_values(array_filter(
                 $blockZones,
                 fn (array $block) => ! in_array($block['type'], ['REJECT_BULL', 'REJECT_BEAR'], true),
             ));
-            $lines[] = '  Blocks (order + breaker sample — rejection blocks counted above; oldest → newest; type @ top–bottom | Mean = 50% threshold | time_epoch = origin candle | mitigation_epoch = first sweep, or latest candle if open | status):';
+            $lines[] = '  Blocks (order+breaker sample; rejection blocks counted above; oldest→newest; type@top–bottom|Mean|origin→mitigation|status):';
 
-            foreach (array_slice($sampledBlocks, -$maxBlocks) as $block) {
+            $sampledBlocks = $this->sampleIndicatorItems(
+                $sampledBlocks,
+                $maxBlocks,
+                fn (array $block) => ! $block['mitigated'] || str_starts_with((string) $block['type'], 'BREAKER'),
+            );
+
+            foreach ($sampledBlocks as $block) {
                 $lines[] = sprintf(
                     '  - %s @ %s–%s | Mean %s | time_epoch %s → mitigation_epoch %s | %s',
                     $blockLabels[$block['type']] ?? (string) $block['type'],
@@ -723,7 +959,7 @@ class AiChatService
         }
 
         $drawings = is_array($context['drawings'] ?? null) ? array_values($context['drawings']) : [];
-        $maxDrawings = max(0, (int) config('ai.chat.max_drawings_in_context', 40));
+        $maxDrawings = max(0, (int) config('ai.chat.max_drawings_in_context', 10));
         $lines[] = '- Drawings on chart: '.count($drawings);
 
         if ($drawings !== [] && $maxDrawings > 0) {
@@ -739,15 +975,51 @@ class AiChatService
                 ]));
                 $encoded = json_encode($compact, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
 
-                $lines[] = '  - '.Str::limit($encoded ?: '{}', 420);
+                $lines[] = '  - '.Str::limit($encoded ?: '{}', 320);
             }
         }
 
         $lines[] = '';
-        $lines[] = 'Recent candles (oldest → newest, CSV: time_epoch,time_utc,open,high,low,close,volume). time_epoch is exact unix seconds — copy it verbatim into tool anchors:';
+        $lines[] = 'Recent candles (oldest→newest, CSV: time_epoch,open,high,low,close,volume). time_epoch is exact unix seconds — copy it verbatim into tool anchors:';
         $lines[] = $this->formatCandles($candles, $digits);
 
         return implode("\n", $lines);
+    }
+
+    /**
+     * Keep the most relevant indicator samples (e.g. open levels first) while
+     * preserving chronological order and fitting the prompt budget.
+     *
+     * @param  array<int, array<string, mixed>>  $items
+     * @return array<int, array<string, mixed>>
+     */
+    protected function sampleIndicatorItems(array $items, int $limit, callable $priority): array
+    {
+        if (count($items) <= $limit) {
+            return $items;
+        }
+
+        $priorityIndices = [];
+        $restIndices = [];
+
+        foreach ($items as $index => $item) {
+            if ($priority($item)) {
+                $priorityIndices[] = $index;
+            } else {
+                $restIndices[] = $index;
+            }
+        }
+
+        $selected = array_slice($priorityIndices, -$limit);
+        $remaining = $limit - count($selected);
+
+        if ($remaining > 0) {
+            $selected = array_merge($selected, array_slice($restIndices, -$remaining));
+        }
+
+        sort($selected);
+
+        return array_map(fn (int $index) => $items[$index], $selected);
     }
 
     /**
@@ -755,7 +1027,7 @@ class AiChatService
      */
     protected function formatCandles(array $candles, int $digits): string
     {
-        $limit = max(1, (int) config('ai.chat.context_candles', 140));
+        $limit = max(1, (int) config('ai.chat.context_candles', 80));
         $rows = [];
 
         foreach (array_slice($candles, -$limit) as $candle) {
@@ -773,7 +1045,6 @@ class AiChatService
 
             $rows[] = implode(',', [
                 (string) (int) $candle['time'],
-                $this->formatTimestamp($candle['time']),
                 $this->formatPrice($candle['open'], $digits),
                 $this->formatPrice($candle['high'], $digits),
                 $this->formatPrice($candle['low'], $digits),

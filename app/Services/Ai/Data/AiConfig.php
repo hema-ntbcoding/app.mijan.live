@@ -25,6 +25,22 @@ final readonly class AiConfig
             && trim($this->baseUrl) !== '';
     }
 
+    public function withMaxTokens(int $maxTokens): self
+    {
+        return new self(
+            provider: $this->provider,
+            apiKey: $this->apiKey,
+            baseUrl: $this->baseUrl,
+            model: $this->model,
+            thinking: $this->thinking,
+            enabled: $this->enabled,
+            timeout: $this->timeout,
+            connectTimeout: $this->connectTimeout,
+            maxTokens: $maxTokens,
+            temperature: $this->temperature,
+        );
+    }
+
     /**
      * Safe representation for logs / diagnostics (never includes the API key).
      *

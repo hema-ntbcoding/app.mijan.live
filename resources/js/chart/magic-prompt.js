@@ -17,7 +17,7 @@ const ALLOWED_IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/webp', 'image/gif
 const MAX_IMAGE_DIMENSION = 1280;
 const MAX_IMAGE_DATA_URL_CHARS = 1200000;
 const AI_CONTEXT_CANDLES = 140;
-const MAX_TOOL_ROUNDS = 5;
+const MAX_TOOL_ROUNDS = 4;
 
 /**
  * Mijan AI — floating mascot + Magic Prompt Box.
@@ -1061,12 +1061,13 @@ export class MagicPromptBox {
                 }
 
                 const chatUrl = this.workspace?.aiChatUrl || '/ai/chat';
+                const turnCandles = this.collectAiCandles();
                 let payload = {
                     message: prompt,
                     conversation_id: this.conversationId || undefined,
                     images,
                     context: this.collectAiContext(),
-                    candles: this.collectAiCandles(),
+                    candles: turnCandles,
                 };
 
                 for (let round = 0; round <= MAX_TOOL_ROUNDS; round += 1) {
@@ -1101,7 +1102,7 @@ export class MagicPromptBox {
 
                     if (round === MAX_TOOL_ROUNDS) {
                         // Persist the final tool results so the saved conversation stays valid, then stop.
-                        await this.recordToolResultsForHistory(results, controller);
+                        await this.recordToolResultsForHistory(results, controller, turnCandles);
                         this.failReply('Chart update ko chhote steps me dobara try karo.');
                         return;
                     }
@@ -1110,7 +1111,7 @@ export class MagicPromptBox {
                         conversation_id: this.conversationId,
                         tool_results: results,
                         context: this.collectAiContext(),
-                        candles: this.collectAiCandles(),
+                        candles: turnCandles,
                     };
 
                     this.setStatus(this.userName ? `Updating chart for ${this.userName}...` : 'Updating chart...');
@@ -1244,7 +1245,7 @@ export class MagicPromptBox {
         return results;
     }
 
-    async recordToolResultsForHistory(results, controller) {
+    async recordToolResultsForHistory(results, controller, candles = null) {
         try {
             const chatUrl = this.workspace?.aiChatUrl || '/ai/chat';
 
@@ -1252,7 +1253,7 @@ export class MagicPromptBox {
                 conversation_id: this.conversationId,
                 tool_results: results,
                 context: this.collectAiContext(),
-                candles: this.collectAiCandles(),
+                candles: candles || this.collectAiCandles(),
             }, {
                 signal: controller.signal,
                 onEvent: () => {},

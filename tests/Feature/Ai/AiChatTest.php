@@ -7,6 +7,7 @@ use App\Models\AiMessage;
 use App\Models\User;
 use App\Services\Ai\AiChatService;
 use App\Services\Ai\AiSettingsService;
+use App\Services\Ai\AiToolCatalog;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Http;
 use Tests\TestCase;
@@ -310,12 +311,12 @@ class AiChatTest extends TestCase
                 && $data['stream_options']['include_usage'] === true
                 && $data['thinking'] === ['type' => 'disabled']
                 && array_key_exists('temperature', $data)
-                && is_array($data['tools'] ?? null)
-                && array_unique(array_column($data['tools'], 'type')) === ['function']
-                && array_map(fn ($tool) => $tool['function']['name'], $data['tools']) === ['get_drawings', 'create_drawings', 'update_drawing', 'delete_drawings', 'scan_fvgs', 'scan_swings', 'scan_levels', 'scan_candle_patterns']
-                && str_contains($system, 'Chart drawing tools ARE connected')
-                && str_contains($system, '## Chart drawing tools')
-                && str_contains($system, 'scan_fvgs')
+                && ! array_key_exists('tools', $data)
+                && $data['max_tokens'] === 2000
+                && str_contains($system, 'No chart drawing tools are available for this turn')
+                && ! str_contains($system, 'Chart drawing tools ARE connected')
+                && ! str_contains($system, '## Chart drawing tools')
+                && ! str_contains($system, 'scan_fvgs')
                 && ! str_contains($system, 'NOT connected yet')
                 && str_contains($system, 'You are Mijan AI')
                 && str_contains($system, 'Trader Bot')
@@ -554,8 +555,10 @@ class AiChatTest extends TestCase
 
         $data = Http::recorded()->last()[0]->data();
 
-        $this->assertContains('create_drawings', array_map(fn ($tool) => $tool['function']['name'], $data['tools']));
+        $this->assertSame(['create_drawings', 'scan_swings'], array_map(fn ($tool) => $tool['function']['name'], $data['tools']));
+        $this->assertSame(4096, $data['max_tokens']);
         $this->assertStringContainsString('Chart drawing tools ARE connected', $data['messages'][0]['content']);
+        $this->assertStringContainsString('## Chart drawing tools', $data['messages'][0]['content']);
     }
 
     public function test_tool_results_continue_chat_with_tool_role_messages_and_final_reply(): void
@@ -920,7 +923,8 @@ class AiChatTest extends TestCase
 
         $this->assertStringContainsString('SMC swing levels (MQL5 SMC Visual Engine): 14 active — STH 4 | STL 4 | ITH 2 | ITL 2 | LTH 1 | LTL 1', $text);
         $this->assertStringContainsString('- LTH @ 130 | time_epoch '.($base + 13 * 60).' → mitigation_epoch '.($base + 29 * 60).' | unmitigated', $text);
-        $this->assertStringContainsString('- STH @ 110 | time_epoch '.($base + 60).' → mitigation_epoch '.($base + 5 * 60).' | swept', $text);
+        $this->assertStringContainsString('- LTL @ 85 | time_epoch '.($base + 15 * 60).' → mitigation_epoch '.($base + 29 * 60).' | unmitigated', $text);
+        $this->assertSame(6, substr_count($text, '- STH @ ') + substr_count($text, '- STL @ ') + substr_count($text, '- ITH @ ') + substr_count($text, '- ITL @ ') + substr_count($text, '- LTH @ ') + substr_count($text, '- LTL @ '));
     }
 
     public function test_chart_context_includes_detected_fvg_and_imbalance_zones(): void
@@ -1005,5 +1009,147 @@ class AiChatTest extends TestCase
         $this->assertStringContainsString('- OB [Demand] @ 100', $text);
         $this->assertStringContainsString('| Mean 99 | time_epoch '.($base + 5 * 60).' ', $text);
         $this->assertStringContainsString('mitigation_epoch '.($base + 8 * 60).' | mitigated', $text);
+    }
+
+    public function test_tool_definitions_are_selected_by_prompt_intent(): void
+    {
+        $names = fn (string $prompt) => array_map(
+            fn (array $tool) => $tool['function']['name'],
+            AiToolCatalog::definitionsForPrompt($prompt),
+        );
+
+        $this->assertSame([], $names('SBIN ka trend batao'));
+        $this->assertSame([], $names('Structure samjhao'));
+        $this->assertSame(['get_drawings'], $names('Drawings dikhao'));
+        $this->assertSame(['get_drawings', 'delete_drawings'], $names('Last drawing hatao'));
+        $this->assertSame(['scan_fvgs'], $names('Latest FVG scan karo'));
+        $this->assertSame(['create_drawings', 'scan_swings'], $names('Latest STH mark karo'));
+        $this->assertSame(['get_drawings', 'update_drawing'], $names('Latest drawing ka color change karo'));
+    }
+
+    public function test_candle_snapshot_is_capped_and_compact(): void
+    {
+        $candles = [];
+
+        for ($i = 0; $i < 120; $i++) {
+            $candles[] = [
+                'time' => 1700000000 + $i * 60,
+                'open' => 100 + $i,
+                'high' => 101 + $i,
+                'low' => 99 + $i,
+                'close' => 100.5 + $i,
+                'volume' => 10,
+            ];
+        }
+
+        $service = app(AiChatService::class);
+        $method = new \ReflectionMethod($service, 'formatCandles');
+        $method->setAccessible(true);
+        $csv = $method->invoke($service, $candles, 2);
+
+        $rows = explode("\n", $csv);
+        $this->assertCount(80, $rows);
+        $this->assertStringStartsWith('1700002400,140,141,139,140.5,10', $rows[0]);
+        $this->assertStringStartsWith('1700007140,219,220,218,219.5,10', end($rows));
+        $this->assertStringNotContainsString('time_utc', $csv);
+    }
+
+    public function test_history_is_limited_and_previous_tool_results_are_compacted(): void
+    {
+        $conversation = AiConversation::create([
+            'user_id' => $this->trader->id,
+            'provider' => 'deepseek',
+            'model' => 'deepseek-flash',
+        ]);
+
+        for ($i = 1; $i <= 10; $i++) {
+            AiMessage::create([
+                'ai_conversation_id' => $conversation->id,
+                'role' => 'user',
+                'content' => "Sawal {$i}",
+            ]);
+            AiMessage::create([
+                'ai_conversation_id' => $conversation->id,
+                'role' => 'assistant',
+                'content' => "Jawab {$i}",
+            ]);
+        }
+
+        $service = app(AiChatService::class);
+        $messages = $service->buildMessages($conversation, 'Naya sawal', [], [], []);
+
+        $this->assertCount(10, $messages);
+        $this->assertSame('system', $messages[0]['role']);
+        $this->assertSame('Sawal 7', $messages[1]['content']);
+        $this->assertSame('Jawab 10', $messages[8]['content']);
+        $this->assertSame('Naya sawal', $messages[9]['content']);
+
+        $toolConversation = AiConversation::create([
+            'user_id' => $this->trader->id,
+            'provider' => 'deepseek',
+            'model' => 'deepseek-flash',
+        ]);
+
+        $hugeResult = [
+            'ok' => true,
+            'found' => 40,
+            'zones' => array_fill(0, 40, [
+                'type' => 'FVG_BULL',
+                'top' => 1234.56,
+                'bottom' => 1230.12,
+                'mid' => 1232.34,
+                'time' => 1700000000,
+                'mitigation_time' => 1700000600,
+                'mitigated' => false,
+            ]),
+        ];
+
+        AiMessage::create([
+            'ai_conversation_id' => $toolConversation->id,
+            'role' => 'user',
+            'content' => 'FVG mark karo',
+        ]);
+        AiMessage::create([
+            'ai_conversation_id' => $toolConversation->id,
+            'role' => 'assistant',
+            'content' => null,
+            'metadata' => [
+                'tool_calls' => [[
+                    'id' => 'call_old',
+                    'type' => 'function',
+                    'function' => ['name' => 'scan_fvgs', 'arguments' => '{"plot":true}'],
+                ]],
+            ],
+        ]);
+        AiMessage::create([
+            'ai_conversation_id' => $toolConversation->id,
+            'role' => 'tool',
+            'content' => json_encode($hugeResult),
+            'metadata' => ['tool_call_id' => 'call_old', 'name' => 'scan_fvgs'],
+        ]);
+        AiMessage::create([
+            'ai_conversation_id' => $toolConversation->id,
+            'role' => 'assistant',
+            'content' => 'Ho gaya.',
+        ]);
+
+        $replayed = $service->buildMessages($toolConversation, 'Ab trend batao', [], [], []);
+        $toolMessage = collect($replayed)->firstWhere('role', 'tool');
+
+        $this->assertNotNull($toolMessage);
+        $this->assertLessThanOrEqual(1200, strlen($toolMessage['content']));
+        $decoded = json_decode($toolMessage['content'], true);
+        $this->assertIsArray($decoded);
+        $this->assertTrue($decoded['ok']);
+        $this->assertSame(40, $decoded['found']);
+        $this->assertCount(7, $decoded['zones']);
+        $this->assertArrayHasKey('_truncated', end($decoded['zones']));
+
+        $continuation = $service->buildMessages($toolConversation, '', [], [], [], null, false);
+        $currentToolMessage = collect($continuation)->firstWhere('role', 'tool');
+
+        $this->assertNotNull($currentToolMessage);
+        $this->assertGreaterThan(4000, strlen($currentToolMessage['content']));
+        $this->assertCount(40, json_decode($currentToolMessage['content'], true)['zones']);
     }
 }

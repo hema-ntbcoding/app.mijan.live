@@ -220,6 +220,71 @@ class AiToolCatalog
         ];
     }
 
+    /**
+     * Return only the tools plausibly needed for the user's prompt. Normal analysis
+     * chats get no tool schemas (and no tool guide), which keeps the prompt small.
+     *
+     * @return array<int, array<string, mixed>>
+     */
+    public static function definitionsForPrompt(string $prompt): array
+    {
+        $text = mb_strtolower(trim($prompt));
+
+        if ($text === '') {
+            return [];
+        }
+
+        $wanted = [];
+
+        $wantsDelete = preg_match('/(?:\bdelete\b|\bremove\b|\bclear\b|\bhat(?:a|ao|ado|o|na)?\b|\bmita(?:o|do|na)?\b|\berase\b|\bsaaf\b)/u', $text) === 1;
+        $wantsUpdate = preg_match('/(?:\bupdate\b|\bmodify\b|\bedit\b|\bchange\b|\brecolou?r\b|\bmove\b|\bresize\b|\brename\b|\bbad(?:a)?l(?:o|na|do)?\b|\bcolou?r\b)/u', $text) === 1;
+        $wantsCreate = preg_match('/(?:\bdraw\b|\bplot\b|\bmark\b|\bcreate\b|\badd\b|\bbana(?:o|do|na)?\b|\blaga(?:o|do|na)?\b|\blagado\b|\bpoint\b|\bannotate\b|\bhighlight\b)/u', $text) === 1;
+        $mentionsDrawings = preg_match('/(?:\bdrawings?\b|\bmarkings?\b|\bshapes?\b|\bnotes?\b)/u', $text) === 1;
+        $wantsList = $mentionsDrawings && preg_match('/(?:\bget\b|\blist\b|\bshow\b|\bdikha(?:o)?\b|\bwhat\b|\bkitne?\b|\bsee\b|\bhai\b)/u', $text) === 1;
+
+        if ($wantsDelete) {
+            $wanted[] = 'get_drawings';
+            $wanted[] = 'delete_drawings';
+        }
+
+        if ($wantsUpdate) {
+            $wanted[] = 'get_drawings';
+            $wanted[] = 'update_drawing';
+        }
+
+        if ($wantsList) {
+            $wanted[] = 'get_drawings';
+        }
+
+        if ($wantsCreate) {
+            $wanted[] = 'create_drawings';
+        }
+
+        $scanMatchers = [
+            'scan_fvgs' => '/(?:\bfvg\b|\bfair value gap\b|\bimbalance\b|\bimbalanc\w*\b|\bgap\b)/u',
+            'scan_swings' => '/(?:\bsth\b|\bstl\b|\bswings?\b|\bhigher high\b|\blower low\b|\bpivot\b|\bfractal\b)/u',
+            'scan_levels' => '/(?:\bsupport\b|\bresistance\b|\bs\/r\b|\bkey levels?\b|\blevels?\b)/u',
+            'scan_candle_patterns' => '/(?:\bengulf\w*\b|\bhammer\b|\bshooting star\b|\bdoji\b|\bcandle patterns?\b|\bcandlestick\b|\bpatterns?\b)/u',
+        ];
+
+        foreach ($scanMatchers as $tool => $pattern) {
+            if (preg_match($pattern, $text) === 1) {
+                $wanted[] = $tool;
+            }
+        }
+
+        $wanted = array_values(array_unique($wanted));
+
+        if ($wanted === []) {
+            return [];
+        }
+
+        return array_values(array_filter(
+            self::definitions(),
+            fn (array $definition) => in_array($definition['function']['name'] ?? '', $wanted, true),
+        ));
+    }
+
     public static function systemGuide(): string
     {
         return implode("\n", [
