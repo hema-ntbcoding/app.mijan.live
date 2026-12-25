@@ -905,12 +905,8 @@ export class ChartWorkspace {
     configureIndicatorForAi(indicator, patch = {}) {
         const key = String(indicator || '').toLowerCase();
 
-        if (!['levels', 'fvg', 'blocks'].includes(key)) {
-            throw new Error(`Unknown indicator "${indicator}". Valid indicators: levels, fvg, blocks.`);
-        }
-
-        if (!this.isFeatureAllowed(key)) {
-            throw new Error(`${key} indicator is not enabled for this account.`);
+        if (!['levels', 'fvg', 'blocks', 'all'].includes(key)) {
+            throw new Error(`Unknown indicator "${indicator}". Valid indicators: levels, fvg, blocks, all.`);
         }
 
         const source = patch && typeof patch === 'object' && !Array.isArray(patch) ? patch : {};
@@ -918,8 +914,36 @@ export class ChartWorkspace {
             ? source.settings
             : {};
         const settings = { ...source, ...nestedSettings };
-        const clean = {};
         const bool = (value) => (value === true || value === 'true' ? true : (value === false || value === 'false' ? false : undefined));
+
+        if (key === 'all') {
+            const enabled = bool(settings.enabled);
+
+            if (enabled === undefined) {
+                throw new Error('indicator "all" requires enabled true or false (e.g. enabled:false for Clean kro / sab overlays band).');
+            }
+
+            const indicators = {};
+
+            for (const one of ['levels', 'fvg', 'blocks']) {
+                if (!this.isFeatureAllowed(one)) {
+                    indicators[one] = { allowed: false, enabled: false };
+
+                    continue;
+                }
+
+                const result = this.configureIndicatorForAi(one, { enabled });
+                indicators[one] = { allowed: result.allowed, enabled: result.settings?.enabled === true };
+            }
+
+            return { indicator: 'all', enabled, indicators };
+        }
+
+        if (!this.isFeatureAllowed(key)) {
+            throw new Error(`${key} indicator is not enabled for this account.`);
+        }
+
+        const clean = {};
         const globalKeys = key === 'levels'
             ? ['enabled', 'greyUsed', 'showUsed', 'usedColor', 'usedLabel', 'opacity']
             : ['enabled', 'midline', 'unmitigatedOnly', 'greyUsed', 'showUsed', 'usedColor', 'usedLabel', 'fillOpacity'];

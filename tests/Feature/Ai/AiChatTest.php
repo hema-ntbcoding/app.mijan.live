@@ -1037,6 +1037,12 @@ class AiChatTest extends TestCase
         $this->assertContains('configure_indicator', $names('levels on karo'));
         $this->assertContains('configure_indicator', $names('FVG band karo'));
         $this->assertContains('configure_indicator', $names('blocks dikhao'));
+        $this->assertContains('configure_indicator', $names('Clean kro'));
+        $this->assertContains('configure_indicator', $names('chart saaf karo'));
+        $this->assertContains('configure_indicator', $names('sab overlays band karo'));
+        $this->assertContains('configure_indicator', $names('indicators hatao'));
+        $this->assertContains('configure_indicator', $names('sirf price action dikhao'));
+        $this->assertContains('configure_indicator', $names('FVG off kardo'));
         $this->assertContains('get_chart_state', $names('kya levels on hai'));
         $this->assertContains('get_chart_state', $names('available timeframes batao'));
     }

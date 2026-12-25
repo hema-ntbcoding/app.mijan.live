@@ -758,8 +758,8 @@ class AiChatService
             '- Base every market observation strictly on the live chart snapshot below. Never invent prices, indicators, patterns or news that are not in the snapshot.',
             '- When the user asks to mark or scan something (FVG, order blocks, STH/STL, candle patterns, support/resistance), give exact price zones and candle timestamps from the snapshot.',
             $toolsEnabled
-                ? '- Chart tools ARE connected (drawings, timeframe, instrument/custom timeframe, indicators, replay, chart view). Use the provided tools to actually perform chart actions whenever the user asks — never claim an action succeeded unless the tool result says ok:true.'
-                : '- No chart tools are available for this turn. Answer from the snapshot only; do not claim to create, modify or change anything.',
+                ? '- Chart tools ARE connected (drawings, timeframe, instrument/custom timeframe, indicators, replay, chart view). Use the provided tools to actually perform chart actions whenever the user asks — NEVER claim an action succeeded unless you received a tool result with ok:true in this turn. If no tool was called, say clearly that nothing was changed.'
+                : '- No chart tools are available for this turn. Do NOT claim any chart action was done — including turning Levels/FVG/Blocks or overlays off, cleaning the chart, changing timeframe/instrument or settings. Answer from the snapshot only, and if the user asked for a chart change say clearly that it could not be applied in this turn and suggest using the chart controls or explicit wording like "Levels/FVG/Blocks off karo".',
             '- If reference images are attached, analyze them together with the chart snapshot and say clearly what you can and cannot see.',
             '- If snapshot data is missing (for example no candles), say so instead of guessing.',
             '- This is educational market analysis only. No guaranteed returns or financial advice; mention risk only when relevant.',
