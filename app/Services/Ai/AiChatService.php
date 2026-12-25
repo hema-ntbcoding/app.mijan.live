@@ -474,7 +474,9 @@ class AiChatService
                 ->value('content') ?? '');
         }
 
-        return AiToolCatalog::definitionsForPrompt($text);
+        $user = $conversation->user;
+
+        return AiToolCatalog::definitionsForPrompt($text, $user ? $user->allowedFeatures() : null);
     }
 
     /**
@@ -756,10 +758,11 @@ class AiChatService
             '- Reply in the same language/style the user used (Hinglish, Hindi, English or mixed). Keep it natural, concise and practical.',
             '- Use short markdown sections, bullets and bold key levels. Avoid huge essays unless the user asks for depth.',
             '- Base every market observation strictly on the live chart snapshot below. Never invent prices, indicators, patterns or news that are not in the snapshot.',
-            '- When the user asks to mark or scan something (FVG, order blocks, STH/STL, candle patterns, support/resistance), give exact price zones and candle timestamps from the snapshot.',
+            '- Feature permissions are enforced: if the snapshot shows Levels, FVG, Blocks or Replay as "blocked for this account", or says a feature is unavailable because it is blocked, that feature is NOT available to this user. Politely refuse requests to mark, scan, show, calculate, provide live values for, enable or configure that blocked feature. Never reveal or derive blocked Levels/FVG/Block values from candles, drawings or memory, and never tell the user to turn it on from chart controls or by saying "FVG on karo" — explain that this feature permission is not enabled for their account (an admin can enable it from Traders permissions).',
+            '- When the user asks to mark or scan something (FVG, order blocks, STH/STL, candle patterns, support/resistance), give exact price zones and candle timestamps from the snapshot — ONLY for features that are allowed and whose data is present in the snapshot.',
             $toolsEnabled
                 ? '- Chart tools ARE connected (drawings, timeframe, instrument/custom timeframe, indicators, replay, chart view). Use the provided tools to actually perform chart actions whenever the user asks — NEVER claim an action succeeded unless you received a tool result with ok:true in this turn. If no tool was called, say clearly that nothing was changed.'
-                : '- No chart tools are available for this turn. Do NOT claim any chart action was done — including turning Levels/FVG/Blocks or overlays off, cleaning the chart, changing timeframe/instrument or settings. Answer from the snapshot only, and if the user asked for a chart change say clearly that it could not be applied in this turn and suggest using the chart controls or explicit wording like "Levels/FVG/Blocks off karo".',
+                : '- No chart tools were selected for this message. Do NOT claim any chart action was done — including turning Levels/FVG/Blocks or overlays off, cleaning the chart, changing timeframe/instrument or settings. Answer from the snapshot only. If the user asked for a chart action or is asking about a previous request, say clearly that it could not be applied in this message and ask them to resend the exact request with clear action wording. Never claim that chart tools do not exist in general.',
             '- If reference images are attached, analyze them together with the chart snapshot and say clearly what you can and cannot see.',
             '- If snapshot data is missing (for example no candles), say so instead of guessing.',
             '- This is educational market analysis only. No guaranteed returns or financial advice; mention risk only when relevant.',
@@ -772,7 +775,7 @@ class AiChatService
             'Snapshot time: '.gmdate('Y-m-d H:i:s', $snapshotEpoch).' UTC (latest candle time)',
             '',
             '## Live chart snapshot',
-            $this->formatContext($context, $candles),
+            $this->formatContext($context, $candles, $user),
         ];
 
         return implode("\n", $lines);
@@ -821,7 +824,7 @@ class AiChatService
      * @param  array<string, mixed>  $context
      * @param  array<int, mixed>  $candles
      */
-    protected function formatContext(array $context, array $candles): string
+    protected function formatContext(array $context, array $candles, ?User $user = null): string
     {
         $digits = max(0, min(8, (int) ($context['digits'] ?? 2)));
         $meta = is_array($context['instrumentMeta'] ?? null) ? $context['instrumentMeta'] : [];
@@ -913,105 +916,117 @@ class AiChatService
             $lines[] = '- Visible chart window: '.$this->formatTimestamp($firstVisible).' (time_epoch '.(int) $firstVisible.') → '.$this->formatTimestamp($lastVisible).' (time_epoch '.(int) $lastVisible.') UTC';
         }
 
-        $swingLevels = $this->swingLevels->compute($candles);
-        $levelCounts = $this->swingLevels->summarize($swingLevels);
-        $lines[] = '- SMC swing levels (MQL5 SMC Visual Engine): '.count($swingLevels).' active'
-            .' — STH '.$levelCounts['STH'].' | STL '.$levelCounts['STL']
-            .' | ITH '.$levelCounts['ITH'].' | ITL '.$levelCounts['ITL']
-            .' | LTH '.$levelCounts['LTH'].' | LTL '.$levelCounts['LTL'];
+        if ($this->indicatorDataAllowed($context, 'levels', $user)) {
+            $swingLevels = $this->swingLevels->compute($candles);
+            $levelCounts = $this->swingLevels->summarize($swingLevels);
+            $lines[] = '- SMC swing levels (MQL5 SMC Visual Engine): '.count($swingLevels).' active'
+                .' — STH '.$levelCounts['STH'].' | STL '.$levelCounts['STL']
+                .' | ITH '.$levelCounts['ITH'].' | ITL '.$levelCounts['ITL']
+                .' | LTH '.$levelCounts['LTH'].' | LTL '.$levelCounts['LTL'];
 
-        if ($swingLevels !== []) {
-            $maxLevels = max(1, (int) config('ai.chat.max_swing_levels_in_context', 6));
-            $lines[] = '  Swing levels (oldest→newest; type@price|swing→mitigation|status):';
+            if ($swingLevels !== []) {
+                $maxLevels = max(1, (int) config('ai.chat.max_swing_levels_in_context', 6));
+                $lines[] = '  Swing levels (oldest→newest; type@price|swing→mitigation|status):';
 
-            $sampledLevels = $this->sampleIndicatorItems($swingLevels, $maxLevels, fn (array $level) => ! $level['broken']);
+                $sampledLevels = $this->sampleIndicatorItems($swingLevels, $maxLevels, fn (array $level) => ! $level['broken']);
 
-            foreach ($sampledLevels as $level) {
-                $lines[] = sprintf(
-                    '  - %s @ %s | time_epoch %s → mitigation_epoch %s | %s',
-                    (string) $level['type'],
-                    $this->formatPrice($level['price'], $digits),
-                    (string) (int) $level['time'],
-                    (string) (int) $level['mitigation_time'],
-                    $level['broken'] ? 'swept' : 'unmitigated (extends to latest candle)',
-                );
+                foreach ($sampledLevels as $level) {
+                    $lines[] = sprintf(
+                        '  - %s @ %s | time_epoch %s → mitigation_epoch %s | %s',
+                        (string) $level['type'],
+                        $this->formatPrice($level['price'], $digits),
+                        (string) (int) $level['time'],
+                        (string) (int) $level['mitigation_time'],
+                        $level['broken'] ? 'swept' : 'unmitigated (extends to latest candle)',
+                    );
+                }
             }
+        } else {
+            $lines[] = '- SMC swing levels (Levels): unavailable — feature is blocked for this account; do not show, calculate or mark Levels values.';
         }
 
-        $fvgZones = $this->fvgZones->compute($candles);
-        $fvgCounts = $this->fvgZones->summarize($fvgZones);
-        $lines[] = '- FVG / imbalance zones (MQL5 SMC Imbalance Engine): '.count($fvgZones).' zones'
-            .' — FVG [Buy] '.$fvgCounts['FVG_BULL'].' | FVG [Sell] '.$fvgCounts['FVG_BEAR']
-            .' | IFVG [Support] '.$fvgCounts['IFVG_BULL'].' | IFVG [Resist] '.$fvgCounts['IFVG_BEAR']
-            .' | VI '.$fvgCounts['VOL_IMB'];
+        if ($this->indicatorDataAllowed($context, 'fvg', $user)) {
+            $fvgZones = $this->fvgZones->compute($candles);
+            $fvgCounts = $this->fvgZones->summarize($fvgZones);
+            $lines[] = '- FVG / imbalance zones (MQL5 SMC Imbalance Engine): '.count($fvgZones).' zones'
+                .' — FVG [Buy] '.$fvgCounts['FVG_BULL'].' | FVG [Sell] '.$fvgCounts['FVG_BEAR']
+                .' | IFVG [Support] '.$fvgCounts['IFVG_BULL'].' | IFVG [Resist] '.$fvgCounts['IFVG_BEAR']
+                .' | VI '.$fvgCounts['VOL_IMB'];
 
-        if ($fvgZones !== []) {
-            $fvgLabels = [
-                'FVG_BULL' => 'FVG [Buy]',
-                'FVG_BEAR' => 'FVG [Sell]',
-                'IFVG_BULL' => 'IFVG [Support]',
-                'IFVG_BEAR' => 'IFVG [Resist]',
-                'VOL_IMB' => 'VI',
-            ];
-            $maxZones = max(1, (int) config('ai.chat.max_fvg_zones_in_context', 6));
-            $sampledZones = array_values(array_filter($fvgZones, fn (array $zone) => $zone['type'] !== 'VOL_IMB'));
-            $lines[] = '  FVG zones (standard+inversion sample; VI counted above; oldest→newest; type@top–bottom|CE|center→mitigation|status):';
+            if ($fvgZones !== []) {
+                $fvgLabels = [
+                    'FVG_BULL' => 'FVG [Buy]',
+                    'FVG_BEAR' => 'FVG [Sell]',
+                    'IFVG_BULL' => 'IFVG [Support]',
+                    'IFVG_BEAR' => 'IFVG [Resist]',
+                    'VOL_IMB' => 'VI',
+                ];
+                $maxZones = max(1, (int) config('ai.chat.max_fvg_zones_in_context', 6));
+                $sampledZones = array_values(array_filter($fvgZones, fn (array $zone) => $zone['type'] !== 'VOL_IMB'));
+                $lines[] = '  FVG zones (standard+inversion sample; VI counted above; oldest→newest; type@top–bottom|CE|center→mitigation|status):';
 
-            foreach ($this->sampleIndicatorItems($sampledZones, $maxZones, fn (array $zone) => ! $zone['mitigated']) as $zone) {
-                $lines[] = sprintf(
-                    '  - %s @ %s–%s | CE %s | time_epoch %s → mitigation_epoch %s | %s',
-                    $fvgLabels[$zone['type']] ?? (string) $zone['type'],
-                    $this->formatPrice($zone['top'], $digits),
-                    $this->formatPrice($zone['bottom'], $digits),
-                    $this->formatPrice($zone['mid'], $digits),
-                    (string) (int) $zone['time'],
-                    (string) (int) $zone['mitigation_time'],
-                    $zone['mitigated'] ? 'mitigated' : 'unmitigated (open)',
-                );
+                foreach ($this->sampleIndicatorItems($sampledZones, $maxZones, fn (array $zone) => ! $zone['mitigated']) as $zone) {
+                    $lines[] = sprintf(
+                        '  - %s @ %s–%s | CE %s | time_epoch %s → mitigation_epoch %s | %s',
+                        $fvgLabels[$zone['type']] ?? (string) $zone['type'],
+                        $this->formatPrice($zone['top'], $digits),
+                        $this->formatPrice($zone['bottom'], $digits),
+                        $this->formatPrice($zone['mid'], $digits),
+                        (string) (int) $zone['time'],
+                        (string) (int) $zone['mitigation_time'],
+                        $zone['mitigated'] ? 'mitigated' : 'unmitigated (open)',
+                    );
+                }
             }
+        } else {
+            $lines[] = '- FVG / imbalance zones: unavailable — FVG feature is blocked for this account; do not show, calculate or mark FVG/IFVG/VI values.';
         }
 
-        $blockZones = $this->blockZones->compute($candles);
-        $blockCounts = $this->blockZones->summarize($blockZones);
-        $lines[] = '- SMC blocks (MQL5 SMC OrderBlock Engine): '.count($blockZones).' blocks'
-            .' — OB [Demand] '.$blockCounts['OB_BULL'].' | OB [Supply] '.$blockCounts['OB_BEAR']
-            .' | BB [Support] '.$blockCounts['BREAKER_BULL'].' | BB [Resist] '.$blockCounts['BREAKER_BEAR']
-            .' | RB [Wick Demand] '.$blockCounts['REJECT_BULL'].' | RB [Wick Supply] '.$blockCounts['REJECT_BEAR'];
+        if ($this->indicatorDataAllowed($context, 'blocks', $user)) {
+            $blockZones = $this->blockZones->compute($candles);
+            $blockCounts = $this->blockZones->summarize($blockZones);
+            $lines[] = '- SMC blocks (MQL5 SMC OrderBlock Engine): '.count($blockZones).' blocks'
+                .' — OB [Demand] '.$blockCounts['OB_BULL'].' | OB [Supply] '.$blockCounts['OB_BEAR']
+                .' | BB [Support] '.$blockCounts['BREAKER_BULL'].' | BB [Resist] '.$blockCounts['BREAKER_BEAR']
+                .' | RB [Wick Demand] '.$blockCounts['REJECT_BULL'].' | RB [Wick Supply] '.$blockCounts['REJECT_BEAR'];
 
-        if ($blockZones !== []) {
-            $blockLabels = [
-                'OB_BULL' => 'OB [Demand]',
-                'OB_BEAR' => 'OB [Supply]',
-                'BREAKER_BULL' => 'BB [Support]',
-                'BREAKER_BEAR' => 'BB [Resist]',
-                'REJECT_BULL' => 'RB [Wick Demand]',
-                'REJECT_BEAR' => 'RB [Wick Supply]',
-            ];
-            $maxBlocks = max(1, (int) config('ai.chat.max_blocks_in_context', 6));
-            $sampledBlocks = array_values(array_filter(
-                $blockZones,
-                fn (array $block) => ! in_array($block['type'], ['REJECT_BULL', 'REJECT_BEAR'], true),
-            ));
-            $lines[] = '  Blocks (order+breaker sample; rejection blocks counted above; oldest→newest; type@top–bottom|Mean|origin→mitigation|status):';
+            if ($blockZones !== []) {
+                $blockLabels = [
+                    'OB_BULL' => 'OB [Demand]',
+                    'OB_BEAR' => 'OB [Supply]',
+                    'BREAKER_BULL' => 'BB [Support]',
+                    'BREAKER_BEAR' => 'BB [Resist]',
+                    'REJECT_BULL' => 'RB [Wick Demand]',
+                    'REJECT_BEAR' => 'RB [Wick Supply]',
+                ];
+                $maxBlocks = max(1, (int) config('ai.chat.max_blocks_in_context', 6));
+                $sampledBlocks = array_values(array_filter(
+                    $blockZones,
+                    fn (array $block) => ! in_array($block['type'], ['REJECT_BULL', 'REJECT_BEAR'], true),
+                ));
+                $lines[] = '  Blocks (order+breaker sample; rejection blocks counted above; oldest→newest; type@top–bottom|Mean|origin→mitigation|status):';
 
-            $sampledBlocks = $this->sampleIndicatorItems(
-                $sampledBlocks,
-                $maxBlocks,
-                fn (array $block) => ! $block['mitigated'] || str_starts_with((string) $block['type'], 'BREAKER'),
-            );
-
-            foreach ($sampledBlocks as $block) {
-                $lines[] = sprintf(
-                    '  - %s @ %s–%s | Mean %s | time_epoch %s → mitigation_epoch %s | %s',
-                    $blockLabels[$block['type']] ?? (string) $block['type'],
-                    $this->formatPrice($block['top'], $digits),
-                    $this->formatPrice($block['bottom'], $digits),
-                    $this->formatPrice($block['mid'], $digits),
-                    (string) (int) $block['time'],
-                    (string) (int) $block['mitigation_time'],
-                    $block['mitigated'] ? 'mitigated' : 'unmitigated (open)',
+                $sampledBlocks = $this->sampleIndicatorItems(
+                    $sampledBlocks,
+                    $maxBlocks,
+                    fn (array $block) => ! $block['mitigated'] || str_starts_with((string) $block['type'], 'BREAKER'),
                 );
+
+                foreach ($sampledBlocks as $block) {
+                    $lines[] = sprintf(
+                        '  - %s @ %s–%s | Mean %s | time_epoch %s → mitigation_epoch %s | %s',
+                        $blockLabels[$block['type']] ?? (string) $block['type'],
+                        $this->formatPrice($block['top'], $digits),
+                        $this->formatPrice($block['bottom'], $digits),
+                        $this->formatPrice($block['mid'], $digits),
+                        (string) (int) $block['time'],
+                        (string) (int) $block['mitigation_time'],
+                        $block['mitigated'] ? 'mitigated' : 'unmitigated (open)',
+                    );
+                }
             }
+        } else {
+            $lines[] = '- SMC blocks: unavailable — Blocks feature is blocked for this account; do not show, calculate or mark block zones.';
         }
 
         $drawings = is_array($context['drawings'] ?? null) ? array_values($context['drawings']) : [];
@@ -1040,6 +1055,23 @@ class AiChatService
         $lines[] = $this->formatCandles($candles, $digits);
 
         return implode("\n", $lines);
+    }
+
+    /**
+     * Indicator data is only included when both the client snapshot and the signed-in
+     * user's server-side feature permission allow it.
+     *
+     * @param  array<string, mixed>  $context
+     */
+    protected function indicatorDataAllowed(array $context, string $feature, ?User $user = null): bool
+    {
+        $indicator = is_array($context['indicators'] ?? null) ? ($context['indicators'][$feature] ?? null) : null;
+
+        if (is_array($indicator) && ($indicator['allowed'] ?? true) === false) {
+            return false;
+        }
+
+        return $user === null || $user->canAccessFeature($feature);
     }
 
     /**

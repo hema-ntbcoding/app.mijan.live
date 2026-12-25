@@ -313,7 +313,7 @@ class AiChatTest extends TestCase
                 && array_key_exists('temperature', $data)
                 && ! array_key_exists('tools', $data)
                 && $data['max_tokens'] === 2000
-                && str_contains($system, 'No chart tools are available for this turn')
+                && str_contains($system, 'No chart tools were selected for this message')
                 && ! str_contains($system, 'Chart tools ARE connected')
                 && ! str_contains($system, '## Chart tools')
                 && ! str_contains($system, 'scan_fvgs')
@@ -1113,6 +1113,148 @@ class AiChatTest extends TestCase
         $this->assertStringContainsString('count:10', $guide);
         $this->assertStringContainsString('Feature permissions are mandatory', $guide);
         $this->assertStringContainsString('do not retry with another marking tool', $guide);
+    }
+
+    public function test_tool_schemas_encode_empty_properties_as_json_object(): void
+    {
+        $definitions = AiToolCatalog::definitions();
+        $encoded = json_encode($definitions, JSON_THROW_ON_ERROR);
+
+        $this->assertStringNotContainsString('"properties":[]', $encoded);
+
+        $decoded = json_decode($encoded, false, 512, JSON_THROW_ON_ERROR);
+
+        foreach ($decoded as $definition) {
+            $this->assertIsObject(
+                $definition->function->parameters->properties,
+                $definition->function->name.' parameters.properties must encode as a JSON object for provider schema validation.',
+            );
+        }
+
+        $state = collect($definitions)->first(fn (array $definition) => $definition['function']['name'] === 'get_chart_state');
+        $this->assertSame('{}', json_encode($state['function']['parameters']['properties']));
+    }
+
+    public function test_tool_definitions_filter_restricted_feature_scanners(): void
+    {
+        $names = fn (string $prompt, ?array $features) => array_map(
+            fn (array $tool) => $tool['function']['name'],
+            AiToolCatalog::definitionsForPrompt($prompt, $features),
+        );
+
+        $levelsOnly = $names('15m FVG aur order blocks aur STH/STL mark karo', ['levels']);
+        $this->assertContains('scan_swings', $levelsOnly);
+        $this->assertNotContains('scan_fvgs', $levelsOnly);
+        $this->assertNotContains('scan_blocks', $levelsOnly);
+        $this->assertNotContains('scan_levels', $levelsOnly);
+
+        $fvgOnly = $names('15m FVG aur order blocks aur STH/STL mark karo', ['fvg']);
+        $this->assertContains('scan_fvgs', $fvgOnly);
+        $this->assertNotContains('scan_swings', $fvgOnly);
+        $this->assertNotContains('scan_blocks', $fvgOnly);
+
+        $none = $names('FVG mark karo', []);
+        $this->assertNotContains('scan_fvgs', $none);
+        $this->assertContains('create_drawings', $none);
+
+        $all = $names('FVG mark karo', ['levels', 'fvg', 'blocks', 'replay']);
+        $this->assertContains('scan_fvgs', $all);
+
+        $this->assertNotContains('control_replay', $names('replay start karo', []));
+        $this->assertContains('control_replay', $names('replay start karo', ['replay']));
+        $this->assertContains('scan_fvgs', $names('FVG mark karo', null));
+    }
+
+    public function test_conversation_tool_definitions_use_user_feature_permissions(): void
+    {
+        $user = User::factory()->create(['role' => 'trader', 'feature_access' => ['levels']]);
+        $conversation = AiConversation::create([
+            'user_id' => $user->id,
+            'provider' => 'deepseek',
+            'model' => 'deepseek-flash',
+            'title' => 'Restricted scanners',
+        ]);
+
+        $names = array_map(
+            fn (array $tool) => $tool['function']['name'],
+            app(AiChatService::class)->toolDefinitionsFor($conversation, '15m FVG aur order blocks aur STH/STL mark karo'),
+        );
+
+        $this->assertContains('scan_swings', $names);
+        $this->assertNotContains('scan_fvgs', $names);
+        $this->assertNotContains('scan_blocks', $names);
+    }
+
+    public function test_chart_context_withholds_blocked_feature_data_and_respects_server_permissions(): void
+    {
+        $base = 1700000000;
+        $bars = [
+            [99, 100, 98, 99],
+            [99, 100, 99, 99.5],
+            [105, 110, 104, 109],
+            [109, 116, 105, 115],
+            [115, 118, 106, 117],
+            [117, 120, 107, 119],
+            [119, 121, 108, 120],
+            [120, 122, 109, 121],
+        ];
+        $candles = [];
+
+        foreach ($bars as $i => $bar) {
+            $candles[] = [
+                'time' => $base + $i * 60,
+                'open' => $bar[0],
+                'high' => $bar[1],
+                'low' => $bar[2],
+                'close' => $bar[3],
+                'volume' => 1,
+            ];
+        }
+
+        $service = app(AiChatService::class);
+        $method = new \ReflectionMethod($service, 'formatContext');
+        $method->setAccessible(true);
+        $context = [
+            'instrument' => 'symbol:1',
+            'instrumentMeta' => ['code' => 'TEST'],
+            'timeframe' => '1m',
+            'digits' => 2,
+            'indicators' => [
+                'levels' => ['allowed' => true, 'settings' => ['enabled' => true]],
+                'fvg' => ['allowed' => true, 'settings' => ['enabled' => true]],
+                'blocks' => ['allowed' => true, 'settings' => ['enabled' => true]],
+            ],
+        ];
+
+        $user = User::factory()->create(['role' => 'trader', 'feature_access' => ['levels']]);
+        $restricted = $method->invoke($service, $context, $candles, $user);
+
+        $this->assertStringContainsString('- SMC swing levels (MQL5 SMC Visual Engine):', $restricted);
+        $this->assertStringNotContainsString('- FVG / imbalance zones (MQL5 SMC Imbalance Engine):', $restricted);
+        $this->assertStringNotContainsString('- FVG [Buy] @', $restricted);
+        $this->assertStringNotContainsString('- SMC blocks (MQL5 SMC OrderBlock Engine):', $restricted);
+        $this->assertStringContainsString('- FVG / imbalance zones: unavailable — FVG feature is blocked for this account', $restricted);
+        $this->assertStringContainsString('- SMC blocks: unavailable — Blocks feature is blocked for this account', $restricted);
+
+        $context['indicators']['fvg']['allowed'] = false;
+        $clientBlocked = $method->invoke($service, $context, $candles);
+        $this->assertStringNotContainsString('- FVG [Buy] @', $clientBlocked);
+        $this->assertStringContainsString('- FVG / imbalance zones: unavailable', $clientBlocked);
+    }
+
+    public function test_system_prompt_includes_permission_refusal_rules_even_without_tools(): void
+    {
+        $user = User::factory()->create(['role' => 'trader', 'feature_access' => []]);
+        $service = app(AiChatService::class);
+        $method = new \ReflectionMethod($service, 'systemPrompt');
+        $method->setAccessible(true);
+
+        $system = $method->invoke($service, [], [], $user, false);
+
+        $this->assertStringContainsString('Feature permissions are enforced', $system);
+        $this->assertStringContainsString('never tell the user to turn it on from chart controls', $system);
+        $this->assertStringContainsString('No chart tools were selected for this message', $system);
+        $this->assertStringContainsString('Never claim that chart tools do not exist in general', $system);
     }
 
     public function test_format_context_includes_indicator_replay_and_custom_timeframe_state(): void

@@ -245,7 +245,7 @@ class AiToolCatalog
                     'description' => 'Read the current chart workspace state: instrument, timeframe, available and saved custom timeframes, Levels/FVG/Blocks indicator settings and feature access, replay state, view mode (auto/free, volume, OHLC legend), drawing count and initial accessible instruments. Use before answering questions about current chart settings or when unsure of a tool argument.',
                     'parameters' => [
                         'type' => 'object',
-                        'properties' => [],
+                        'properties' => (object) [],
                         'additionalProperties' => false,
                     ],
                 ],
@@ -397,7 +397,7 @@ class AiToolCatalog
      *
      * @return array<int, array<string, mixed>>
      */
-    public static function definitionsForPrompt(string $prompt): array
+    public static function definitionsForPrompt(string $prompt, ?array $allowedFeatures = null): array
     {
         $text = mb_strtolower(trim($prompt));
 
@@ -513,9 +513,31 @@ class AiToolCatalog
             return [];
         }
 
+        $featureRequirements = [
+            'scan_fvgs' => 'fvg',
+            'scan_blocks' => 'blocks',
+            'scan_swings' => 'levels',
+            'scan_levels' => 'levels',
+            'control_replay' => 'replay',
+        ];
+
         return array_values(array_filter(
             self::definitions(),
-            fn (array $definition) => in_array($definition['function']['name'] ?? '', $wanted, true),
+            function (array $definition) use ($wanted, $allowedFeatures, $featureRequirements): bool {
+                $name = $definition['function']['name'] ?? '';
+
+                if (! in_array($name, $wanted, true)) {
+                    return false;
+                }
+
+                $requiredFeature = $featureRequirements[$name] ?? null;
+
+                if ($requiredFeature !== null && is_array($allowedFeatures) && ! in_array($requiredFeature, $allowedFeatures, true)) {
+                    return false;
+                }
+
+                return true;
+            },
         ));
     }
 
@@ -526,7 +548,7 @@ class AiToolCatalog
             'You are connected to the chart through tools. Whenever the user asks to mark, plot, scan, remove, change, recolor, move or modify anything on the chart, or to change timeframe/instrument/custom timeframe, configure/clean Levels/FVG/Blocks/overlays, control replay or change chart view, you MUST call the tools instead of only describing it. After tool results come back, confirm briefly what you actually did using the returned tool names and values. NEVER say "Done" or claim an overlay/setting changed unless a tool result in this turn shows ok:true with that state; if no tool was called, explicitly say nothing was changed.',
             '- Prefer built-in tools first: fvg_zone, candle_marker, horizontal_line, trend_line, rectangle, long_position, short_position, fib_retracement, price_range, pin_point, text, circle, vertical_line, brush.',
             '- Deterministic scanners are the ONLY data source for markings — ALWAYS call them instead of scanning candles mentally or inventing coordinates: scan_fvgs for FVG/imbalance/IFVG, scan_blocks for order blocks/breakers/rejection blocks, scan_swings for STH/STL/ITH/ITL/LTH/LTL/swing levels, scan_levels for key support & resistance, scan_candle_patterns for bullish/bearish engulfing, hammer, shooting star and doji. They run the EXACT same MQL-parity algorithms as the chart overlays (Levels, FVG, Blocks) on the exact chart candle window (current loaded chart candles for the current timeframe; exact 300-candle server window for another source_timeframe), so their prices, types, times and zones match the chart tools. NEVER use create_drawings manually to guess indicator levels/zones — use the scanner with plot:true. Set plot:true when the user asks to mark/plot on the chart; plot:false only for scan-only questions. These tools return exact values and created drawings; summarize the exact returned values and do NOT redraw duplicates. If a scanner returns found:0 or fewer than requested, report the exact found count and filters honestly instead of inventing levels.',
-            '- Feature permissions are mandatory: Levels permission (STH/STL/ITH/ITL/LTH/LTL and key R/S levels) is required for scan_swings and scan_levels; FVG permission is required for scan_fvgs; Blocks permission is required for scan_blocks; Replay permission is required for control_replay. The chart snapshot shows `Levels/FVG/Blocks: ... blocked for this account` and `Replay: blocked for this account`. If the user asks for a feature that is blocked for their account, REFUSE that part politely in Hinglish (e.g. "Levels feature aapke account ke liye enabled nahi hai, isliye main STH/STL marking nahi kar sakta.") and do NOT call the related scanner/workspace tool or bypass it with manual create_drawings. If a tool result contains a permission error like "FVG feature is not enabled for this account", treat it as final: report the missing permission honestly, do not retry with another marking tool, and do not plot anything for that restricted feature.',
+            '- Feature permissions are mandatory: Levels permission (STH/STL/ITH/ITL/LTH/LTL and key R/S levels) is required for scan_swings and scan_levels; FVG permission is required for scan_fvgs; Blocks permission is required for scan_blocks; Replay permission is required for control_replay. The chart snapshot shows `Levels/FVG/Blocks: ... blocked for this account` and `Replay: blocked for this account`. If the user asks for a feature that is blocked for their account, REFUSE that part politely in Hinglish (e.g. "Levels feature aapke account ke liye enabled nahi hai, isliye main STH/STL marking nahi kar sakta.") and do NOT call the related scanner/workspace tool or bypass it with manual create_drawings. Never show or derive blocked-feature values from candles/snapshot, and never suggest turning a blocked feature on via chart controls or by saying "FVG on karo" — explain that permission is missing (an admin can enable it from Traders permissions). If a tool result contains a permission error like "FVG feature is not enabled for this account", treat it as final: report the missing permission honestly, do not retry with another marking tool, and do not plot anything for that restricted feature.',
             '- Multi-timeframe scanning: every scanner accepts optional `source_timeframe` (e.g. "5m", "10m", "15m", "1h", "4h", "1D"). For another timeframe it fetches the exact 300-candle window from the server and runs the exact chart algorithm (same as switching the chart to that timeframe) while the chart stays on its current timeframe and timeframe-change tools are NOT called. For the current timeframe it runs on the same loaded chart candles as the chart overlays, so results match the visible chart exactly. NEVER use set_timeframe to fulfill a multi-timeframe marking request unless the user explicitly asks to change the chart timeframe. Plotted scanner drawings are visible on the current chart (do not restrict them to the source timeframe); labels include the source timeframe suffix for cross-timeframe markings.',
             '- Example complex request: "1H candle ka STH/STL mark karo aur 15m ki FVG mark karo 1m chart pe" → keep the chart on 1m (do NOT call set_timeframe), keep overlays OFF (if Levels/FVG/Blocks are ON, call configure_indicator indicator:"all", enabled:false first; if already OFF do not touch them), then call scan_swings({kind:"both", types:["STH","STL"], count:3, source_timeframe:"1h", plot:true}) and scan_fvgs({direction:"any", count:1, source_timeframe:"15m", plot:true}). The chart remains clean (no overlay clutter) and only exact drawing markings appear. Summarize the source timeframe and the exact returned type/price/zone values.',
             '- Anchor times MUST be exact unix timestamps in seconds copied verbatim from the first column (`time_epoch`) of the snapshot candles table (or `time_epoch` in the latest/visible lines). Never calculate epoch from dates yourself and never invent timestamps. Anchor prices MUST be realistic numbers from the snapshot or very near the requested level — never invent random prices.',
