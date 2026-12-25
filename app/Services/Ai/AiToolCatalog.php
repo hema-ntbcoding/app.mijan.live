@@ -431,7 +431,7 @@ class AiToolCatalog
 
         $mentionsTimeframe = preg_match('/(?:\btime\s?frame\b|\btf\b|\b(?:minute|minutes|min|mins|hour|hours|hr|hrs|day|days|daily|week|weeks|weekly|month|months|monthly|year|years|yearly)\s+(?:chart|timeframe)\b|\b(?:chart|tf)\s+(?:ko\s+)?(?:change|switch|set|badal|badlo|karo)\b|(?<![\w])\d{1,4}\s*(?:m|min|mins|minute|minutes|h|hr|hrs|hour|hours|d|day|days|w|wk|weeks?|month|months|y|yr|years?)(?![\w]))/u', $text) === 1;
         $wantsCustomTimeframe = $mentionsTimeframe && preg_match('/(?:\bcustom\b|\bapna\b|\bapni\b|\bcustomi[sz]ed\b|\bsave\b|\bcreate\b|\bnew\b|\bnaya\b|\bnayi\b|\bbana(?:o|do|na)?\b|\bbanao\b)/u', $text) === 1;
-        $instrumentVerb = preg_match('/(?:\bswitch\b|\bchange\b|\bset\b|\bselect\b|\bopen\b|\bload\b|\bkhol\b|\bkholo\b|\bbadal\b|\bbadlo\b|\ble\s*jao\b|\bpe\s*jao\b|\bpar\s*jao\b|\bpe\s*le\s*jao\b)/u', $text) === 1;
+        $instrumentVerb = preg_match('/(?:\bswitch\b|\bchange\b|\bset\b|\bselect\b|\bopen\b|\bload\b|\bkhol\b|\bkholo\b|\bbadal\b|\bbadlo\b|\ble\s*jao\b|\bpe\s*jao\b|\bpar\s*jao\b|\bpe\s*le\s*jao\b|\bwapas\b|\bback\b|\breturn\b)/u', $text) === 1;
         $instrumentNoun = preg_match('/(?:\b(?:instrument|symbol|pair|asset|stock|coin|market)\b|\bchart\b|\b[a-z0-9]{2,}(?:usd|usdt|usdc|inr|eur|gbp|jpy|btc|eth)\b|\b(?:xauusd|nifty|banknifty|sensex|nasdaq|dow|spx|sbin|reliance|gold|silver|crude|oil|solana|doge|ripple)\b)/u', $text) === 1;
         $mentionsInstrument = $instrumentVerb && $instrumentNoun;
         $mentionsIndicator = preg_match('/(?:\blevels?\b|\bindicators?\b|\bfvg\b|\bfair value gap\b|\bimbalanc\w*\b|\bblocks?\b|\border blocks?\b|\bbreaker blocks?\b|\brejection blocks?\b|\bvol(?:ume)?\s*imbalance\b)/u', $text) === 1;

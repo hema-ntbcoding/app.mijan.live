@@ -1029,6 +1029,7 @@ class AiChatTest extends TestCase
         $this->assertSame(['set_timeframe'], $names('15 minute chart karo'));
         $this->assertSame(['set_custom_timeframe'], $names('custom timeframe 7m banao'));
         $this->assertSame(['set_instrument'], $names('BTCUSDT pe switch karo'));
+        $this->assertSame(['set_instrument'], $names('XAUUSD pe wapas aao'));
         $this->assertSame(['control_replay'], $names('replay start karo 2026-12-24 12:00'));
         $this->assertSame(['set_chart_view'], $names('volume band karo'));
         $this->assertSame(['drawing_history'], $names('drawings undo karo'));
