@@ -41,6 +41,8 @@ const LEVELS_POPUP = 'chart-levels';
 const FVG_STORAGE_KEY = 'mijan:chart:fvg';
 const FVG_POPUP = 'chart-fvg';
 const BLOCKS_STORAGE_KEY = 'mijan:chart:blocks';
+const BLOCKS_STORAGE_VERSION_KEY = 'mijan:chart:blocks:version';
+const BLOCKS_STORAGE_VERSION = '2';
 const BLOCKS_POPUP = 'chart-blocks';
 const DRAWINGS_POPUP = 'chart-drawings-list';
 const REPLAY_POPUP = 'chart-replay';
@@ -3814,6 +3816,17 @@ export class ChartWorkspace {
     loadBlocksSettings() {
         try {
             const raw = JSON.parse(window.localStorage.getItem(BLOCKS_STORAGE_KEY) || 'null');
+
+            if (window.localStorage.getItem(BLOCKS_STORAGE_VERSION_KEY) !== BLOCKS_STORAGE_VERSION) {
+                window.localStorage.setItem(BLOCKS_STORAGE_VERSION_KEY, BLOCKS_STORAGE_VERSION);
+
+                if (raw && raw.enabled === true) {
+                    const next = normalizeBlockSettings({ ...raw, enabled: false });
+                    window.localStorage.setItem(BLOCKS_STORAGE_KEY, JSON.stringify(next));
+
+                    return next;
+                }
+            }
 
             return normalizeBlockSettings(raw);
         } catch {
