@@ -219,9 +219,6 @@ export function registerPWAStore(AlpineInstance) {
         applyUpdate() {
             if (this.swRegistration && this.swRegistration.waiting) {
                 this.swRegistration.waiting.postMessage({ type: 'SKIP_WAITING' });
-                navigator.serviceWorker.addEventListener('controllerchange', () => {
-                    window.location.reload();
-                });
             } else {
                 window.location.reload();
             }
@@ -237,6 +234,18 @@ if (
 ) {
     window.addEventListener('load', async () => {
         try {
+            const hadController = !!navigator.serviceWorker.controller;
+            let autoReloading = false;
+
+            navigator.serviceWorker.addEventListener('controllerchange', () => {
+                if (!hadController || autoReloading) {
+                    return;
+                }
+
+                autoReloading = true;
+                window.location.reload();
+            });
+
             const reg = await navigator.serviceWorker.register('/pwa-sw.js', { scope: '/' });
 
             const store = window.Alpine?.store('pwa');
