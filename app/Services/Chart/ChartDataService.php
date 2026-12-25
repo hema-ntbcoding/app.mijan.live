@@ -827,8 +827,26 @@ class ChartDataService
         $window = $localHasMore ? $all->take(-$limit)->values() : $all->values();
         $hasMore = $localHasMore;
 
-        if (! $hasMore && $window->isNotEmpty() && isset($symbol) && $this->onDemand->enabledFor($symbol)) {
-            $hasMore = $this->onDemand->canFetchOlder($symbol, $tf->token, $window->first()->time);
+        if (! $hasMore && $window->isNotEmpty()) {
+            $oldestWindowTime = $window->first()->time;
+
+            if (isset($symbol)) {
+                $sourceTimeframe = $native ? $tf->token : '1m';
+                $hasMore = MarketCandle::query()
+                    ->where('symbol_id', $symbol->id)
+                    ->where('timeframe', $sourceTimeframe)
+                    ->where('time', '<', $oldestWindowTime)
+                    ->exists();
+
+                if (! $hasMore && $this->onDemand->enabledFor($symbol)) {
+                    $hasMore = $this->onDemand->canFetchOlder($symbol, $tf->token, $oldestWindowTime);
+                }
+            } elseif (isset($dataset)) {
+                $hasMore = ChartDatasetCandle::query()
+                    ->where('chart_dataset_id', $dataset->id)
+                    ->where('time', '<', $oldestWindowTime)
+                    ->exists();
+            }
         }
 
         return [

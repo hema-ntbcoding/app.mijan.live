@@ -413,6 +413,27 @@ class ChartDataApiTest extends TestCase
         $this->assertLessThan($candles[0]['time'], end($older)['time']);
     }
 
+    public function test_lazy_history_flag_detects_older_stored_candles_outside_initial_window(): void
+    {
+        $btc = $this->btc();
+        $recentStart = $this->seedRecentMinutes($btc, 5);
+        $olderEnd = CarbonImmutable::now('UTC')->startOfMinute()->subDays(4);
+        $olderStart = $this->seedMinutesEndingAt($btc, $olderEnd, 5);
+
+        $url = route('chart.data.candles', ['instrument' => 'symbol:'.$btc->id, 'timeframe' => '1m', 'limit' => 10]);
+        $page1 = $this->actingAs($this->trader)->getJson($url)->assertOk();
+
+        $this->assertCount(5, $page1->json('candles'));
+        $this->assertSame($recentStart->getTimestamp(), $page1->json('candles.0.time'));
+        $this->assertTrue($page1->json('has_more'));
+
+        $page2 = $this->getJson($url.'&before='.$page1->json('candles.0.time'))->assertOk();
+        $this->assertCount(5, $page2->json('candles'));
+        $this->assertSame($olderStart->getTimestamp(), $page2->json('candles.0.time'));
+        $this->assertSame($olderEnd->getTimestamp(), $page2->json('candles.4.time'));
+        $this->assertFalse($page2->json('has_more'));
+    }
+
     public function test_custom_timeframe_is_accepted_and_invalid_inputs_return_validation_errors(): void
     {
         $btc = $this->btc();
