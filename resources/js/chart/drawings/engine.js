@@ -1,4 +1,5 @@
 import { createDrawing, createDrawingsBatch, deleteDrawing, deleteDrawingsBatch, fetchDrawings, updateDrawing } from '../api';
+import { paintBlockZones } from '../indicators/block-zones';
 import { paintFvgZones } from '../indicators/fvg-zones';
 import { paintSwingLevels } from '../indicators/swing-levels';
 import { distance, distanceToSegment, pointInEllipse, pointInRect, pointInRectBox, pointToPolyline } from './geometry';
@@ -82,6 +83,8 @@ export class DrawingEngine {
         this.swingLevelSettings = null;
         this.fvgZones = [];
         this.fvgSettings = null;
+        this.blockZones = [];
+        this.blockSettings = null;
         this.paneSize = { width: 0, height: 0 };
         this.hoverPoint = null;
         this.spaceHeld = false;
@@ -170,11 +173,19 @@ export class DrawingEngine {
         this.redraw();
     }
 
+    setBlockZones(blocks = [], settings = null) {
+        this.blockZones = Array.isArray(blocks) ? blocks : [];
+        this.blockSettings = settings;
+        this.redraw();
+    }
+
     resetForInstrument() {
         this.swingLevels = [];
         this.swingLevelSettings = null;
         this.fvgZones = [];
         this.fvgSettings = null;
+        this.blockZones = [];
+        this.blockSettings = null;
         this.disarmRangeMode();
         this.cancelDraft();
         this.closeTextEditor(true);
@@ -521,6 +532,10 @@ export class DrawingEngine {
             priceLabel: (price) => Number(price).toFixed(digits),
             timeLabel: (time) => this.formatTimeLabel(time),
         };
+
+        if (this.blockZones.length > 0 && this.blockSettings?.enabled === true) {
+            paintBlockZones(ctx, this.blockZones, env, this.blockSettings);
+        }
 
         if (this.fvgZones.length > 0 && this.fvgSettings?.enabled !== false) {
             paintFvgZones(ctx, this.fvgZones, env, this.fvgSettings);

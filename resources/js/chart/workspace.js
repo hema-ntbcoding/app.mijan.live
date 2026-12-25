@@ -11,6 +11,7 @@ import { DrawingEngine } from './drawings/engine';
 import { drawingColor } from './drawings/painter';
 import { distanceFromValue, formatMoney, normalizePositionSettings, positionMetrics, stopPriceFor, targetPriceFor, valueFromDistance } from './drawings/position';
 import { COLOR_PALETTE, DEFAULT_FONT_SIZE, FIB_LEVEL_LIMIT, FIB_MAX_LEVELS, FIB_MIN_LEVELS, clamp, coordinateRows, fibLevelsFor, isPositionTool, styleCapabilities, toolDef } from './drawings/tools';
+import { DEFAULT_BLOCK_SETTINGS, BLOCK_TYPES, computeBlockZones, normalizeBlockSettings, summarizeBlockZones } from './indicators/block-zones';
 import { DEFAULT_FVG_SETTINGS, FVG_TYPES, computeFvgZones, normalizeFvgSettings, summarizeFvgZones } from './indicators/fvg-zones';
 import { DEFAULT_SWING_LEVEL_SETTINGS, SWING_LEVEL_TYPES, computeSwingLevels, normalizeSwingLevelSettings, summarizeSwingLevels } from './indicators/swing-levels';
 import { InstrumentPicker } from './instrument-picker';
@@ -39,6 +40,8 @@ const LEVELS_STORAGE_KEY = 'mijan:chart:levels';
 const LEVELS_POPUP = 'chart-levels';
 const FVG_STORAGE_KEY = 'mijan:chart:fvg';
 const FVG_POPUP = 'chart-fvg';
+const BLOCKS_STORAGE_KEY = 'mijan:chart:blocks';
+const BLOCKS_POPUP = 'chart-blocks';
 const DRAWINGS_POPUP = 'chart-drawings-list';
 const DRAWING_LIST_TOOL_LABELS = {
     trend_line: 'Trend line',
@@ -169,6 +172,24 @@ export class ChartWorkspace {
         this.fvgResetBtn = root.querySelector('[data-chart-fvg-reset]');
         this.fvgState = normalizeFvgSettings(null);
         this.fvgZones = [];
+        this.blocksToggleBtn = root.querySelector('[data-chart-blocks-toggle]');
+        this.blocksEnabledEl = root.querySelector('[data-chart-blocks-enabled]');
+        this.blocksTypeInputs = Array.from(root.querySelectorAll('[data-chart-blocks-type]'));
+        this.blocksColorInputs = Array.from(root.querySelectorAll('[data-chart-blocks-color]'));
+        this.blocksLabelInputs = Array.from(root.querySelectorAll('[data-chart-blocks-label]'));
+        this.blocksCountEls = Array.from(root.querySelectorAll('[data-chart-blocks-count]'));
+        this.blocksMidlineEl = root.querySelector('[data-chart-blocks-midline]');
+        this.blocksUnmitigatedEl = root.querySelector('[data-chart-blocks-unmitigated]');
+        this.blocksGreyUsedEl = root.querySelector('[data-chart-blocks-grey-used]');
+        this.blocksShowUsedEl = root.querySelector('[data-chart-blocks-show-used]');
+        this.blocksUsedColorEl = root.querySelector('[data-chart-blocks-used-color]');
+        this.blocksUsedLabelEl = root.querySelector('[data-chart-blocks-used-label]');
+        this.blocksFillOpacityEl = root.querySelector('[data-chart-blocks-fill-opacity]');
+        this.blocksFillOpacityValueEl = root.querySelector('[data-chart-blocks-fill-opacity-value]');
+        this.blocksSummaryEl = root.querySelector('[data-chart-blocks-summary]');
+        this.blocksResetBtn = root.querySelector('[data-chart-blocks-reset]');
+        this.blocksState = normalizeBlockSettings(null);
+        this.blockZones = [];
         this.fsExpandIcon = root.querySelector('[data-chart-fs-expand]');
         this.fsCollapseIcon = root.querySelector('[data-chart-fs-collapse]');
         this.volumeToggleBtn = root.querySelector('[data-chart-volume-toggle]');
@@ -360,6 +381,7 @@ export class ChartWorkspace {
         this.initDrawingEngine();
         this.initLevels();
         this.initFvg();
+        this.initBlocks();
         this.initDrawingProperties();
         this.initCanvasSettings();
         this.initInstrumentPicker();
@@ -1017,6 +1039,7 @@ export class ChartWorkspace {
             this.applySeriesData();
             this.refreshSwingLevels();
             this.refreshFvgZones();
+            this.refreshBlockZones();
             this.focusRecent();
             this.setScrolledBack(false);
             this.renderLastLegend();
@@ -1071,6 +1094,7 @@ export class ChartWorkspace {
             this.applySeriesData();
             this.refreshSwingLevels();
             this.refreshFvgZones();
+            this.refreshBlockZones();
             this.setScrolledBack(false);
             this.updateQuoteLines(null);
             this.renderLastLegend();
@@ -1296,6 +1320,7 @@ export class ChartWorkspace {
                 this.engine?.onCandlesChanged();
                 this.refreshSwingLevels();
                 this.refreshFvgZones();
+                this.refreshBlockZones();
             } else {
                 this.hasMore = false;
             }
@@ -1368,6 +1393,7 @@ export class ChartWorkspace {
                 this.engine?.onCandlesChanged();
                 this.refreshSwingLevels();
                 this.refreshFvgZones();
+                this.refreshBlockZones();
 
                 if (!this.trimmedNewer) {
                     this.updateCountdown();
@@ -1541,6 +1567,7 @@ export class ChartWorkspace {
 
         this.refreshSwingLevels();
         this.refreshFvgZones();
+        this.refreshBlockZones();
         this.engine?.onCandlesChanged();
     }
 
@@ -2415,6 +2442,256 @@ export class ChartWorkspace {
         this.fvgZones = this.fvgState?.enabled !== false ? computeFvgZones(this.candles, 1000) : [];
         this.applyFvgToChart();
     }
+
+    initBlocks() {
+        this.blocksState = this.loadBlocksSettings();
+
+        this.blocksToggleBtn?.addEventListener('click', () => this.openBlocksPopup());
+
+        this.blocksEnabledEl?.addEventListener('change', () => {
+            this.updateBlocksState({ enabled: !!this.blocksEnabledEl.checked });
+        });
+
+        this.blocksTypeInputs.forEach((input) => {
+            input.addEventListener('change', () => {
+                const type = input.dataset.chartBlocksType;
+
+                if (type) {
+                    this.updateBlocksState({ types: { [type]: { visible: !!input.checked } } });
+                }
+            });
+        });
+
+        this.blocksColorInputs.forEach((input) => {
+            input.addEventListener('input', () => {
+                const type = input.dataset.chartBlocksColor;
+
+                if (type) {
+                    this.updateBlocksState({ types: { [type]: { color: input.value } } });
+                }
+            });
+        });
+
+        this.blocksLabelInputs.forEach((input) => {
+            input.addEventListener('input', () => {
+                const type = input.dataset.chartBlocksLabel;
+
+                if (type) {
+                    this.updateBlocksState({ types: { [type]: { label: input.value } } });
+                }
+            });
+        });
+
+        this.blocksMidlineEl?.addEventListener('change', () => {
+            this.updateBlocksState({ midline: !!this.blocksMidlineEl.checked });
+        });
+
+        this.blocksUnmitigatedEl?.addEventListener('change', () => {
+            this.updateBlocksState({ unmitigatedOnly: !!this.blocksUnmitigatedEl.checked });
+        });
+
+        this.blocksGreyUsedEl?.addEventListener('change', () => {
+            this.updateBlocksState({ greyUsed: !!this.blocksGreyUsedEl.checked });
+        });
+
+        this.blocksShowUsedEl?.addEventListener('change', () => {
+            this.updateBlocksState({ showUsed: !!this.blocksShowUsedEl.checked });
+        });
+
+        this.blocksUsedColorEl?.addEventListener('input', () => {
+            this.updateBlocksState({ usedColor: this.blocksUsedColorEl.value });
+        });
+
+        this.blocksUsedLabelEl?.addEventListener('input', () => {
+            this.updateBlocksState({ usedLabel: this.blocksUsedLabelEl.value });
+        });
+
+        this.blocksFillOpacityEl?.addEventListener('input', () => {
+            this.updateBlocksState({ fillOpacity: Number(this.blocksFillOpacityEl.value) });
+        });
+
+        this.blocksResetBtn?.addEventListener('click', () => {
+            this.blocksState = normalizeBlockSettings(DEFAULT_BLOCK_SETTINGS);
+            this.saveBlocksSettings();
+            this.syncBlocksPanel();
+            this.refreshBlockZones();
+        });
+
+        this.onBlocksPopupClosed = (event) => {
+            if (event.detail === BLOCKS_POPUP) {
+                this.blocksToggleBtn?.setAttribute('aria-expanded', 'false');
+            }
+        };
+
+        window.addEventListener('popup-closed', this.onBlocksPopupClosed);
+        this.syncBlocksPanel();
+        this.applyBlocksToChart();
+    }
+
+    loadBlocksSettings() {
+        try {
+            const raw = JSON.parse(window.localStorage.getItem(BLOCKS_STORAGE_KEY) || 'null');
+
+            return normalizeBlockSettings(raw);
+        } catch {
+            return normalizeBlockSettings(null);
+        }
+    }
+
+    saveBlocksSettings() {
+        try {
+            window.localStorage.setItem(BLOCKS_STORAGE_KEY, JSON.stringify(this.blocksState));
+        } catch {
+            // Storage unavailable — blocks settings stay for this session.
+        }
+    }
+
+    openBlocksPopup() {
+        const store = window.Alpine?.store?.('popup');
+
+        if (!store) {
+            return;
+        }
+
+        this.syncBlocksPanel();
+        this.blocksToggleBtn?.setAttribute('aria-expanded', 'true');
+        store.open(BLOCKS_POPUP);
+    }
+
+    updateBlocksState(patch) {
+        const wasEnabled = this.blocksState.enabled === true;
+        const next = normalizeBlockSettings(this.blocksState);
+
+        for (const key of ['enabled', 'midline', 'unmitigatedOnly', 'greyUsed', 'showUsed', 'usedColor', 'usedLabel', 'fillOpacity']) {
+            if (Object.prototype.hasOwnProperty.call(patch, key)) {
+                next[key] = patch[key];
+            }
+        }
+
+        if (patch.types && typeof patch.types === 'object') {
+            for (const meta of BLOCK_TYPES) {
+                const item = patch.types[meta.key];
+
+                if (item && typeof item === 'object') {
+                    next.types[meta.key] = { ...next.types[meta.key], ...item };
+                }
+            }
+        }
+
+        this.blocksState = normalizeBlockSettings(next);
+        this.saveBlocksSettings();
+        this.syncBlocksPanel();
+
+        if (wasEnabled !== (this.blocksState.enabled === true)) {
+            this.refreshBlockZones();
+        } else {
+            this.applyBlocksToChart();
+        }
+    }
+
+    syncBlocksPanel() {
+        const types = this.blocksState.types || {};
+
+        if (this.blocksEnabledEl) {
+            this.blocksEnabledEl.checked = this.blocksState.enabled === true;
+        }
+
+        for (const input of this.blocksTypeInputs) {
+            const type = input.dataset.chartBlocksType;
+
+            if (type && types[type]) {
+                input.checked = types[type].visible !== false;
+            }
+        }
+
+        for (const input of this.blocksColorInputs) {
+            const type = input.dataset.chartBlocksColor;
+
+            if (type && types[type] && input.value !== types[type].color) {
+                input.value = types[type].color;
+            }
+        }
+
+        for (const input of this.blocksLabelInputs) {
+            const type = input.dataset.chartBlocksLabel;
+
+            if (type && types[type] && input.value !== types[type].label) {
+                input.value = types[type].label;
+            }
+        }
+
+        if (this.blocksMidlineEl) {
+            this.blocksMidlineEl.checked = !!this.blocksState.midline;
+        }
+
+        if (this.blocksUnmitigatedEl) {
+            this.blocksUnmitigatedEl.checked = !!this.blocksState.unmitigatedOnly;
+        }
+
+        if (this.blocksGreyUsedEl) {
+            this.blocksGreyUsedEl.checked = this.blocksState.greyUsed !== false;
+        }
+
+        if (this.blocksShowUsedEl) {
+            this.blocksShowUsedEl.checked = this.blocksState.showUsed !== false;
+        }
+
+        if (this.blocksUsedColorEl && this.blocksUsedColorEl.value !== this.blocksState.usedColor) {
+            this.blocksUsedColorEl.value = this.blocksState.usedColor;
+        }
+
+        if (this.blocksUsedLabelEl && this.blocksUsedLabelEl.value !== this.blocksState.usedLabel) {
+            this.blocksUsedLabelEl.value = this.blocksState.usedLabel;
+        }
+
+        if (this.blocksFillOpacityEl) {
+            const value = String(this.blocksState.fillOpacity);
+
+            if (this.blocksFillOpacityEl.value !== value) {
+                this.blocksFillOpacityEl.value = value;
+            }
+        }
+
+        if (this.blocksFillOpacityValueEl) {
+            this.blocksFillOpacityValueEl.textContent = `${this.blocksState.fillOpacity}%`;
+        }
+
+        this.syncBlocksSummary();
+    }
+
+    syncBlocksSummary() {
+        const enabled = this.blocksState.enabled === true;
+        const counts = summarizeBlockZones(this.blockZones);
+
+        for (const el of this.blocksCountEls) {
+            const type = el.dataset.chartBlocksCount;
+
+            if (type && Object.prototype.hasOwnProperty.call(counts, type)) {
+                el.textContent = String(counts[type]);
+            }
+        }
+
+        if (this.blocksSummaryEl) {
+            this.blocksSummaryEl.textContent = enabled
+                ? `${this.blockZones.length} blocks · ${this.candles.length} loaded candles`
+                : `Blocks hidden · ${this.candles.length} loaded candles`;
+        }
+    }
+
+    applyBlocksToChart() {
+        const enabled = this.blocksState?.enabled === true;
+
+        this.blocksToggleBtn?.classList.toggle('is-active', enabled);
+        this.blocksToggleBtn?.setAttribute('aria-pressed', enabled ? 'true' : 'false');
+        this.engine?.setBlockZones(enabled ? this.blockZones : [], this.blocksState);
+        this.syncBlocksSummary();
+    }
+
+    refreshBlockZones() {
+        this.blockZones = this.blocksState?.enabled === true ? computeBlockZones(this.candles, 1000) : [];
+        this.applyBlocksToChart();
+    }
+
     syncRangeMode(active, pinned = false) {
         this.rangeMode = !!active;
         this.root.classList.toggle('is-range-mode', this.rangeMode);
@@ -5179,6 +5456,11 @@ export class ChartWorkspace {
         if (this.onFvgPopupClosed) {
             window.removeEventListener('popup-closed', this.onFvgPopupClosed);
             this.onFvgPopupClosed = null;
+        }
+
+        if (this.onBlocksPopupClosed) {
+            window.removeEventListener('popup-closed', this.onBlocksPopupClosed);
+            this.onBlocksPopupClosed = null;
         }
 
         if (this.onDrawingsPopupClosed) {

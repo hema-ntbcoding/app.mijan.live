@@ -6,6 +6,7 @@ use App\Models\AiConversation;
 use App\Models\AiMessage;
 use App\Models\User;
 use App\Services\Ai\Data\AiConfig;
+use App\Services\Chart\BlockZonesService;
 use App\Services\Chart\FvgZonesService;
 use App\Services\Chart\SwingLevelsService;
 use Illuminate\Support\Str;
@@ -18,6 +19,7 @@ class AiChatService
         private readonly AiSettingsService $settings,
         private readonly SwingLevelsService $swingLevels,
         private readonly FvgZonesService $fvgZones,
+        private readonly BlockZonesService $blockZones,
     ) {}
 
     public function resolveConversation(User $user, ?int $conversationId = null): AiConversation
@@ -679,6 +681,43 @@ class AiChatService
                     (string) (int) $zone['time'],
                     (string) (int) $zone['mitigation_time'],
                     $zone['mitigated'] ? 'mitigated' : 'unmitigated (open)',
+                );
+            }
+        }
+
+        $blockZones = $this->blockZones->compute($candles);
+        $blockCounts = $this->blockZones->summarize($blockZones);
+        $lines[] = '- SMC blocks (MQL5 SMC OrderBlock Engine): '.count($blockZones).' blocks'
+            .' — OB [Demand] '.$blockCounts['OB_BULL'].' | OB [Supply] '.$blockCounts['OB_BEAR']
+            .' | BB [Support] '.$blockCounts['BREAKER_BULL'].' | BB [Resist] '.$blockCounts['BREAKER_BEAR']
+            .' | RB [Wick Demand] '.$blockCounts['REJECT_BULL'].' | RB [Wick Supply] '.$blockCounts['REJECT_BEAR'];
+
+        if ($blockZones !== []) {
+            $blockLabels = [
+                'OB_BULL' => 'OB [Demand]',
+                'OB_BEAR' => 'OB [Supply]',
+                'BREAKER_BULL' => 'BB [Support]',
+                'BREAKER_BEAR' => 'BB [Resist]',
+                'REJECT_BULL' => 'RB [Wick Demand]',
+                'REJECT_BEAR' => 'RB [Wick Supply]',
+            ];
+            $maxBlocks = max(1, (int) config('ai.chat.max_blocks_in_context', 18));
+            $sampledBlocks = array_values(array_filter(
+                $blockZones,
+                fn (array $block) => ! in_array($block['type'], ['REJECT_BULL', 'REJECT_BEAR'], true),
+            ));
+            $lines[] = '  Blocks (order + breaker sample — rejection blocks counted above; oldest → newest; type @ top–bottom | Mean = 50% threshold | time_epoch = origin candle | mitigation_epoch = first sweep, or latest candle if open | status):';
+
+            foreach (array_slice($sampledBlocks, -$maxBlocks) as $block) {
+                $lines[] = sprintf(
+                    '  - %s @ %s–%s | Mean %s | time_epoch %s → mitigation_epoch %s | %s',
+                    $blockLabels[$block['type']] ?? (string) $block['type'],
+                    $this->formatPrice($block['top'], $digits),
+                    $this->formatPrice($block['bottom'], $digits),
+                    $this->formatPrice($block['mid'], $digits),
+                    (string) (int) $block['time'],
+                    (string) (int) $block['mitigation_time'],
+                    $block['mitigated'] ? 'mitigated' : 'unmitigated (open)',
                 );
             }
         }

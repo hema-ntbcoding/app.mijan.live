@@ -339,6 +339,7 @@ class AiChatTest extends TestCase
                 && str_contains($system, 'Resistance')
                 && str_contains($system, 'SMC swing levels (MQL5 SMC Visual Engine): 0 active')
                 && str_contains($system, 'FVG / imbalance zones (MQL5 SMC Imbalance Engine): 0 zones')
+                && str_contains($system, 'SMC blocks (MQL5 SMC OrderBlock Engine): 0 blocks')
                 && str_contains($system, 'time_epoch 1792900000')
                 && str_contains($system, '1792899700,')
                 && str_contains($system, '798.2,801,797.5,800.5,9000')
@@ -960,5 +961,49 @@ class AiChatTest extends TestCase
 
         $this->assertStringContainsString('FVG / imbalance zones (MQL5 SMC Imbalance Engine): 1 zones — FVG [Buy] 1 | FVG [Sell] 0 | IFVG [Support] 0 | IFVG [Resist] 0 | VI 0', $text);
         $this->assertStringContainsString('- FVG [Buy] @ 105–100 | CE 102.5 | time_epoch '.($base + 2 * 60).' → mitigation_epoch '.($base + 7 * 60).' | unmitigated (open)', $text);
+    }
+
+    public function test_chart_context_includes_detected_smc_blocks(): void
+    {
+        $base = 1700000000;
+        $bars = [];
+
+        for ($i = 0; $i < 20; $i++) {
+            $bars[$i] = [100, 101, 100, 101];
+        }
+
+        $bars[5] = [100, 101, 98, 99];
+        $bars[6] = [104, 106, 103, 105];
+        $bars[7] = [105, 109, 103, 108];
+        ksort($bars);
+
+        $candles = [];
+
+        foreach ($bars as $i => $bar) {
+            $candles[] = [
+                'time' => $base + $i * 60,
+                'open' => $bar[0],
+                'high' => $bar[1],
+                'low' => $bar[2],
+                'close' => $bar[3],
+                'volume' => 1,
+            ];
+        }
+
+        $service = app(AiChatService::class);
+        $method = new \ReflectionMethod($service, 'formatContext');
+        $method->setAccessible(true);
+        $text = $method->invoke($service, [
+            'instrument' => 'symbol:1',
+            'instrumentMeta' => ['code' => 'TEST'],
+            'timeframe' => '1m',
+            'digits' => 2,
+        ], $candles);
+
+        $this->assertStringContainsString('SMC blocks (MQL5 SMC OrderBlock Engine): 3 blocks', $text);
+        $this->assertStringContainsString('OB [Demand] 1 | OB [Supply] 2 | BB [Support] 0 | BB [Resist] 0 | RB [Wick Demand] 0 | RB [Wick Supply] 0', $text);
+        $this->assertStringContainsString('- OB [Demand] @ 100', $text);
+        $this->assertStringContainsString('| Mean 99 | time_epoch '.($base + 5 * 60).' ', $text);
+        $this->assertStringContainsString('mitigation_epoch '.($base + 8 * 60).' | mitigated', $text);
     }
 }

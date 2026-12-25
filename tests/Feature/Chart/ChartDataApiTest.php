@@ -167,6 +167,75 @@ class ChartDataApiTest extends TestCase
         $this->getJson(route('chart.data.candles', ['instrument' => 'symbol:1', 'timeframe' => '5m']))->assertUnauthorized();
         $this->getJson(route('chart.data.levels', ['instrument' => 'symbol:1', 'timeframe' => '5m']))->assertUnauthorized();
         $this->getJson(route('chart.data.fvg', ['instrument' => 'symbol:1', 'timeframe' => '5m']))->assertUnauthorized();
+        $this->getJson(route('chart.data.blocks', ['instrument' => 'symbol:1', 'timeframe' => '5m']))->assertUnauthorized();
+    }
+
+    public function test_blocks_endpoint_returns_smc_block_zones_for_loaded_candles(): void
+    {
+        $btc = $this->btc();
+        $this->seedBlockFixture($btc);
+
+        $response = $this->actingAs($this->trader)->getJson(route('chart.data.blocks', [
+            'instrument' => 'symbol:'.$btc->id,
+            'timeframe' => '1m',
+            'limit' => 30,
+        ]));
+
+        $response->assertOk()
+            ->assertJsonPath('timeframe', '1m')
+            ->assertJsonPath('total', 1)
+            ->assertJsonPath('candles', 20)
+            ->assertJsonPath('counts', [
+                'OB_BULL' => 0,
+                'OB_BEAR' => 0,
+                'BREAKER_BULL' => 0,
+                'BREAKER_BEAR' => 0,
+                'REJECT_BULL' => 0,
+                'REJECT_BEAR' => 1,
+            ])
+            ->assertJsonStructure([
+                'instrument',
+                'blocks' => [[
+                    'type', 'origin_type', 'originType', 'time', 'time_start', 'timeStart', 'top', 'bottom',
+                    'mid', 'mid_price', 'midPrice', 'mitigation_time', 'mitigationTime', 'mitigated',
+                    'is_mitigated', 'isMitigated', 'bar_index', 'barIndex',
+                ]],
+                'counts',
+                'total',
+                'candles',
+            ]);
+
+        $block = $response->json('blocks.0');
+        $this->assertSame('REJECT_BEAR', $block['type']);
+        $this->assertSame(108, $block['top']);
+        $this->assertSame(102, $block['bottom']);
+        $this->assertSame(105, $block['mid']);
+        $this->assertFalse($block['mitigated']);
+        $this->assertSame(5, $block['bar_index']);
+    }
+
+    private function seedBlockFixture(Symbol $symbol): void
+    {
+        $start = CarbonImmutable::now('UTC')->startOfMinute()->subMinutes(19);
+
+        for ($i = 0; $i < 20; $i++) {
+            [$open, $high, $low, $close] = $i === 5 ? [100, 108, 100, 102] : [100, 101, 100, 101];
+
+            MarketCandle::create([
+                'symbol_id' => $symbol->id,
+                'timeframe' => '1m',
+                'time' => $start->addMinutes($i)->format('Y-m-d H:i:s'),
+                'open' => $open,
+                'high' => $high,
+                'low' => $low,
+                'close' => $close,
+                'real_volume' => 10,
+                'trades_count' => 5,
+                'bid_ask_source' => BidAskSource::None,
+                'origin' => 'backfill',
+                'is_final' => true,
+            ]);
+        }
     }
 
     public function test_fvg_endpoint_returns_imbalance_zones_for_loaded_candles(): void
@@ -487,6 +556,11 @@ class ChartDataApiTest extends TestCase
         ]))->assertStatus(422)->assertJsonValidationErrors('timeframe');
 
         $this->actingAs($trader)->getJson(route('chart.data.fvg', [
+            'instrument' => 'symbol:'.$xau->id,
+            'timeframe' => '1m',
+        ]))->assertStatus(422)->assertJsonValidationErrors('timeframe');
+
+        $this->actingAs($trader)->getJson(route('chart.data.blocks', [
             'instrument' => 'symbol:'.$xau->id,
             'timeframe' => '1m',
         ]))->assertStatus(422)->assertJsonValidationErrors('timeframe');

@@ -98,6 +98,12 @@
                     <span>FVG</span>
                 </button>
 
+                <button type="button" data-chart-blocks-toggle data-chart-toolbar-item aria-haspopup="dialog" aria-expanded="false" aria-controls="chart-blocks-popup" aria-pressed="false" aria-label="Blocks indicator" title="Blocks — SMC order blocks, breakers & rejection blocks (OB, BB, RB)"
+                        class="chart-blocks-toggle flex h-7 shrink-0 cursor-pointer items-center justify-center gap-1 rounded-lg border border-slate-200 px-1.5 text-[10px] leading-none font-black tracking-wide text-slate-500 transition hover:bg-slate-100 hover:text-slate-800 dark:border-slate-700 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-100">
+                    <svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="4" width="17" height="5" rx="1.3" /><rect x="3.5" y="10" width="11" height="5" rx="1.3" /><rect x="3.5" y="16" width="14" height="5" rx="1.3" /></svg>
+                    <span>Blocks</span>
+                </button>
+
                 <button type="button" data-chart-toolbar-next aria-label="Next toolbar item" title="Next"
                         class="hidden h-7 w-6 shrink-0 cursor-pointer items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-500 transition hover:bg-slate-100 hover:text-slate-800 disabled:cursor-not-allowed disabled:opacity-40 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-100">
                     <svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9.5 6l6 6-6 6" /></svg>
@@ -939,6 +945,188 @@
                             </button>
                             <button type="button" @click="$store.popup.close('chart-fvg')"
                                     class="flex h-8 flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-xl bg-gradient-to-r from-amber-500 to-orange-600 text-[11px] font-black text-white shadow-md shadow-amber-500/20 transition hover:brightness-105">
+                                Done
+                            </button>
+                        </div>
+                    </x-slot:footer>
+                </x-popup>
+            </div>
+
+            {{-- SMC blocks: ported from the MT5 SMC Visual Engine (OrderBlocks.mqh / OrderBlockRenderer.mqh) --}}
+            <div data-chart-blocks-panel>
+                <x-popup name="chart-blocks" :drawer="true" :mobile-sheet="true" size="sm" :title="false" :closable="false">
+                    <x-slot:header>
+                        <div class="flex items-center gap-2.5 border-b border-slate-100 bg-white px-3.5 pb-2.5 pt-7 sm:pt-2.5 dark:border-slate-800 dark:bg-slate-900">
+                            <span class="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-violet-500 to-purple-600 text-white shadow-md shadow-violet-500/25">
+                                <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="4" width="17" height="5" rx="1.3" /><rect x="3.5" y="10" width="11" height="5" rx="1.3" /><rect x="3.5" y="16" width="14" height="5" rx="1.3" /></svg>
+                            </span>
+                            <div class="min-w-0 flex-1">
+                                <h3 id="chart-blocks-title" class="truncate text-sm font-black tracking-tight text-slate-800 dark:text-white">SMC blocks</h3>
+                                <p class="mt-0.5 truncate text-[10px] font-bold tracking-wide text-slate-400 uppercase dark:text-slate-500">OB · BB · RB structure</p>
+                            </div>
+                            <button type="button" @click="$store.popup.close('chart-blocks')" aria-label="Close blocks settings"
+                                    class="flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-full text-slate-400 transition hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200">
+                                <x-heroicon-o-x-mark class="h-4 w-4" />
+                            </button>
+                        </div>
+                    </x-slot:header>
+
+                    <div class="chart-props chart-blocks-panel space-y-3.5">
+                        <div class="flex items-start gap-2.5 rounded-2xl border border-violet-500/15 bg-violet-50/70 px-3 py-2.5 dark:border-violet-500/20 dark:bg-violet-500/10">
+                            <span class="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-white text-violet-600 shadow-sm ring-1 ring-violet-500/15 dark:bg-slate-900 dark:text-violet-400 dark:ring-violet-500/20">
+                                <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="4" width="17" height="5" rx="1.3" /><rect x="3.5" y="10" width="11" height="5" rx="1.3" /><rect x="3.5" y="16" width="14" height="5" rx="1.3" /></svg>
+                            </span>
+                            <div class="min-w-0 flex-1">
+                                <p data-chart-blocks-summary class="text-[11px] font-bold text-slate-700 dark:text-slate-200">Blocks hidden · 0 loaded candles</p>
+                                <p class="mt-0.5 text-[10px] font-medium text-slate-400 dark:text-slate-500">Auto-detects on every loaded candle and follows live updates. Transparent glass boxes with labels inside and a 50% mean threshold midline.</p>
+                            </div>
+                        </div>
+
+                        <label class="chart-canvas-toggle">
+                            <span class="chart-canvas-toggle-icon bg-violet-500/10 text-violet-600 dark:bg-violet-500/15 dark:text-violet-400">
+                                <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 12s3.5-6.5 9.5-6.5S21.5 12 21.5 12s-3.5 6.5-9.5 6.5S2.5 12 2.5 12Z" /><circle cx="12" cy="12" r="2.5" /></svg>
+                            </span>
+                            <span class="min-w-0 flex-1">
+                                <span class="block text-[11px] font-bold text-slate-700 dark:text-slate-200">Show blocks on chart</span>
+                                <span class="block text-[10px] font-medium text-slate-400 dark:text-slate-500">Master switch for order blocks, breakers &amp; rejection blocks</span>
+                            </span>
+                            <input type="checkbox" data-chart-blocks-enabled class="chart-prop-switch" aria-label="Show blocks on chart" />
+                        </label>
+
+                        @php
+                            $blockGroups = [
+                                ['title' => 'Order Block', 'hint' => 'Validated OB · demand / supply', 'types' => [
+                                    ['key' => 'OB_BULL', 'code' => 'OB-D', 'name' => 'Bullish OB', 'tag' => 'OB [Demand]', 'color' => '#089981', 'checked' => true],
+                                    ['key' => 'OB_BEAR', 'code' => 'OB-S', 'name' => 'Bearish OB', 'tag' => 'OB [Supply]', 'color' => '#dc3232', 'checked' => true],
+                                ]],
+                                ['title' => 'Breaker Block', 'hint' => 'OB flip · support / resistance', 'types' => [
+                                    ['key' => 'BREAKER_BULL', 'code' => 'BB-S', 'name' => 'Bullish Breaker', 'tag' => 'BB [Support]', 'color' => '#00bfff', 'checked' => true],
+                                    ['key' => 'BREAKER_BEAR', 'code' => 'BB-R', 'name' => 'Bearish Breaker', 'tag' => 'BB [Resist]', 'color' => '#ff4500', 'checked' => true],
+                                ]],
+                                ['title' => 'Rejection Block', 'hint' => 'Wick absorption · opt-in', 'types' => [
+                                    ['key' => 'REJECT_BULL', 'code' => 'RB-D', 'name' => 'Bullish Rejection', 'tag' => 'RB [Wick Demand]', 'color' => '#9370db', 'checked' => false],
+                                    ['key' => 'REJECT_BEAR', 'code' => 'RB-S', 'name' => 'Bearish Rejection', 'tag' => 'RB [Wick Supply]', 'color' => '#9932cc', 'checked' => false],
+                                ]],
+                            ];
+                        @endphp
+
+                        @foreach ($blockGroups as $group)
+                            <section data-chart-blocks-group="{{ $group['title'] }}">
+                                <div class="flex items-center justify-between gap-2">
+                                    <span class="chart-prop-label">{{ $group['title'] }}</span>
+                                    <span class="text-[9px] font-bold tracking-wide text-slate-400 uppercase dark:text-slate-500">{{ $group['hint'] }}</span>
+                                </div>
+                                <div class="mt-1.5 space-y-1.5">
+                                    @foreach ($group['types'] as $type)
+                                        <div class="chart-fvg-row chart-blocks-row" data-chart-blocks-row="{{ $type['key'] }}">
+                                            <div class="chart-fvg-row-top">
+                                                <input type="color" class="chart-fvg-color-input" data-chart-blocks-color="{{ $type['key'] }}" value="{{ $type['color'] }}" title="Change {{ $type['name'] }} color" aria-label="{{ $type['name'] }} color" />
+                                                <div class="min-w-0 flex-1">
+                                                    <div class="flex items-center gap-1.5">
+                                                        <span class="shrink-0 whitespace-nowrap text-[11px] font-black tracking-wide text-slate-800 dark:text-slate-100">{{ $type['code'] }}</span>
+                                                        <span class="chart-level-count shrink-0" data-chart-blocks-count="{{ $type['key'] }}">0</span>
+                                                        <span class="truncate text-[10px] font-medium text-slate-400 dark:text-slate-500">{{ $type['name'] }}</span>
+                                                    </div>
+                                                </div>
+                                                <label class="chart-level-toggle" title="Show {{ $type['tag'] }}">
+                                                    <span>Show</span>
+                                                    <input type="checkbox" class="chart-prop-switch" data-chart-blocks-type="{{ $type['key'] }}" aria-label="Show {{ $type['tag'] }}" @checked($type['checked']) />
+                                                </label>
+                                            </div>
+                                            <div class="chart-fvg-label-row">
+                                                <span class="chart-fvg-label-caption">Label</span>
+                                                <input type="text" class="chart-fvg-label-input" data-chart-blocks-label="{{ $type['key'] }}" value="{{ $type['tag'] }}" maxlength="24" placeholder="Text on chart" aria-label="{{ $type['name'] }} label text" autocomplete="off" spellcheck="false" />
+                                            </div>
+                                        </div>
+                                    @endforeach
+                                </div>
+                            </section>
+                        @endforeach
+
+                        <section data-chart-blocks-used>
+                            <div class="flex items-center justify-between gap-2">
+                                <span class="chart-prop-label">Used blocks</span>
+                                <span class="text-[9px] font-bold tracking-wide text-slate-400 uppercase dark:text-slate-500">Mitigated · grey style</span>
+                            </div>
+                            <div class="mt-1.5 space-y-1.5">
+                                <label class="chart-canvas-toggle">
+                                    <span class="chart-canvas-toggle-icon bg-slate-500/10 text-slate-600 dark:bg-slate-500/15 dark:text-slate-300">
+                                        <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12.5 9.5 18 20 6.5" /></svg>
+                                    </span>
+                                    <span class="min-w-0 flex-1">
+                                        <span class="block text-[11px] font-bold text-slate-700 dark:text-slate-200">Grey out used blocks</span>
+                                        <span class="block text-[10px] font-medium text-slate-400 dark:text-slate-500">Mitigated OB / RB turns grey; breaker blocks are active flipped zones and keep their color</span>
+                                    </span>
+                                    <input type="checkbox" data-chart-blocks-grey-used class="chart-prop-switch" aria-label="Grey out used blocks" checked />
+                                </label>
+                                <label class="chart-canvas-toggle">
+                                    <span class="chart-canvas-toggle-icon bg-slate-500/10 text-slate-600 dark:bg-slate-500/15 dark:text-slate-300">
+                                        <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 12s3.5-6.5 9.5-6.5S21.5 12 21.5 12s-3.5 6.5-9.5 6.5S2.5 12 2.5 12Z" /><circle cx="12" cy="12" r="2.5" /></svg>
+                                    </span>
+                                    <span class="min-w-0 flex-1">
+                                        <span class="block text-[11px] font-bold text-slate-700 dark:text-slate-200">Show used blocks</span>
+                                        <span class="block text-[10px] font-medium text-slate-400 dark:text-slate-500">Show or hide mitigated order &amp; rejection blocks</span>
+                                    </span>
+                                    <input type="checkbox" data-chart-blocks-show-used class="chart-prop-switch" aria-label="Show used blocks" checked />
+                                </label>
+                                <div class="chart-fvg-used-grid">
+                                    <label class="chart-fvg-field">
+                                        <span class="chart-fvg-field-caption">Used color</span>
+                                        <input type="color" class="chart-fvg-color-input chart-fvg-used-color" data-chart-blocks-used-color value="#64748b" aria-label="Used block color" title="Used block color" />
+                                    </label>
+                                    <label class="chart-fvg-field flex-1">
+                                        <span class="chart-fvg-field-caption">Used label text</span>
+                                        <input type="text" class="chart-fvg-label-input" data-chart-blocks-used-label value="Used" maxlength="24" placeholder="Used" aria-label="Used block label text" autocomplete="off" spellcheck="false" />
+                                    </label>
+                                </div>
+                            </div>
+                        </section>
+
+                        <section>
+                            <div class="flex items-center justify-between gap-2">
+                                <span class="chart-prop-label">Display</span>
+                                <span class="text-[9px] font-bold tracking-wide text-slate-400 uppercase dark:text-slate-500">MQL overlays</span>
+                            </div>
+                            <div class="mt-1.5 space-y-1.5">
+                                <div class="chart-fvg-opacity">
+                                    <div class="flex items-center justify-between gap-2">
+                                        <span class="chart-prop-label">Fill opacity</span>
+                                        <span data-chart-blocks-fill-opacity-value class="text-[10px] font-black tabular-nums text-violet-600 dark:text-violet-400">14%</span>
+                                    </div>
+                                    <input type="range" class="chart-fvg-range" data-chart-blocks-fill-opacity min="4" max="60" step="1" value="14" aria-label="Block fill opacity" />
+                                </div>
+                                <label class="chart-canvas-toggle">
+                                    <span class="chart-canvas-toggle-icon bg-violet-500/10 text-violet-600 dark:bg-violet-500/15 dark:text-violet-400">
+                                        <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12h18" stroke-dasharray="3 3" /><path d="M6 7v10M18 7v10" /></svg>
+                                    </span>
+                                    <span class="min-w-0 flex-1">
+                                        <span class="block text-[11px] font-bold text-slate-700 dark:text-slate-200">50% mean threshold midline</span>
+                                        <span class="block text-[10px] font-medium text-slate-400 dark:text-slate-500">Dotted line at each block midpoint (Mean)</span>
+                                    </span>
+                                    <input type="checkbox" data-chart-blocks-midline class="chart-prop-switch" aria-label="Show 50% mean threshold midline" />
+                                </label>
+                                <label class="chart-canvas-toggle">
+                                    <span class="chart-canvas-toggle-icon bg-violet-500/10 text-violet-600 dark:bg-violet-500/15 dark:text-violet-400">
+                                        <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5h16l-6 7v6l-4 2v-8L4 5Z" /></svg>
+                                    </span>
+                                    <span class="min-w-0 flex-1">
+                                        <span class="block text-[11px] font-bold text-slate-700 dark:text-slate-200">Unmitigated only</span>
+                                        <span class="block text-[10px] font-medium text-slate-400 dark:text-slate-500">Hide filled zones · mirror MQL filter (hides mitigated blocks)</span>
+                                    </span>
+                                    <input type="checkbox" data-chart-blocks-unmitigated class="chart-prop-switch" aria-label="Show unmitigated blocks only" />
+                                </label>
+                            </div>
+                        </section>
+                    </div>
+
+                    <x-slot:footer>
+                        <div class="flex w-full items-center gap-2">
+                            <button type="button" data-chart-blocks-reset
+                                    class="flex h-8 flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white text-[11px] font-bold text-slate-600 transition hover:bg-slate-50 hover:text-slate-800 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-white">
+                                Reset defaults
+                            </button>
+                            <button type="button" @click="$store.popup.close('chart-blocks')"
+                                    class="flex h-8 flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-xl bg-gradient-to-r from-violet-500 to-purple-600 text-[11px] font-black text-white shadow-md shadow-violet-500/20 transition hover:brightness-105">
                                 Done
                             </button>
                         </div>
