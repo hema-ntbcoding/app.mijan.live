@@ -86,6 +86,12 @@
                 </div>
                 </div>
 
+                <button type="button" data-chart-levels-toggle data-chart-toolbar-item aria-haspopup="dialog" aria-expanded="false" aria-controls="chart-levels-popup" aria-pressed="true" aria-label="Levels indicator" title="Levels — SMC swing levels (STH/STL, ITH/ITL, LTH/LTL)"
+                        class="chart-levels-toggle is-active flex h-7 shrink-0 cursor-pointer items-center justify-center gap-1 rounded-lg border border-slate-200 px-1.5 text-[10px] leading-none font-black tracking-wide text-slate-500 transition hover:bg-slate-100 hover:text-slate-800 dark:border-slate-700 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-100">
+                    <svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 3 7.5 12 12l9-4.5L12 3Z" /><path d="m3 12 9 4.5 9-4.5" /><path d="m3 16.5 9 4.5 9-4.5" /></svg>
+                    <span>Levels</span>
+                </button>
+
                 <button type="button" data-chart-toolbar-next aria-label="Next toolbar item" title="Next"
                         class="hidden h-7 w-6 shrink-0 cursor-pointer items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-500 transition hover:bg-slate-100 hover:text-slate-800 disabled:cursor-not-allowed disabled:opacity-40 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-100">
                     <svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9.5 6l6 6-6 6" /></svg>
@@ -582,6 +588,109 @@
                             <p class="chart-drawings-empty-text">Chart pe abhi koi drawing nahi hai. Tools dock se draw karo ya Trader Bot se mark karwao.</p>
                         </div>
                         <div data-chart-drawings-list class="chart-drawings-list" role="list" aria-label="Chart drawings" hidden></div>
+                    </div>
+                </x-popup>
+            </div>
+
+            {{-- SMC swing Levels: ported from the MT5 SMC Visual Engine (STH/STL, ITH/ITL, LTH/LTL) --}}
+            <div data-chart-levels-panel>
+                <x-popup name="chart-levels" :drawer="true" :mobile-sheet="true" size="sm" :title="false" :closable="false">
+                    <x-slot:header>
+                        <div class="flex items-center gap-2.5 border-b border-slate-100 bg-white px-3.5 pb-2.5 pt-7 sm:pt-2.5 dark:border-slate-800 dark:bg-slate-900">
+                            <span class="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-sky-500 to-indigo-600 text-white shadow-md shadow-sky-500/25">
+                                <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 3 7.5 12 12l9-4.5L12 3Z" /><path d="m3 12 9 4.5 9-4.5" /><path d="m3 16.5 9 4.5 9-4.5" /></svg>
+                            </span>
+                            <div class="min-w-0 flex-1">
+                                <h3 id="chart-levels-title" class="truncate text-sm font-black tracking-tight text-slate-800 dark:text-white">SMC swing levels</h3>
+                                <p class="mt-0.5 truncate text-[10px] font-bold tracking-wide text-slate-400 uppercase dark:text-slate-500">STH · ITH · LTH structure</p>
+                            </div>
+                            <button type="button" @click="$store.popup.close('chart-levels')" aria-label="Close swing levels"
+                                    class="flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-full text-slate-400 transition hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200">
+                                <x-heroicon-o-x-mark class="h-4 w-4" />
+                            </button>
+                        </div>
+                    </x-slot:header>
+
+                    <div class="chart-props chart-levels-panel space-y-3.5">
+                        <div class="flex items-start gap-2.5 rounded-2xl border border-sky-500/15 bg-sky-50/70 px-3 py-2.5 dark:border-sky-500/20 dark:bg-sky-500/10">
+                            <span class="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-white text-sky-600 shadow-sm ring-1 ring-sky-500/15 dark:bg-slate-900 dark:text-sky-400 dark:ring-sky-500/20">
+                                <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 17l4-6 4 3 5-8 5 7" /><path d="M3 21h18" /></svg>
+                            </span>
+                            <div class="min-w-0 flex-1">
+                                <p data-chart-levels-summary class="text-[11px] font-bold text-slate-700 dark:text-slate-200">0 levels · 0 loaded candles</p>
+                                <p class="mt-0.5 text-[10px] font-medium text-slate-400 dark:text-slate-500">Auto-plots on every loaded candle and follows live updates. STH/STL draw dots, ITH/ITL/LTH/LTL draw tags.</p>
+                            </div>
+                        </div>
+
+                        <label class="chart-canvas-toggle">
+                            <span class="chart-canvas-toggle-icon bg-sky-500/10 text-sky-600 dark:bg-sky-500/15 dark:text-sky-400">
+                                <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 12s3.5-6.5 9.5-6.5S21.5 12 21.5 12s-3.5 6.5-9.5 6.5S2.5 12 2.5 12Z" /><circle cx="12" cy="12" r="2.5" /></svg>
+                            </span>
+                            <span class="min-w-0 flex-1">
+                                <span class="block text-[11px] font-bold text-slate-700 dark:text-slate-200">Show levels on chart</span>
+                                <span class="block text-[10px] font-medium text-slate-400 dark:text-slate-500">Master switch for all six swing levels</span>
+                            </span>
+                            <input type="checkbox" data-chart-levels-enabled class="chart-prop-switch" aria-label="Show swing levels on chart" />
+                        </label>
+
+                        @php
+                            $levelGroups = [
+                                ['title' => 'Short-Term', 'hint' => 'Minor swings · dots + level lines', 'types' => [
+                                    ['key' => 'STH', 'name' => 'Short-Term High', 'color' => '#f08080'],
+                                    ['key' => 'STL', 'name' => 'Short-Term Low', 'color' => '#3cb371'],
+                                ]],
+                                ['title' => 'Intermediate-Term', 'hint' => 'Structure tags · ITH / ITL', 'types' => [
+                                    ['key' => 'ITH', 'name' => 'Intermediate High', 'color' => '#1e90ff'],
+                                    ['key' => 'ITL', 'name' => 'Intermediate Low', 'color' => '#ff7f50'],
+                                ]],
+                                ['title' => 'Long-Term', 'hint' => 'Major structure tags · LTH / LTL', 'types' => [
+                                    ['key' => 'LTH', 'name' => 'Long-Term High', 'color' => '#dc143c'],
+                                    ['key' => 'LTL', 'name' => 'Long-Term Low', 'color' => '#228b22'],
+                                ]],
+                            ];
+                        @endphp
+
+                        @foreach ($levelGroups as $group)
+                            <section data-chart-levels-group="{{ $group['title'] }}">
+                                <div class="flex items-center justify-between gap-2">
+                                    <span class="chart-prop-label">{{ $group['title'] }}</span>
+                                    <span class="text-[9px] font-bold tracking-wide text-slate-400 uppercase dark:text-slate-500">{{ $group['hint'] }}</span>
+                                </div>
+                                <div class="mt-1.5 space-y-1.5">
+                                    @foreach ($group['types'] as $type)
+                                        <div class="chart-level-row" data-chart-level-row="{{ $type['key'] }}">
+                                            <span class="chart-level-swatch" style="background-color: {{ $type['color'] }}"></span>
+                                            <div class="min-w-0 flex-1">
+                                                <div class="flex items-center gap-1.5">
+                                                    <span class="text-[11px] font-black tracking-wide text-slate-800 dark:text-slate-100">{{ $type['key'] }}</span>
+                                                    <span class="chart-level-count" data-chart-levels-count="{{ $type['key'] }}">0</span>
+                                                </div>
+                                                <p class="truncate text-[10px] font-medium text-slate-400 dark:text-slate-500">{{ $type['name'] }}</p>
+                                            </div>
+                                            <label class="chart-level-toggle" title="{{ $type['key'] }} marker">
+                                                <span>Mark</span>
+                                                <input type="checkbox" class="chart-prop-switch" data-chart-levels-mark="{{ $type['key'] }}" aria-label="Show {{ $type['key'] }} marker" checked />
+                                            </label>
+                                            <label class="chart-level-toggle" title="{{ $type['key'] }} line">
+                                                <span>Line</span>
+                                                <input type="checkbox" class="chart-prop-switch" data-chart-levels-line="{{ $type['key'] }}" aria-label="Show {{ $type['key'] }} line" checked />
+                                            </label>
+                                        </div>
+                                    @endforeach
+                                </div>
+                            </section>
+                        @endforeach
+
+                        <div class="flex items-center gap-2 border-t border-slate-100 pt-3 dark:border-slate-800">
+                            <button type="button" data-chart-levels-reset
+                                    class="flex h-8 flex-1 cursor-pointer items-center justify-center rounded-xl border border-slate-200 bg-white text-[11px] font-bold text-slate-600 transition hover:bg-slate-50 hover:text-slate-800 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-white">
+                                Reset defaults
+                            </button>
+                            <button type="button" @click="$store.popup.close('chart-levels')"
+                                    class="flex h-8 flex-1 cursor-pointer items-center justify-center rounded-xl bg-gradient-to-r from-sky-500 to-indigo-600 text-[11px] font-black text-white shadow-md shadow-sky-500/20 transition hover:brightness-105">
+                                Done
+                            </button>
+                        </div>
                     </div>
                 </x-popup>
             </div>

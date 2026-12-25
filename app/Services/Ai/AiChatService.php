@@ -6,6 +6,7 @@ use App\Models\AiConversation;
 use App\Models\AiMessage;
 use App\Models\User;
 use App\Services\Ai\Data\AiConfig;
+use App\Services\Chart\SwingLevelsService;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 
@@ -14,6 +15,7 @@ class AiChatService
     public function __construct(
         private readonly DeepSeekProvider $provider,
         private readonly AiSettingsService $settings,
+        private readonly SwingLevelsService $swingLevels,
     ) {}
 
     public function resolveConversation(User $user, ?int $conversationId = null): AiConversation
@@ -621,6 +623,29 @@ class AiChatService
 
         if (is_numeric($firstVisible) && is_numeric($lastVisible)) {
             $lines[] = '- Visible chart window: '.$this->formatTimestamp($firstVisible).' (time_epoch '.(int) $firstVisible.') → '.$this->formatTimestamp($lastVisible).' (time_epoch '.(int) $lastVisible.') UTC';
+        }
+
+        $swingLevels = $this->swingLevels->compute($candles);
+        $levelCounts = $this->swingLevels->summarize($swingLevels);
+        $lines[] = '- SMC swing levels (MQL5 SMC Visual Engine): '.count($swingLevels).' active'
+            .' — STH '.$levelCounts['STH'].' | STL '.$levelCounts['STL']
+            .' | ITH '.$levelCounts['ITH'].' | ITL '.$levelCounts['ITL']
+            .' | LTH '.$levelCounts['LTH'].' | LTL '.$levelCounts['LTL'];
+
+        if ($swingLevels !== []) {
+            $maxLevels = max(1, (int) config('ai.chat.max_swing_levels_in_context', 18));
+            $lines[] = '  Swing levels (oldest → newest; type @ price | time_epoch = swing candle | mitigation_epoch = first sweep, or latest candle if unmitigated):';
+
+            foreach (array_slice($swingLevels, -$maxLevels) as $level) {
+                $lines[] = sprintf(
+                    '  - %s @ %s | time_epoch %s → mitigation_epoch %s | %s',
+                    (string) $level['type'],
+                    $this->formatPrice($level['price'], $digits),
+                    (string) (int) $level['time'],
+                    (string) (int) $level['mitigation_time'],
+                    $level['broken'] ? 'swept' : 'unmitigated (extends to latest candle)',
+                );
+            }
         }
 
         $drawings = is_array($context['drawings'] ?? null) ? array_values($context['drawings']) : [];

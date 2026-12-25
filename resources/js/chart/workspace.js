@@ -11,6 +11,7 @@ import { DrawingEngine } from './drawings/engine';
 import { drawingColor } from './drawings/painter';
 import { distanceFromValue, formatMoney, normalizePositionSettings, positionMetrics, stopPriceFor, targetPriceFor, valueFromDistance } from './drawings/position';
 import { COLOR_PALETTE, DEFAULT_FONT_SIZE, FIB_LEVEL_LIMIT, FIB_MAX_LEVELS, FIB_MIN_LEVELS, clamp, coordinateRows, fibLevelsFor, isPositionTool, styleCapabilities, toolDef } from './drawings/tools';
+import { DEFAULT_SWING_LEVEL_SETTINGS, SWING_LEVEL_TYPES, computeSwingLevels, normalizeSwingLevelSettings, summarizeSwingLevels } from './indicators/swing-levels';
 import { InstrumentPicker } from './instrument-picker';
 import { MagicPromptBox } from './magic-prompt';
 import { QuoteLayer, QUOTE_PILL_EDGE } from './quote-layer';
@@ -33,6 +34,8 @@ const VIEWPORT_STORAGE_KEY = 'mijan:chart:viewport';
 const FAVORITES_STORAGE_KEY = 'mijan:chart:favorites';
 const CANVAS_SETTINGS_STORAGE_KEY = 'mijan:chart:canvas-settings';
 const CANVAS_SETTINGS_POPUP = 'chart-canvas-settings';
+const LEVELS_STORAGE_KEY = 'mijan:chart:levels';
+const LEVELS_POPUP = 'chart-levels';
 const DRAWINGS_POPUP = 'chart-drawings-list';
 const DRAWING_LIST_TOOL_LABELS = {
     trend_line: 'Trend line',
@@ -128,6 +131,15 @@ export class ChartWorkspace {
         this.rangeModeBtn = root.querySelector('[data-chart-range-tool-toggle]');
         this.rangeHintEl = root.querySelector('[data-chart-range-hint]');
         this.rangeMode = false;
+        this.levelsToggleBtn = root.querySelector('[data-chart-levels-toggle]');
+        this.levelsEnabledEl = root.querySelector('[data-chart-levels-enabled]');
+        this.levelsMarkInputs = Array.from(root.querySelectorAll('[data-chart-levels-mark]'));
+        this.levelsLineInputs = Array.from(root.querySelectorAll('[data-chart-levels-line]'));
+        this.levelsCountEls = Array.from(root.querySelectorAll('[data-chart-levels-count]'));
+        this.levelsSummaryEl = root.querySelector('[data-chart-levels-summary]');
+        this.levelsResetBtn = root.querySelector('[data-chart-levels-reset]');
+        this.levelsState = normalizeSwingLevelSettings(null);
+        this.swingLevels = [];
         this.fsExpandIcon = root.querySelector('[data-chart-fs-expand]');
         this.fsCollapseIcon = root.querySelector('[data-chart-fs-collapse]');
         this.volumeToggleBtn = root.querySelector('[data-chart-volume-toggle]');
@@ -317,6 +329,7 @@ export class ChartWorkspace {
         this.buildChart();
         this.setVolumeVisible(this.volumeVisible);
         this.initDrawingEngine();
+        this.initLevels();
         this.initDrawingProperties();
         this.initCanvasSettings();
         this.initInstrumentPicker();
@@ -972,6 +985,7 @@ export class ChartWorkspace {
 
             this.updateQuoteLines(payload.quote);
             this.applySeriesData();
+            this.refreshSwingLevels();
             this.focusRecent();
             this.setScrolledBack(false);
             this.renderLastLegend();
@@ -1024,6 +1038,7 @@ export class ChartWorkspace {
             this.trimmedOlder = false;
             this.liveEnabled = false;
             this.applySeriesData();
+            this.refreshSwingLevels();
             this.setScrolledBack(false);
             this.updateQuoteLines(null);
             this.renderLastLegend();
@@ -1247,6 +1262,7 @@ export class ChartWorkspace {
                 }
 
                 this.engine?.onCandlesChanged();
+                this.refreshSwingLevels();
             } else {
                 this.hasMore = false;
             }
@@ -1317,6 +1333,7 @@ export class ChartWorkspace {
                 }
 
                 this.engine?.onCandlesChanged();
+                this.refreshSwingLevels();
 
                 if (!this.trimmedNewer) {
                     this.updateCountdown();
@@ -1488,6 +1505,7 @@ export class ChartWorkspace {
             this.renderLastLegend();
         }
 
+        this.refreshSwingLevels();
         this.engine?.onCandlesChanged();
     }
 
@@ -1862,6 +1880,159 @@ export class ChartWorkspace {
             openCanvasSettings: (point) => this.openCanvasSettings(point),
             setQuickEditAnchor: (rect) => this.positionQuickEdit(rect),
         });
+    }
+
+    initLevels() {
+        this.levelsState = this.loadLevelsSettings();
+
+        this.levelsToggleBtn?.addEventListener('click', () => this.openLevelsPopup());
+
+        this.levelsEnabledEl?.addEventListener('change', () => {
+            this.updateLevelsState({ enabled: !!this.levelsEnabledEl.checked });
+        });
+
+        this.levelsMarkInputs.forEach((input) => {
+            input.addEventListener('change', () => {
+                const type = input.dataset.chartLevelsMark;
+
+                if (type) {
+                    this.updateLevelsState({ [type]: { mark: !!input.checked } });
+                }
+            });
+        });
+
+        this.levelsLineInputs.forEach((input) => {
+            input.addEventListener('change', () => {
+                const type = input.dataset.chartLevelsLine;
+
+                if (type) {
+                    this.updateLevelsState({ [type]: { line: !!input.checked } });
+                }
+            });
+        });
+
+        this.levelsResetBtn?.addEventListener('click', () => {
+            this.levelsState = normalizeSwingLevelSettings(DEFAULT_SWING_LEVEL_SETTINGS);
+            this.saveLevelsSettings();
+            this.syncLevelsPanel();
+            this.refreshSwingLevels();
+        });
+
+        this.onLevelsPopupClosed = (event) => {
+            if (event.detail === LEVELS_POPUP) {
+                this.levelsToggleBtn?.setAttribute('aria-expanded', 'false');
+            }
+        };
+
+        window.addEventListener('popup-closed', this.onLevelsPopupClosed);
+        this.syncLevelsPanel();
+        this.applyLevelsToChart();
+    }
+
+    loadLevelsSettings() {
+        try {
+            const raw = JSON.parse(window.localStorage.getItem(LEVELS_STORAGE_KEY) || 'null');
+
+            return normalizeSwingLevelSettings(raw);
+        } catch {
+            return normalizeSwingLevelSettings(null);
+        }
+    }
+
+    saveLevelsSettings() {
+        try {
+            window.localStorage.setItem(LEVELS_STORAGE_KEY, JSON.stringify(this.levelsState));
+        } catch {
+            // Storage unavailable — levels settings stay for this session.
+        }
+    }
+
+    openLevelsPopup() {
+        const store = window.Alpine?.store?.('popup');
+
+        if (!store) {
+            return;
+        }
+
+        this.syncLevelsPanel();
+        this.levelsToggleBtn?.setAttribute('aria-expanded', 'true');
+        store.open(LEVELS_POPUP);
+    }
+
+    updateLevelsState(patch) {
+        const next = { ...this.levelsState };
+
+        if (Object.prototype.hasOwnProperty.call(patch, 'enabled')) {
+            next.enabled = !!patch.enabled;
+        }
+
+        for (const item of SWING_LEVEL_TYPES) {
+            if (patch[item.key]) {
+                next[item.key] = { ...(next[item.key] || {}), ...patch[item.key] };
+            }
+        }
+
+        this.levelsState = normalizeSwingLevelSettings(next);
+        this.saveLevelsSettings();
+        this.syncLevelsPanel();
+        this.refreshSwingLevels();
+    }
+
+    syncLevelsPanel() {
+        if (this.levelsEnabledEl) {
+            this.levelsEnabledEl.checked = this.levelsState.enabled !== false;
+        }
+
+        for (const input of this.levelsMarkInputs) {
+            const type = input.dataset.chartLevelsMark;
+
+            if (type && this.levelsState[type]) {
+                input.checked = this.levelsState[type].mark !== false;
+            }
+        }
+
+        for (const input of this.levelsLineInputs) {
+            const type = input.dataset.chartLevelsLine;
+
+            if (type && this.levelsState[type]) {
+                input.checked = this.levelsState[type].line !== false;
+            }
+        }
+
+        this.syncLevelsSummary();
+    }
+
+    syncLevelsSummary() {
+        const enabled = this.levelsState.enabled !== false;
+        const counts = summarizeSwingLevels(this.swingLevels);
+
+        for (const el of this.levelsCountEls) {
+            const type = el.dataset.chartLevelsCount;
+
+            if (type && Object.prototype.hasOwnProperty.call(counts, type)) {
+                el.textContent = String(counts[type]);
+            }
+        }
+
+        if (this.levelsSummaryEl) {
+            this.levelsSummaryEl.textContent = enabled
+                ? `${this.swingLevels.length} levels · ${this.candles.length} loaded candles`
+                : `Levels hidden · ${this.candles.length} loaded candles`;
+        }
+    }
+
+    applyLevelsToChart() {
+        const enabled = this.levelsState?.enabled !== false;
+
+        this.levelsToggleBtn?.classList.toggle('is-active', enabled);
+        this.levelsToggleBtn?.setAttribute('aria-pressed', enabled ? 'true' : 'false');
+        this.engine?.setSwingLevels(enabled ? this.swingLevels : [], this.levelsState);
+        this.syncLevelsSummary();
+    }
+
+    refreshSwingLevels() {
+        this.swingLevels = this.levelsState?.enabled !== false ? computeSwingLevels(this.candles, 5000) : [];
+        this.applyLevelsToChart();
     }
 
     syncRangeMode(active, pinned = false) {
@@ -4618,6 +4789,11 @@ export class ChartWorkspace {
         if (this.onPopupClosed) {
             window.removeEventListener('popup-closed', this.onPopupClosed);
             this.onPopupClosed = null;
+        }
+
+        if (this.onLevelsPopupClosed) {
+            window.removeEventListener('popup-closed', this.onLevelsPopupClosed);
+            this.onLevelsPopupClosed = null;
         }
 
         if (this.onDrawingsPopupClosed) {

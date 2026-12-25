@@ -23,6 +23,7 @@ Route::middleware('auth')->prefix('chart/data')->name('chart.data.')->group(func
     Route::get('/instruments', [ChartDataController::class, 'instruments'])->name('instruments');
     Route::get('/search', [ChartDataController::class, 'search'])->name('search');
     Route::get('/candles', [ChartDataController::class, 'candles'])->name('candles');
+    Route::get('/levels', [ChartDataController::class, 'levels'])->name('levels');
     Route::get('/live', [ChartDataController::class, 'live'])->name('live');
 
     // Personal chart drawings (drawing engine persistence)

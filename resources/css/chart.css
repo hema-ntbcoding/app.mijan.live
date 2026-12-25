@@ -3056,3 +3056,111 @@ html.chart-fullscreen-lock body {
         padding: 1.5rem 1rem;
     }
 }
+.chart-levels-toggle.is-active {
+    border-color: rgb(14 165 233 / 0.5);
+    background-color: rgb(14 165 233 / 0.12);
+    color: #0369a1;
+}
+
+.dark .chart-levels-toggle.is-active {
+    border-color: rgb(56 189 248 / 0.4);
+    background-color: rgb(56 189 248 / 0.16);
+    color: #7dd3fc;
+}
+
+.chart-levels-panel {
+    padding-bottom: 0.25rem;
+}
+
+.chart-level-row {
+    display: flex;
+    align-items: center;
+    gap: 0.45rem;
+    border-radius: 0.9rem;
+    border: 1px solid #e2e8f0;
+    background: linear-gradient(180deg, #ffffff 0%, #f8fafc 100%);
+    padding: 0.45rem 0.55rem;
+    transition: border-color 0.16s ease, box-shadow 0.16s ease;
+}
+
+.chart-level-row:hover {
+    border-color: rgb(14 165 233 / 0.4);
+    box-shadow: 0 4px 14px rgb(15 23 42 / 0.06);
+}
+
+.dark .chart-level-row {
+    border-color: #334155;
+    background: linear-gradient(180deg, rgb(30 41 59 / 0.9) 0%, rgb(15 23 42 / 0.9) 100%);
+}
+
+.dark .chart-level-row:hover {
+    border-color: rgb(56 189 248 / 0.4);
+    box-shadow: 0 4px 14px rgb(0 0 0 / 0.25);
+}
+
+.chart-level-swatch {
+    width: 0.5rem;
+    height: 0.5rem;
+    flex-shrink: 0;
+    border-radius: 999px;
+    box-shadow: 0 0 0 2px #ffffff, 0 0 0 3px rgb(15 23 42 / 0.1);
+}
+
+.dark .chart-level-swatch {
+    box-shadow: 0 0 0 2px #1e293b, 0 0 0 3px rgb(255 255 255 / 0.12);
+}
+
+.chart-level-count {
+    display: inline-flex;
+    height: 1rem;
+    min-width: 1.15rem;
+    align-items: center;
+    justify-content: center;
+    border-radius: 999px;
+    background-color: #f1f5f9;
+    padding: 0 0.25rem;
+    font-size: 9px;
+    font-weight: 800;
+    line-height: 1;
+    color: #64748b;
+    font-variant-numeric: tabular-nums;
+}
+
+.dark .chart-level-count {
+    background-color: rgb(51 65 85 / 0.9);
+    color: #cbd5e1;
+}
+
+.chart-level-toggle {
+    display: flex;
+    flex-shrink: 0;
+    cursor: pointer;
+    align-items: center;
+    gap: 0.2rem;
+}
+
+.chart-level-toggle > span {
+    font-size: 8px;
+    font-weight: 800;
+    letter-spacing: 0.03em;
+    text-transform: uppercase;
+    color: #94a3b8;
+}
+
+.dark .chart-level-toggle > span {
+    color: #64748b;
+}
+
+.chart-levels-panel .chart-level-row .chart-prop-switch {
+    width: 2rem;
+    height: 1.125rem;
+}
+
+.chart-levels-panel .chart-level-row .chart-prop-switch::after {
+    width: 0.875rem;
+    height: 0.875rem;
+}
+
+.chart-levels-panel .chart-level-row .chart-prop-switch:checked::after {
+    transform: translateX(0.875rem);
+}

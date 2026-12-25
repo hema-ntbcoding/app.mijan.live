@@ -69,6 +69,53 @@ class ChartDataApiTest extends TestCase
         return $start;
     }
 
+    private function seedSwingFixture(Symbol $symbol): void
+    {
+        $highPeaks = [110, 120, 115, 130, 119, 125, 112];
+        $lowTroughs = [95, 90, 93, 85, 92, 88, 96];
+        $turning = [];
+
+        for ($k = 0; $k < 7; $k++) {
+            $turning[] = ['high' => (float) $highPeaks[$k], 'low' => (float) ($highPeaks[$k] - 2)];
+            $turning[] = ['high' => (float) ($lowTroughs[$k] + 3), 'low' => (float) $lowTroughs[$k]];
+        }
+
+        $bars = [0 => ['high' => 108.0, 'low' => 104.0]];
+
+        foreach ($turning as $t => $bar) {
+            $bars[1 + 2 * $t] = $bar;
+
+            if (isset($turning[$t + 1])) {
+                $next = $turning[$t + 1];
+                $bars[2 + 2 * $t] = [
+                    'high' => ($bar['high'] + $next['high']) / 2,
+                    'low' => ($bar['low'] + $next['low']) / 2,
+                ];
+            }
+        }
+
+        $bars[28] = ['high' => 104.0, 'low' => 100.0];
+        $bars[29] = ['high' => 104.0, 'low' => 100.0];
+        $start = CarbonImmutable::now('UTC')->startOfMinute()->subMinutes(29);
+
+        foreach ($bars as $i => $bar) {
+            MarketCandle::create([
+                'symbol_id' => $symbol->id,
+                'timeframe' => '1m',
+                'time' => $start->addMinutes($i)->format('Y-m-d H:i:s'),
+                'open' => $bar['low'],
+                'high' => $bar['high'],
+                'low' => $bar['low'],
+                'close' => $bar['high'],
+                'real_volume' => 10,
+                'trades_count' => 5,
+                'bid_ask_source' => BidAskSource::None,
+                'origin' => 'backfill',
+                'is_final' => true,
+            ]);
+        }
+    }
+
     private function dataset(array $attributes = [], ?User $user = null): ChartDataset
     {
         return app(DatasetService::class)->createAndGenerate(array_merge([
@@ -86,6 +133,38 @@ class ChartDataApiTest extends TestCase
     {
         $this->get(route('chart.data.instruments'))->assertRedirect(route('auth.login'));
         $this->getJson(route('chart.data.candles', ['instrument' => 'symbol:1', 'timeframe' => '5m']))->assertUnauthorized();
+        $this->getJson(route('chart.data.levels', ['instrument' => 'symbol:1', 'timeframe' => '5m']))->assertUnauthorized();
+    }
+
+    public function test_levels_endpoint_returns_smc_swing_levels_for_loaded_candles(): void
+    {
+        $btc = $this->btc();
+        $this->seedSwingFixture($btc);
+
+        $response = $this->actingAs($this->trader)->getJson(route('chart.data.levels', [
+            'instrument' => 'symbol:'.$btc->id,
+            'timeframe' => '1m',
+            'limit' => 30,
+        ]));
+
+        $response->assertOk()
+            ->assertJsonPath('timeframe', '1m')
+            ->assertJsonPath('total', 14)
+            ->assertJsonPath('candles', 30)
+            ->assertJsonPath('counts', ['STH' => 4, 'STL' => 4, 'ITH' => 2, 'ITL' => 2, 'LTH' => 1, 'LTL' => 1])
+            ->assertJsonStructure([
+                'instrument',
+                'levels' => [['type', 'time', 'price', 'mitigation_time', 'mitigationTime', 'broken', 'bar_index', 'barIndex']],
+                'counts',
+                'total',
+                'candles',
+            ]);
+
+        $levels = $response->json('levels');
+        $this->assertSame('STH', $levels[0]['type']);
+        $this->assertSame(110, $levels[0]['price']);
+        $this->assertSame(130, collect($levels)->firstWhere('type', 'LTH')['price']);
+        $this->assertFalse(collect($levels)->firstWhere('type', 'LTH')['broken']);
     }
 
     public function test_instruments_lists_symbols_timeframes_and_accessible_datasets_only(): void
@@ -332,6 +411,11 @@ class ChartDataApiTest extends TestCase
             'instrument' => 'symbol:'.$xau->id,
             'timeframe' => '1m',
             'limit' => 2,
+        ]))->assertStatus(422)->assertJsonValidationErrors('timeframe');
+
+        $this->actingAs($trader)->getJson(route('chart.data.levels', [
+            'instrument' => 'symbol:'.$xau->id,
+            'timeframe' => '1m',
         ]))->assertStatus(422)->assertJsonValidationErrors('timeframe');
     }
 

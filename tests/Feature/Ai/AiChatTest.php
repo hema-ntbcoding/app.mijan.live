@@ -5,6 +5,7 @@ namespace Tests\Feature\Ai;
 use App\Models\AiConversation;
 use App\Models\AiMessage;
 use App\Models\User;
+use App\Services\Ai\AiChatService;
 use App\Services\Ai\AiSettingsService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Http;
@@ -336,6 +337,7 @@ class AiChatTest extends TestCase
                 && str_contains($system, 'Timeframe: 5m')
                 && str_contains($system, 'H 805.25')
                 && str_contains($system, 'Resistance')
+                && str_contains($system, 'SMC swing levels (MQL5 SMC Visual Engine): 0 active')
                 && str_contains($system, 'time_epoch 1792900000')
                 && str_contains($system, '1792899700,')
                 && str_contains($system, '798.2,801,797.5,800.5,9000')
@@ -859,5 +861,63 @@ class AiChatTest extends TestCase
 
         $otherTrader = User::factory()->create(['role' => 'trader']);
         $this->actingAs($otherTrader)->postJson(route('ai.chat'), ['message' => 'Other user'])->assertOk();
+    }
+
+    public function test_chart_context_includes_detected_smc_swing_levels(): void
+    {
+        $base = 1700000000;
+        $highPeaks = [110, 120, 115, 130, 119, 125, 112];
+        $lowTroughs = [95, 90, 93, 85, 92, 88, 96];
+        $turning = [];
+
+        for ($k = 0; $k < 7; $k++) {
+            $turning[] = ['high' => (float) $highPeaks[$k], 'low' => (float) ($highPeaks[$k] - 2)];
+            $turning[] = ['high' => (float) ($lowTroughs[$k] + 3), 'low' => (float) $lowTroughs[$k]];
+        }
+
+        $bars = [0 => ['high' => 108.0, 'low' => 104.0]];
+
+        foreach ($turning as $t => $bar) {
+            $bars[1 + 2 * $t] = $bar;
+
+            if (isset($turning[$t + 1])) {
+                $next = $turning[$t + 1];
+                $bars[2 + 2 * $t] = [
+                    'high' => ($bar['high'] + $next['high']) / 2,
+                    'low' => ($bar['low'] + $next['low']) / 2,
+                ];
+            }
+        }
+
+        $bars[28] = ['high' => 104.0, 'low' => 100.0];
+        $bars[29] = ['high' => 104.0, 'low' => 100.0];
+        ksort($bars);
+
+        $candles = [];
+
+        foreach ($bars as $i => $bar) {
+            $candles[] = [
+                'time' => $base + $i * 60,
+                'open' => $bar['low'],
+                'high' => $bar['high'],
+                'low' => $bar['low'],
+                'close' => $bar['high'],
+                'volume' => 1,
+            ];
+        }
+
+        $service = app(AiChatService::class);
+        $method = new \ReflectionMethod($service, 'formatContext');
+        $method->setAccessible(true);
+        $text = $method->invoke($service, [
+            'instrument' => 'symbol:1',
+            'instrumentMeta' => ['code' => 'TEST'],
+            'timeframe' => '1m',
+            'digits' => 2,
+        ], $candles);
+
+        $this->assertStringContainsString('SMC swing levels (MQL5 SMC Visual Engine): 14 active — STH 4 | STL 4 | ITH 2 | ITL 2 | LTH 1 | LTL 1', $text);
+        $this->assertStringContainsString('- LTH @ 130 | time_epoch '.($base + 13 * 60).' → mitigation_epoch '.($base + 29 * 60).' | unmitigated', $text);
+        $this->assertStringContainsString('- STH @ 110 | time_epoch '.($base + 60).' → mitigation_epoch '.($base + 5 * 60).' | swept', $text);
     }
 }

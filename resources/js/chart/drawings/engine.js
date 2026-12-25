@@ -1,4 +1,5 @@
 import { createDrawing, createDrawingsBatch, deleteDrawing, deleteDrawingsBatch, fetchDrawings, updateDrawing } from '../api';
+import { paintSwingLevels } from '../indicators/swing-levels';
 import { distance, distanceToSegment, pointInEllipse, pointInRect, pointInRectBox, pointToPolyline } from './geometry';
 import { DrawingLayer } from './layer';
 import { TimePriceMapper, projectPoints } from './mapper';
@@ -76,6 +77,8 @@ export class DrawingEngine {
         this.pointerDown = null;
         this.rangeMode = false;
         this.measureDrag = null;
+        this.swingLevels = [];
+        this.swingLevelSettings = null;
         this.paneSize = { width: 0, height: 0 };
         this.hoverPoint = null;
         this.spaceHeld = false;
@@ -152,7 +155,15 @@ export class DrawingEngine {
         return this.loadingPromise || Promise.resolve();
     }
 
+    setSwingLevels(levels = [], settings = null) {
+        this.swingLevels = Array.isArray(levels) ? levels : [];
+        this.swingLevelSettings = settings;
+        this.redraw();
+    }
+
     resetForInstrument() {
+        this.swingLevels = [];
+        this.swingLevelSettings = null;
         this.disarmRangeMode();
         this.cancelDraft();
         this.closeTextEditor(true);
@@ -499,6 +510,10 @@ export class DrawingEngine {
             priceLabel: (price) => Number(price).toFixed(digits),
             timeLabel: (time) => this.formatTimeLabel(time),
         };
+
+        if (this.swingLevels.length > 0 && this.swingLevelSettings?.enabled !== false) {
+            paintSwingLevels(ctx, this.swingLevels, env, this.swingLevelSettings);
+        }
 
         for (const drawing of this.visibleDrawings()) {
             paintDrawing(ctx, drawing, env, { selected: drawing.id === this.selectedId });
