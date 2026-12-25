@@ -2768,8 +2768,13 @@ export class ChartWorkspace {
         }
 
         const limits = this.replayWidgetLimits();
-        const width = clamp(Number(geometry.width), limits.minWidth, limits.maxWidth);
-        const height = clamp(Number(geometry.height), limits.minHeight, limits.maxHeight);
+        const rawWidth = Number(geometry.width) || limits.minWidth;
+        const rawHeight = Number(geometry.height) || limits.minHeight;
+        const ratio = rawWidth / rawHeight;
+        const maxWidth = Math.max(1, Math.min(limits.maxWidth, limits.maxHeight * ratio));
+        const minWidth = Math.min(Math.max(limits.minWidth, limits.minHeight * ratio), maxWidth);
+        const width = clamp(rawWidth, minWidth, maxWidth);
+        const height = width / ratio;
         const left = clamp(Number(geometry.left), 6, Math.max(6, limits.containerWidth - width - 6));
         const top = clamp(Number(geometry.top), 6, Math.max(6, limits.containerHeight - height - 6));
         const next = {
@@ -2785,6 +2790,8 @@ export class ChartWorkspace {
         el.style.bottom = 'auto';
         el.style.width = `${next.width}px`;
         el.style.height = `${next.height}px`;
+        el.style.minWidth = '0';
+        el.style.minHeight = '0';
         el.style.maxWidth = 'none';
         el.style.maxHeight = 'none';
         el.style.transform = 'none';
@@ -2824,6 +2831,8 @@ export class ChartWorkspace {
         el.style.bottom = '';
         el.style.width = '';
         el.style.height = '';
+        el.style.minWidth = '';
+        el.style.minHeight = '';
         el.style.maxWidth = '';
         el.style.maxHeight = '';
         el.style.transform = '';
@@ -2988,14 +2997,19 @@ export class ChartWorkspace {
         event.stopPropagation();
 
         const applied = this.applyReplayWidgetGeometry(geometry) || geometry;
+        const limits = this.replayWidgetLimits();
+        const bottomGap = limits.containerHeight - (applied.top + applied.height);
+        // Bottom-docked widgets grow upward so aspect-locked resize is not blocked by the container edge.
         this.replayWidgetResize = {
             pointerId: event.pointerId,
             startX: event.clientX,
             startY: event.clientY,
             startLeft: applied.left,
             startTop: applied.top,
+            startBottom: applied.top + applied.height,
             startWidth: applied.width,
             startHeight: applied.height,
+            anchorBottom: bottomGap <= 24,
             last: null,
         };
         el.classList.add('is-resizing');
@@ -3017,17 +3031,31 @@ export class ChartWorkspace {
         event.preventDefault();
 
         const limits = this.replayWidgetLimits();
-        const maxWidth = Math.max(200, Math.min(REPLAY_WIDGET_MAX_WIDTH, limits.containerWidth - resize.startLeft - 6));
-        const maxHeight = Math.max(70, Math.min(REPLAY_WIDGET_MAX_HEIGHT, limits.containerHeight - resize.startTop - 6));
-        const minWidth = Math.min(REPLAY_WIDGET_MIN_WIDTH, maxWidth);
-        const minHeight = Math.min(REPLAY_WIDGET_MIN_HEIGHT, maxHeight);
-        const width = clamp(resize.startWidth + (event.clientX - resize.startX), minWidth, maxWidth);
-        const height = clamp(resize.startHeight + (event.clientY - resize.startY), minHeight, maxHeight);
+        const ratio = resize.startWidth / resize.startHeight;
+        const deltaX = event.clientX - resize.startX;
+        const deltaY = event.clientY - resize.startY;
+        const relativeX = Math.abs(deltaX) / resize.startWidth;
+        const relativeY = Math.abs(deltaY) / resize.startHeight;
+        const targetWidth = relativeY > relativeX
+            ? (resize.startHeight + deltaY) * ratio
+            : resize.startWidth + deltaX;
+        const maxWidthByHorizontal = Math.max(1, limits.containerWidth - resize.startLeft - 6);
+        const maxHeightByVertical = Math.max(
+            1,
+            resize.anchorBottom ? resize.startBottom - 6 : limits.containerHeight - resize.startTop - 6,
+        );
+        const maxWidth = Math.max(1, Math.min(REPLAY_WIDGET_MAX_WIDTH, maxWidthByHorizontal, maxHeightByVertical * ratio));
+        const minWidth = Math.min(Math.max(limits.minWidth, limits.minHeight * ratio), maxWidth);
+        const width = clamp(targetWidth, minWidth, maxWidth);
+        const height = width / ratio;
+        const top = resize.anchorBottom ? Math.max(6, resize.startBottom - height) : resize.startTop;
 
+        el.style.left = `${resize.startLeft}px`;
+        el.style.top = `${top}px`;
         el.style.width = `${width}px`;
         el.style.height = `${height}px`;
         this.updateReplayWidgetScale();
-        resize.last = { width, height };
+        resize.last = { top, width, height };
     }
 
     handleReplayWidgetResizeEnd(event) {
@@ -3053,7 +3081,7 @@ export class ChartWorkspace {
         if (resize?.last) {
             this.writeReplayWidgetGeometry({
                 left: Math.round(resize.startLeft * 100) / 100,
-                top: Math.round(resize.startTop * 100) / 100,
+                top: Math.round(resize.last.top * 100) / 100,
                 width: Math.round(resize.last.width * 100) / 100,
                 height: Math.round(resize.last.height * 100) / 100,
             });
