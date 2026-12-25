@@ -1085,6 +1085,7 @@ class AiChatTest extends TestCase
         $this->assertSame(['FVG_BULL', 'FVG_BEAR', 'IFVG_BULL', 'IFVG_BEAR', 'VOL_IMB'], $fvg['parameters']['properties']['types']['items']['enum']);
         $this->assertStringContainsString('EXACT MQL-parity chart FVG algorithm', $fvg['description']);
         $this->assertStringContainsString('unused_only:true only when the user asks', $fvg['description']);
+        $this->assertStringContainsString('Requires FVG feature permission', $fvg['description']);
 
         $swings = $definitions['scan_swings']['function'];
         $this->assertSame(50, $swings['parameters']['properties']['count']['maximum']);
@@ -1092,13 +1093,16 @@ class AiChatTest extends TestCase
         $this->assertArrayNotHasKey('pivot_strength', $swings['parameters']['properties']);
         $this->assertStringContainsString('EXACT chart Levels algorithm', $swings['description']);
         $this->assertStringContainsString('exact 300-candle server window', $swings['description']);
+        $this->assertStringContainsString('Requires Levels feature permission', $swings['description']);
 
         $blocks = $definitions['scan_blocks']['function'];
         $this->assertSame(50, $blocks['parameters']['properties']['count']['maximum']);
         $this->assertSame(['OB_BULL', 'OB_BEAR', 'BREAKER_BULL', 'BREAKER_BEAR', 'REJECT_BULL', 'REJECT_BEAR'], $blocks['parameters']['properties']['types']['items']['enum']);
         $this->assertStringContainsString('EXACT MQL-parity chart Blocks algorithm', $blocks['description']);
+        $this->assertStringContainsString('Requires Blocks feature permission', $blocks['description']);
 
         $this->assertSame(20, $definitions['scan_levels']['function']['parameters']['properties']['count_per_side']['maximum']);
+        $this->assertStringContainsString('Requires Levels feature permission', $definitions['scan_levels']['function']['description']);
         $this->assertSame(20, $definitions['scan_candle_patterns']['function']['parameters']['properties']['count']['maximum']);
 
         $guide = AiToolCatalog::systemGuide();
@@ -1107,6 +1111,8 @@ class AiChatTest extends TestCase
         $this->assertStringContainsString('scan_blocks', $guide);
         $this->assertStringContainsString('types:["STH","STL"]', $guide);
         $this->assertStringContainsString('count:10', $guide);
+        $this->assertStringContainsString('Feature permissions are mandatory', $guide);
+        $this->assertStringContainsString('do not retry with another marking tool', $guide);
     }
 
     public function test_format_context_includes_indicator_replay_and_custom_timeframe_state(): void

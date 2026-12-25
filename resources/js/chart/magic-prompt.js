@@ -1210,6 +1210,12 @@ export class MagicPromptBox {
         return { candles, sourceTimeframe: String(payload.timeframe || canonical), crossTimeframe: true };
     }
 
+    requireFeatureAccess(feature, label) {
+        if (this.workspace?.isFeatureAllowed && !this.workspace.isFeatureAllowed(feature)) {
+            throw new Error(`${label} feature is not enabled for this account. Permission required — ${label} scanning/marking is not allowed.`);
+        }
+    }
+
     createTypingRow() {
         const row = document.createElement('div');
         row.className = 'ai-msg ai-msg--assistant ai-msg--typing';
@@ -1710,6 +1716,7 @@ export class MagicPromptBox {
             }
 
             case 'scan_fvgs': {
+                this.requireFeatureAccess('fvg', 'FVG');
                 const { candles, sourceTimeframe, crossTimeframe } = await this.collectCandlesForScan(args);
 
                 if (candles.length < 5) {
@@ -1872,6 +1879,7 @@ export class MagicPromptBox {
             }
 
             case 'scan_blocks': {
+                this.requireFeatureAccess('blocks', 'Blocks');
                 const { candles, sourceTimeframe, crossTimeframe } = await this.collectCandlesForScan(args);
 
                 if (candles.length < 14) {
@@ -2030,6 +2038,7 @@ export class MagicPromptBox {
             }
 
             case 'scan_swings': {
+                this.requireFeatureAccess('levels', 'Levels');
                 const { candles, sourceTimeframe, crossTimeframe } = await this.collectCandlesForScan(args);
 
                 if (candles.length < 5) {
@@ -2130,6 +2139,7 @@ export class MagicPromptBox {
             }
 
             case 'scan_levels': {
+                this.requireFeatureAccess('levels', 'Levels');
                 const { candles, sourceTimeframe, crossTimeframe } = await this.collectCandlesForScan(args);
 
                 if (candles.length < 5) {
