@@ -25,14 +25,14 @@
              data-chart-config="{{ json_encode($chartConfig) }}"
              class="chart-workspace relative flex min-h-0 flex-1 flex-col overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-900">
 
-            {{-- Toolbar: single-row strip — scrolls horizontally on narrow screens with prev / next arrows (shown only when it overflows) --}}
-            <div data-chart-toolbar class="flex items-center gap-1 border-b border-slate-200/80 px-1.5 py-1.5 sm:px-2 dark:border-slate-800">
+            {{-- Toolbar: primary chart controls + adaptive indicator strip (same row when space allows, separate left-aligned header row below otherwise) --}}
+            <div data-chart-toolbar class="chart-toolbar flex flex-wrap items-center gap-x-1 gap-y-1.5 border-b border-slate-200/80 px-1.5 py-1.5 sm:px-2 dark:border-slate-800">
                 <button type="button" data-chart-toolbar-prev aria-label="Previous toolbar item" title="Previous"
                         class="hidden h-7 w-6 shrink-0 cursor-pointer items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-500 transition hover:bg-slate-100 hover:text-slate-800 disabled:cursor-not-allowed disabled:opacity-40 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-100">
                     <svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.5 6l-6 6 6 6" /></svg>
                 </button>
 
-                <div data-chart-toolbar-scroll class="chart-toolbar-scroll relative flex min-w-0 flex-1 flex-nowrap items-center gap-1.5 overflow-x-auto">
+                <div data-chart-toolbar-scroll class="chart-toolbar-main chart-toolbar-scroll relative flex min-w-0 flex-nowrap items-center gap-1.5 overflow-x-auto">
                 {{-- Instrument button: only the selected symbol + search icon → opens the x-popup drawer below --}}
                 <div data-chart-instrument-picker data-chart-toolbar-item class="min-w-0 shrink-0">
                     <button type="button" data-chart-instrument-trigger aria-haspopup="dialog" aria-expanded="false" aria-label="Chart instrument: {{ $defaultInstrumentLabel }}" title="Instrument: {{ $defaultInstrumentLabel }} — click to change"
@@ -86,6 +86,12 @@
                 </div>
                 </div>
 
+                <button type="button" data-chart-toolbar-next aria-label="Next toolbar item" title="Next"
+                        class="hidden h-7 w-6 shrink-0 cursor-pointer items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-500 transition hover:bg-slate-100 hover:text-slate-800 disabled:cursor-not-allowed disabled:opacity-40 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-100">
+                    <svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9.5 6l6 6-6 6" /></svg>
+                </button>
+
+                <div data-chart-toolbar-indicators class="chart-toolbar-indicators flex items-center gap-1.5">
                 <button type="button" data-chart-levels-toggle data-chart-toolbar-item aria-haspopup="dialog" aria-expanded="false" aria-controls="chart-levels-popup" aria-pressed="false" aria-label="Levels indicator" title="Levels — SMC swing levels (STH/STL, ITH/ITL, LTH/LTL)"
                         class="chart-levels-toggle flex h-7 shrink-0 cursor-pointer items-center justify-center gap-1 rounded-lg border border-slate-200 px-1.5 text-[10px] leading-none font-black tracking-wide text-slate-500 transition hover:bg-slate-100 hover:text-slate-800 dark:border-slate-700 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-100">
                     <svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 3 7.5 12 12l9-4.5L12 3Z" /><path d="m3 12 9 4.5 9-4.5" /><path d="m3 16.5 9 4.5 9-4.5" /></svg>
@@ -109,11 +115,7 @@
                     <svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 4.5v15l14-7.5-14-7.5Z" /></svg>
                     <span>Replay</span>
                 </button>
-
-                <button type="button" data-chart-toolbar-next aria-label="Next toolbar item" title="Next"
-                        class="hidden h-7 w-6 shrink-0 cursor-pointer items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-500 transition hover:bg-slate-100 hover:text-slate-800 disabled:cursor-not-allowed disabled:opacity-40 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-100">
-                    <svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9.5 6l6 6-6 6" /></svg>
-                </button>
+                </div>
             </div>
 
             {{-- OHLC legend strip — single line directly under the header toolbar (toggle from the toolbar OHLC button) --}}

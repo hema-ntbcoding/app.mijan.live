@@ -258,7 +258,9 @@ export class ChartWorkspace {
         this.favoritesDrag = null;
         this.onFavoritesDragMove = null;
         this.onFavoritesDragEnd = null;
+        this.toolbarEl = root.querySelector('[data-chart-toolbar]');
         this.toolbarScrollEl = root.querySelector('[data-chart-toolbar-scroll]');
+        this.toolbarIndicatorsEl = root.querySelector('[data-chart-toolbar-indicators]');
         this.toolbarPrevBtn = root.querySelector('[data-chart-toolbar-prev]');
         this.toolbarNextBtn = root.querySelector('[data-chart-toolbar-next]');
         this.onToolbarResize = null;
@@ -546,7 +548,10 @@ export class ChartWorkspace {
 
         if (typeof ResizeObserver !== 'undefined') {
             this.canvasResizeObserver = new ResizeObserver(() => {
-                window.requestAnimationFrame(() => this.updateTimezonePosition());
+                window.requestAnimationFrame(() => {
+                    this.updateTimezonePosition();
+                    this.updateToolbarScroll();
+                });
             });
             this.canvasResizeObserver.observe(this.canvasEl);
         }
@@ -6525,22 +6530,25 @@ export class ChartWorkspace {
      */
     updateToolbarScroll() {
         const el = this.toolbarScrollEl;
+        const bar = this.toolbarEl || el?.parentElement;
+        const indicators = this.toolbarIndicatorsEl;
 
-        if (!el || !this.toolbarPrevBtn || !this.toolbarNextBtn) {
+        if (!el || !bar || !this.toolbarPrevBtn || !this.toolbarNextBtn) {
             return;
         }
 
-        const bar = el.parentElement;
-        let inner = el.clientWidth;
+        const wrapped = !!indicators
+            && (indicators.getBoundingClientRect().top - el.getBoundingClientRect().top > 4);
+        bar.classList.toggle('is-wrapped', wrapped);
 
-        if (bar) {
-            const cs = getComputedStyle(bar);
-            inner = bar.clientWidth - (parseFloat(cs.paddingLeft) || 0) - (parseFloat(cs.paddingRight) || 0);
-        }
-
+        const cs = getComputedStyle(bar);
+        const gap = parseFloat(cs.columnGap) || parseFloat(cs.gap) || 0;
+        const inner = Math.max(0, bar.clientWidth - (parseFloat(cs.paddingLeft) || 0) - (parseFloat(cs.paddingRight) || 0));
+        const indicatorsWidth = wrapped || !indicators ? 0 : indicators.offsetWidth + gap;
+        const available = Math.max(0, inner - indicatorsWidth);
         const items = this.toolbarItems();
         const contentWidth = items.reduce((max, item) => Math.max(max, item.offsetLeft + item.offsetWidth), 0);
-        const overflowing = contentWidth > inner + 1;
+        const overflowing = contentWidth > available + 1;
 
         [this.toolbarPrevBtn, this.toolbarNextBtn].forEach((btn) => {
             btn.classList.toggle('hidden', !overflowing);

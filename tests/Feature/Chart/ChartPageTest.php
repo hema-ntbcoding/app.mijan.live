@@ -182,6 +182,8 @@ class ChartPageTest extends TestCase
             ->assertSee('data-chart-toolbar-prev', false)
             ->assertSee('data-chart-toolbar-next', false)
             ->assertSee('data-chart-toolbar-scroll', false)
+            ->assertSee('data-chart-toolbar-indicators', false)
+            ->assertSee('chart-toolbar-main', false)
             ->assertSee('data-chart-toolbar-item', false)
             ->assertSee('data-chart-legend-toggle', false)
             ->assertSee('chart-legend-bar', false)
