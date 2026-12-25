@@ -56,6 +56,7 @@ class ChartPageTest extends TestCase
 
         $css = file_get_contents(resource_path('css/chart.css'));
         $this->assertStringContainsString('html[data-draw-dock-collapsed] .chart-draw-dock', $css);
+        $this->assertStringContainsString("bottom: 2.25rem;\n    --tw-translate-x: 0px;\n    --tw-translate-y: 0px;", str_replace("\r\n", "\n", $css));
         $this->assertStringContainsString('html[data-draw-dock-collapsed] .chart-dock-scroll', $css);
         $this->assertStringContainsString('html[data-draw-dock-collapsed] [data-chart-dock-collapse-icon]', $css);
         $this->assertStringContainsString('html[data-draw-dock-collapsed] [data-chart-dock-expand-icon]', $css);

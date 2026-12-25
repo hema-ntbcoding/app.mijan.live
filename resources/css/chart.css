@@ -371,14 +371,16 @@ html.chart-fullscreen-lock body {
     overscroll-behavior: contain;
 }
 
-/* Collapsed dock: single toggle button parked bottom-left (above the time axis,
-   mirroring the Auto / Free view controls on the right) so it never covers the
-   middle of the chart. */
+/* Collapsed dock: single toggle button parked bottom-left, aligned on the same
+   baseline as the bottom-right Mijan AI mascot (both 36px from the chart bottom).
+   Reset Tailwind's -translate-y-1/2 via its CSS variables so the dock is not
+   lifted half its height above the mascot line. */
 .chart-draw-dock.is-collapsed,
 html[data-draw-dock-collapsed] .chart-draw-dock {
     top: auto;
-    bottom: 2.125rem;
-    translate: none;
+    bottom: 2.25rem;
+    --tw-translate-x: 0px;
+    --tw-translate-y: 0px;
     transform: none;
 }
 
