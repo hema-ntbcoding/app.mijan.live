@@ -62,6 +62,8 @@ class ChartPageTest extends TestCase
             ->assertSee('data-chart-prop-text-align="center"', false)
             ->assertSee('data-chart-prop-text-align="right"', false)
             ->assertSee('data-chart-canvas-settings', false)
+            ->assertSee('data-chart-canvas-settings-toggle', false)
+            ->assertSee('aria-label="Open canvas settings"', false)
             ->assertSee('data-chart-canvas-setting="showTimer"', false)
             ->assertSee('data-chart-canvas-setting="showSpread"', false)
             ->assertSee('data-chart-canvas-setting="showAsk"', false)

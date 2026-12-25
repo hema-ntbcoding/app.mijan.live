@@ -124,6 +124,7 @@ export class ChartWorkspace {
         this.historyLoadingLabelEl = root.querySelector('[data-chart-history-loading-label]');
         this.errorEl = root.querySelector('[data-chart-error]');
         this.fsButton = root.querySelector('[data-chart-fullscreen]');
+        this.canvasSettingsBtn = root.querySelector('[data-chart-canvas-settings-toggle]');
         this.fsExpandIcon = root.querySelector('[data-chart-fs-expand]');
         this.fsCollapseIcon = root.querySelector('[data-chart-fs-collapse]');
         this.volumeToggleBtn = root.querySelector('[data-chart-volume-toggle]');
@@ -738,6 +739,7 @@ export class ChartWorkspace {
 
     bindEvents() {
         this.fsButton?.addEventListener('click', () => this.toggleFullscreen());
+        this.canvasSettingsBtn?.addEventListener('click', () => this.openCanvasSettings());
         this.volumeToggleBtn?.addEventListener('click', () => this.toggleVolume());
         this.legendToggleBtn?.addEventListener('click', () => this.toggleLegend());
         this.toolbarPrevBtn?.addEventListener('click', () => this.stepToolbar(-1));

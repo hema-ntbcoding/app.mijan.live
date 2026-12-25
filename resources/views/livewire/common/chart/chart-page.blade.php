@@ -68,6 +68,11 @@
                         <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20v-6M9 20V9M14 20v-8M19 20V5" /><path d="M3 20h18" /></svg>
                     </button>
 
+                    <button type="button" data-chart-canvas-settings-toggle data-chart-toolbar-item aria-haspopup="dialog" aria-label="Open canvas settings" title="Canvas settings"
+                            class="flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-lg border border-slate-200 text-slate-500 transition hover:bg-slate-100 hover:text-slate-800 dark:border-slate-700 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-100">
+                        <x-heroicon-o-adjustments-horizontal class="h-4 w-4" />
+                    </button>
+
                     <button type="button" data-chart-fullscreen data-chart-toolbar-item aria-label="Toggle fullscreen" title="Toggle fullscreen"
                             class="flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-lg border border-slate-200 text-slate-500 transition hover:bg-slate-100 hover:text-slate-800 dark:border-slate-700 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-100">
                         <span data-chart-fs-expand class="flex items-center"><x-heroicon-o-arrows-pointing-out class="h-4 w-4" /></span>
@@ -574,7 +579,7 @@
                 </x-popup>
             </div>
 
-            {{-- Canvas settings: opened by right-clicking the chart (browser context menu disabled) --}}
+            {{-- Canvas settings: opened from the header settings icon or by right-clicking the chart (browser context menu disabled) --}}
             <div data-chart-canvas-settings>
                 <x-popup name="chart-canvas-settings" :drawer="true" :mobile-sheet="true" size="sm" :title="false" :closable="false">
                     <x-slot:header>
@@ -599,7 +604,7 @@
                                 <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 3.5h6a2 2 0 0 1 2 2V9h3.5a2 2 0 0 1 2 2v2a2 2 0 0 1-2 2H17v3.5a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2V15H3.5a2 2 0 0 1-2-2v-2a2 2 0 0 1 2-2H7V5.5a2 2 0 0 1 2-2Z" /><path d="M12 9v6M9 12h6" /></svg>
                             </span>
                             <div class="min-w-0">
-                                <p class="text-[11px] font-bold text-slate-700 dark:text-slate-200">Right-click opens canvas settings</p>
+                                <p class="text-[11px] font-bold text-slate-700 dark:text-slate-200">Header icon or right-click opens canvas settings</p>
                                 <p class="mt-0.5 text-[10px] font-medium text-slate-400 dark:text-slate-500">Changes save automatically on this device.</p>
                             </div>
                         </div>
