@@ -22,6 +22,7 @@ import {
 
 const BRUSH_LIMIT = 400;
 const MAX_ACTIONS = 60;
+const MEASURE_HOLD_MS = 420;
 /** Space + <key> tool shortcuts — places the drawing right under the cursor. */
 const TOOL_SHORTCUTS = {
     b: 'long_position',
@@ -75,6 +76,7 @@ export class DrawingEngine {
         this.pointerDown = null;
         this.pendingMeasure = null;
         this.measureDrag = null;
+        this.measureHoldTimer = null;
         this.paneSize = { width: 0, height: 0 };
         this.hoverPoint = null;
         this.spaceHeld = false;
@@ -1285,6 +1287,22 @@ export class DrawingEngine {
         window.addEventListener('pointermove', this.onWindowMove, true);
         window.addEventListener('pointerup', this.onWindowUp, true);
         window.addEventListener('pointercancel', this.onWindowCancel, true);
+
+        this.clearMeasureHoldTimer();
+        this.measureHoldTimer = window.setTimeout(() => {
+            this.measureHoldTimer = null;
+
+            const pending = this.pendingMeasure;
+
+            if (!pending || this.measureDrag || this.destroyed) {
+                return;
+            }
+
+            this.pendingMeasure = null;
+            this.measureDrag = { pointerId: pending.pointerId, origin: pending.origin, current: pending.origin };
+            this.host.setChartInteraction?.(false);
+            this.redraw();
+        }, MEASURE_HOLD_MS);
     }
 
     handleMeasureMove(event) {
@@ -1296,33 +1314,11 @@ export class DrawingEngine {
             }
 
             const point = this.localPoint(event);
-            const dx = point.x - pending.startX;
-            const dy = point.y - pending.startY;
 
-            if (Math.hypot(dx, dy) < 8) {
-                return;
-            }
-
-            // Vertical-ish drags become a live crosshair ruler in both Auto and Free modes; horizontal drags keep panning.
-            if (Math.abs(dy) < Math.abs(dx) * 0.65) {
+            // Moving before the hold completes is a normal pan/drag — never show a measure box.
+            if (Math.hypot(point.x - pending.startX, point.y - pending.startY) >= 8) {
                 this.clearPendingMeasure();
-
-                return;
             }
-
-            const dataPoint = this.toData(point.x, point.y);
-
-            if (!dataPoint) {
-                this.clearPendingMeasure();
-
-                return;
-            }
-
-            this.pendingMeasure = null;
-            this.measureDrag = { pointerId: event.pointerId, origin: pending.origin, current: dataPoint };
-            this.host.setChartInteraction?.(false);
-            event.preventDefault?.();
-            this.redraw();
 
             return;
         }
@@ -1363,6 +1359,7 @@ export class DrawingEngine {
 
         const wasActive = !!drag;
 
+        this.clearMeasureHoldTimer();
         this.pendingMeasure = null;
         this.measureDrag = null;
         this.detachWindowDrag();
@@ -1373,11 +1370,19 @@ export class DrawingEngine {
         }
     }
 
+    clearMeasureHoldTimer() {
+        if (this.measureHoldTimer !== null) {
+            window.clearTimeout(this.measureHoldTimer);
+            this.measureHoldTimer = null;
+        }
+    }
+
     clearPendingMeasure() {
         if (!this.pendingMeasure) {
             return;
         }
 
+        this.clearMeasureHoldTimer();
         this.pendingMeasure = null;
 
         if (!this.drag && !this.measureDrag) {
@@ -1386,12 +1391,13 @@ export class DrawingEngine {
     }
 
     cancelMeasure() {
-        if (!this.pendingMeasure && !this.measureDrag) {
+        if (!this.pendingMeasure && !this.measureDrag && this.measureHoldTimer === null) {
             return;
         }
 
         const wasActive = !!this.measureDrag;
 
+        this.clearMeasureHoldTimer();
         this.pendingMeasure = null;
         this.measureDrag = null;
         this.detachWindowDrag();
