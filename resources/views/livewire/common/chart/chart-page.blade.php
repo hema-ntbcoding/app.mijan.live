@@ -68,6 +68,11 @@
                         <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20v-6M9 20V9M14 20v-8M19 20V5" /><path d="M3 20h18" /></svg>
                     </button>
 
+                    <button type="button" data-chart-range-tool-toggle data-chart-toolbar-item aria-pressed="false" aria-label="Range measure mode" title="Range measure mode — drag on chart to measure"
+                            class="chart-range-toggle flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-lg border border-slate-200 text-slate-500 transition hover:bg-slate-100 hover:text-slate-800 dark:border-slate-700 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-100">
+                        <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="6.5" width="16" height="11" rx="1.5" /><path d="M8 10l-2 2 2 2M16 10l2 2-2 2" /></svg>
+                    </button>
+
                     <button type="button" data-chart-canvas-settings-toggle data-chart-toolbar-item aria-haspopup="dialog" aria-label="Open canvas settings" title="Canvas settings"
                             class="flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-lg border border-slate-200 text-slate-500 transition hover:bg-slate-100 hover:text-slate-800 dark:border-slate-700 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-100">
                         <x-heroicon-o-adjustments-horizontal class="h-4 w-4" />
@@ -95,6 +100,8 @@
             {{-- Chart canvas --}}
             <div class="relative min-h-0 flex-1">
                 <div data-chart-canvas class="absolute inset-0"></div>
+
+                <div data-chart-range-hint class="pointer-events-none absolute top-2 left-1/2 z-20 hidden -translate-x-1/2 rounded-full border border-blue-200/80 bg-white/95 px-2.5 py-1 text-[10px] font-bold whitespace-nowrap text-blue-700 shadow-sm backdrop-blur-sm dark:border-blue-500/30 dark:bg-slate-900/95 dark:text-blue-300">Range mode · drag on chart to measure</div>
 
                 {{-- Drawing tools dock (left side) — toggleable, scrolls when it overflows --}}
                 <div data-chart-draw-dock

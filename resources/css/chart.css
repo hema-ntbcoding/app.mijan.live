@@ -146,17 +146,23 @@ html.chart-fullscreen-lock body {
 }
 
 .chart-volume-toggle.is-active,
-.chart-legend-toggle.is-active {
+.chart-legend-toggle.is-active,
+.chart-range-toggle.is-active {
     border-color: rgb(16 185 129 / 0.5);
     background-color: rgb(16 185 129 / 0.12);
     color: #047857;
 }
 
 .dark .chart-volume-toggle.is-active,
-.dark .chart-legend-toggle.is-active {
+.dark .chart-legend-toggle.is-active,
+.dark .chart-range-toggle.is-active {
     border-color: rgb(16 185 129 / 0.4);
     background-color: rgb(16 185 129 / 0.16);
     color: #6ee7b7;
+}
+
+.chart-workspace.is-range-mode [data-chart-canvas] canvas {
+    cursor: crosshair;
 }
 
 /* ==========================================================================

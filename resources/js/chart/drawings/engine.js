@@ -22,11 +22,6 @@ import {
 
 const BRUSH_LIMIT = 400;
 const MAX_ACTIONS = 60;
-const MEASURE_HOLD_MS = 420;
-const MEASURE_TAP_MAX_MS = 280;
-const MEASURE_DOUBLE_TAP_MS = 360;
-const MEASURE_DOUBLE_TAP_RADIUS = 28;
-const MEASURE_MOUSE_THRESHOLD = 3;
 const MEASURE_DRAG_THRESHOLD = 6;
 /** Space + <key> tool shortcuts — places the drawing right under the cursor. */
 const TOOL_SHORTCUTS = {
@@ -79,11 +74,8 @@ export class DrawingEngine {
         this.draft = null;
         this.drag = null;
         this.pointerDown = null;
-        this.pendingMeasure = null;
-        this.mouseMeasure = null;
-        this.lastMeasureTap = null;
+        this.rangeMode = false;
         this.measureDrag = null;
-        this.measureHoldTimer = null;
         this.paneSize = { width: 0, height: 0 };
         this.hoverPoint = null;
         this.spaceHeld = false;
@@ -161,6 +153,7 @@ export class DrawingEngine {
     }
 
     resetForInstrument() {
+        this.disarmRangeMode();
         this.cancelDraft();
         this.closeTextEditor(true);
         this.cancelDrag();
@@ -176,6 +169,7 @@ export class DrawingEngine {
     }
 
     onTimeframeChange() {
+        this.disarmRangeMode();
         this.cancelDraft();
         this.cancelMeasure();
         this.closeTextEditor(true);
@@ -566,14 +560,11 @@ export class DrawingEngine {
             labels.push({ price: Math.round(value * 1e8) / 1e8, color });
         };
 
-        if (this.measureDrag) {
+        if (this.measureDrag?.hasEndpoint) {
             const measureColor = this.measureDrag.current.price >= this.measureDrag.origin.price ? '#10b981' : '#f43f5e';
 
             push(this.measureDrag.origin.price, measureColor);
-
-            if (this.measureDrag.hasEndpoint) {
-                push(this.measureDrag.current.price, measureColor);
-            }
+            push(this.measureDrag.current.price, measureColor);
         }
 
         for (const drawing of this.visibleDrawings()) {
@@ -934,9 +925,50 @@ export class DrawingEngine {
 
     // ------------------------------------------------------------------ tool mode pointer flow
 
+    setRangeMode(enabled) {
+        const next = !!enabled;
+
+        if (this.rangeMode === next) {
+            this.notifyRangeMode();
+
+            return;
+        }
+
+        this.rangeMode = next;
+
+        if (next && this.tool !== CURSOR_TOOL) {
+            this.tool = CURSOR_TOOL;
+            this.draft = null;
+            this.selectedId = null;
+            this.host.setChartInteraction?.(true);
+            this.emit();
+        }
+
+        if (!next) {
+            this.cancelMeasure();
+        }
+
+        this.notifyRangeMode();
+        this.redraw();
+    }
+
+    disarmRangeMode() {
+        if (!this.rangeMode) {
+            return;
+        }
+
+        this.rangeMode = false;
+        this.notifyRangeMode();
+    }
+
+    notifyRangeMode() {
+        this.host.onRangeModeChange?.(this.rangeMode, !!this.measureDrag?.pinned);
+    }
+
     setTool(tool) {
         const next = tool === CURSOR_TOOL || isDrawingTool(tool) ? tool : CURSOR_TOOL;
 
+        this.disarmRangeMode();
         this.cancelDraft(false);
         this.closeTextEditor(true);
 
@@ -1009,29 +1041,15 @@ export class DrawingEngine {
             return;
         }
 
-        if (this.measureDrag && !this.measureDrag.pinned) {
-            if (this.isPanePoint(point)) {
-                const snapped = this.snapMeasurePoint(point.x, point.y, event.pointerType || 'mouse');
+        if (this.rangeMode && this.measureDrag?.pinned) {
+            if (this.isMeasureEndpointHit(point, event)) {
+                event.preventDefault();
+                event.stopPropagation();
+                this.beginMeasureEndpointDrag(event, this.measureDrag.current);
 
-                if (snapped) {
-                    event.preventDefault();
-                    event.stopPropagation();
-                    this.beginMeasureEndpointDrag(event, snapped);
-
-                    return;
-                }
+                return;
             }
-        }
 
-        if (this.measureDrag?.pinned && this.isMeasureEndpointHit(point, event)) {
-            event.preventDefault();
-            event.stopPropagation();
-            this.beginMeasureEndpointDrag(event, this.measureDrag.current);
-
-            return;
-        }
-
-        if (this.measureDrag?.pinned) {
             if (this.isMeasureBoxHit(point, event)) {
                 event.preventDefault();
                 event.stopPropagation();
@@ -1039,7 +1057,17 @@ export class DrawingEngine {
                 return;
             }
 
-            this.cancelMeasure();
+            this.setRangeMode(false);
+        } else if (this.rangeMode && this.measureDrag) {
+            return;
+        }
+
+        if (this.rangeMode && this.isPanePoint(point)) {
+            event.preventDefault();
+            event.stopPropagation();
+            this.beginRangeSelection(event, point);
+
+            return;
         }
 
         const hit = this.hitTestAt(point.x, point.y, this.tolerance(event), this.handleTolerance(event));
@@ -1048,24 +1076,6 @@ export class DrawingEngine {
             if (this.selectedId) {
                 this.select(null);
             }
-
-            if (event.pointerType === 'mouse') {
-                event.preventDefault();
-                event.stopPropagation();
-                this.beginMouseMeasure(event, point);
-
-                return;
-            }
-
-            if (event.pointerType === 'touch' && this.consumeDoubleTap(point)) {
-                event.preventDefault();
-                event.stopPropagation();
-                this.beginTapMeasure(event, point);
-
-                return;
-            }
-
-            this.beginPendingMeasure(event, point);
 
             return;
         }
@@ -1342,120 +1352,16 @@ export class DrawingEngine {
         return point.x >= 0 && point.x <= pane.width && point.y >= 0 && point.y <= pane.height;
     }
 
-    beginPendingMeasure(event, point) {
-        if (this.pendingMeasure || this.mouseMeasure || this.drag || !this.isPanePoint(point)) {
-            return;
-        }
-
-        if (this.measureDrag && !this.measureDrag.pinned) {
-            return;
-        }
-
-        const dataPoint = this.toData(point.x, point.y);
-
-        if (!dataPoint) {
-            return;
-        }
-
-        this.pendingMeasure = {
-            pointerId: event.pointerId,
-            pointerType: event.pointerType || 'touch',
-            startX: point.x,
-            startY: point.y,
-            startedAt: performance.now(),
-            origin: dataPoint,
-        };
-
-        window.addEventListener('pointermove', this.onWindowMove, true);
-        window.addEventListener('pointerup', this.onWindowUp, true);
-        window.addEventListener('pointercancel', this.onWindowCancel, true);
-
-        this.clearMeasureHoldTimer();
-        this.measureHoldTimer = window.setTimeout(() => {
-            this.measureHoldTimer = null;
-
-            const pending = this.pendingMeasure;
-
-            if (!pending || this.destroyed) {
-                return;
-            }
-
-            if (this.measureDrag && !this.measureDrag.pinned) {
-                return;
-            }
-
-            this.pendingMeasure = null;
-            this.lastMeasureTap = null;
-
-            const snapped = this.snapMeasurePoint(pending.startX, pending.startY, pending.pointerType) || pending.origin;
-
-            this.measureDrag = {
-                pointerId: pending.pointerId,
-                pointerType: pending.pointerType,
-                startX: pending.startX,
-                startY: pending.startY,
-                origin: { ...snapped },
-                current: { ...snapped },
-                dragging: true,
-                hasEndpoint: false,
-                pinned: false,
-            };
-
-            this.host.setChartInteraction?.(false);
-            this.refreshAxisLabels();
-            this.redraw();
-        }, MEASURE_HOLD_MS);
-    }
-
-    beginMouseMeasure(event, point) {
-        if (this.drag || !this.isPanePoint(point)) {
-            return;
-        }
-
-        if (this.pendingMeasure) {
-            this.clearPendingMeasure();
-        }
-
-        this.lastMeasureTap = null;
-
-        const origin = this.snapMeasurePoint(point.x, point.y, 'mouse') || this.toData(point.x, point.y);
+    beginRangeSelection(event, point) {
+        const origin = this.snapMeasurePoint(point.x, point.y, event.pointerType || 'mouse') || this.toData(point.x, point.y);
 
         if (!origin) {
             return;
         }
 
-        this.mouseMeasure = {
-            pointerId: event.pointerId,
-            pointerType: 'mouse',
-            startX: point.x,
-            startY: point.y,
-            origin: { ...origin },
-        };
-
-        this.host.setChartInteraction?.(false);
-        window.addEventListener('pointermove', this.onWindowMove, true);
-        window.addEventListener('pointerup', this.onWindowUp, true);
-        window.addEventListener('pointercancel', this.onWindowCancel, true);
-    }
-
-    beginTapMeasure(event, point) {
-        if (this.drag || !this.isPanePoint(point)) {
-            return;
-        }
-
-        const origin = this.snapMeasurePoint(point.x, point.y, 'touch') || this.toData(point.x, point.y);
-
-        if (!origin) {
-            return;
-        }
-
-        this.clearMeasureHoldTimer();
-        this.pendingMeasure = null;
-        this.mouseMeasure = null;
-        this.lastMeasureTap = null;
         this.measureDrag = {
             pointerId: event.pointerId,
-            pointerType: 'touch',
+            pointerType: event.pointerType || 'mouse',
             startX: point.x,
             startY: point.y,
             origin: { ...origin },
@@ -1469,22 +1375,7 @@ export class DrawingEngine {
         window.addEventListener('pointermove', this.onWindowMove, true);
         window.addEventListener('pointerup', this.onWindowUp, true);
         window.addEventListener('pointercancel', this.onWindowCancel, true);
-        this.refreshAxisLabels();
         this.redraw();
-    }
-
-    consumeDoubleTap(point) {
-        const tap = this.lastMeasureTap;
-
-        if (!tap) {
-            return false;
-        }
-
-        const match = performance.now() - tap.time <= MEASURE_DOUBLE_TAP_MS && Math.hypot(point.x - tap.x, point.y - tap.y) <= MEASURE_DOUBLE_TAP_RADIUS;
-
-        this.lastMeasureTap = null;
-
-        return match;
     }
 
     measurePointForDrag(origin, x, y, pointerType) {
@@ -1580,7 +1471,11 @@ export class DrawingEngine {
             return;
         }
 
-        this.cancelMeasure();
+        if (event.target?.closest?.('[data-chart-range-tool-toggle]')) {
+            return;
+        }
+
+        this.setRangeMode(false);
     }
 
     beginMeasureEndpointDrag(event, dataPoint) {
@@ -1654,60 +1549,6 @@ export class DrawingEngine {
     }
 
     handleMeasureMove(event) {
-        const mousePending = this.mouseMeasure;
-
-        if (mousePending) {
-            if (event.pointerId !== mousePending.pointerId) {
-                return;
-            }
-
-            const point = this.localPoint(event);
-
-            if (Math.hypot(point.x - mousePending.startX, point.y - mousePending.startY) < MEASURE_MOUSE_THRESHOLD) {
-                return;
-            }
-
-            event.preventDefault?.();
-            this.mouseMeasure = null;
-
-            const current = this.measurePointForDrag(mousePending.origin, point.x, point.y, 'mouse') || mousePending.origin;
-
-            this.measureDrag = {
-                pointerId: mousePending.pointerId,
-                pointerType: 'mouse',
-                startX: mousePending.startX,
-                startY: mousePending.startY,
-                origin: { ...mousePending.origin },
-                current: { ...current },
-                dragging: true,
-                hasEndpoint: !this.sameMeasurePoint(mousePending.origin, current),
-                pinned: false,
-            };
-
-            this.host.setChartInteraction?.(false);
-            this.refreshAxisLabels();
-            this.redraw();
-
-            return;
-        }
-
-        const pending = this.pendingMeasure;
-
-        if (pending) {
-            if (event.pointerId !== pending.pointerId) {
-                return;
-            }
-
-            const point = this.localPoint(event);
-
-            // Moving before the hold completes is a normal pan/drag — never show a measure box.
-            if (Math.hypot(point.x - pending.startX, point.y - pending.startY) >= 8) {
-                this.clearPendingMeasure();
-            }
-
-            return;
-        }
-
         const drag = this.measureDrag;
 
         if (!drag || !drag.dragging || event.pointerId !== drag.pointerId) {
@@ -1738,48 +1579,6 @@ export class DrawingEngine {
     }
 
     handleMeasureEnd(event) {
-        const mousePending = this.mouseMeasure;
-
-        if (mousePending) {
-            if (event?.pointerId !== undefined && event.pointerId !== mousePending.pointerId) {
-                return;
-            }
-
-            this.mouseMeasure = null;
-            this.host.setChartInteraction?.(true);
-
-            if (!this.drag && !this.measureDrag?.dragging) {
-                this.detachWindowDrag();
-            }
-
-            return;
-        }
-
-        const pending = this.pendingMeasure;
-
-        if (pending) {
-            if (event?.pointerId === undefined || event.pointerId === pending.pointerId) {
-                let tap = null;
-
-                if (pending.pointerType === 'touch' && event?.clientX !== undefined && event?.clientY !== undefined) {
-                    const point = this.localPoint(event);
-                    const duration = performance.now() - pending.startedAt;
-
-                    if (duration <= MEASURE_TAP_MAX_MS && Math.hypot(point.x - pending.startX, point.y - pending.startY) < 8) {
-                        tap = { x: pending.startX, y: pending.startY, time: performance.now() };
-                    }
-                }
-
-                this.clearPendingMeasure();
-
-                if (tap) {
-                    this.lastMeasureTap = tap;
-                }
-            }
-
-            return;
-        }
-
         const drag = this.measureDrag;
 
         if (!drag || !drag.dragging) {
@@ -1797,63 +1596,28 @@ export class DrawingEngine {
             drag.pinned = true;
             this.host.setChartInteraction?.(true);
             this.detachWindowDrag();
-        } else if (drag.pointerType === 'mouse') {
+            this.notifyRangeMode();
+        } else {
             this.measureDrag = null;
             this.host.setChartInteraction?.(true);
             this.detachWindowDrag();
-            this.refreshAxisLabels();
-            this.redraw();
-
-            return;
         }
 
         this.refreshAxisLabels();
         this.redraw();
     }
 
-    clearMeasureHoldTimer() {
-        if (this.measureHoldTimer !== null) {
-            window.clearTimeout(this.measureHoldTimer);
-            this.measureHoldTimer = null;
-        }
-    }
-
-    clearPendingMeasure() {
-        if (!this.pendingMeasure) {
-            return;
-        }
-
-        this.clearMeasureHoldTimer();
-        this.pendingMeasure = null;
-
-        if (!this.drag && !this.mouseMeasure && !this.measureDrag?.dragging) {
-            this.detachWindowDrag();
-        }
-    }
-
     cancelMeasure() {
-        const hadMeasure = !!this.measureDrag;
-        const hadMouse = !!this.mouseMeasure;
-
-        this.lastMeasureTap = null;
-
-        if (!this.pendingMeasure && !hadMeasure && !hadMouse && this.measureHoldTimer === null) {
+        if (!this.measureDrag) {
             return;
         }
 
-        this.clearMeasureHoldTimer();
-        this.pendingMeasure = null;
-        this.mouseMeasure = null;
         this.measureDrag = null;
         this.detachWindowDrag();
-
-        if (hadMeasure) {
-            this.host.setChartInteraction?.(true);
-            this.refreshAxisLabels();
-            this.redraw();
-        } else if (hadMouse) {
-            this.host.setChartInteraction?.(true);
-        }
+        this.host.setChartInteraction?.(this.tool === CURSOR_TOOL);
+        this.refreshAxisLabels();
+        this.redraw();
+        this.notifyRangeMode();
     }
 
     handleDragMove(event) {
@@ -2270,8 +2034,8 @@ export class DrawingEngine {
             return true;
         }
 
-        if (this.pendingMeasure || this.measureDrag || this.mouseMeasure) {
-            this.cancelMeasure();
+        if (this.rangeMode || this.measureDrag) {
+            this.setRangeMode(false);
 
             return true;
         }

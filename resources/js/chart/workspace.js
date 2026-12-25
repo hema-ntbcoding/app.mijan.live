@@ -125,6 +125,9 @@ export class ChartWorkspace {
         this.errorEl = root.querySelector('[data-chart-error]');
         this.fsButton = root.querySelector('[data-chart-fullscreen]');
         this.canvasSettingsBtn = root.querySelector('[data-chart-canvas-settings-toggle]');
+        this.rangeModeBtn = root.querySelector('[data-chart-range-tool-toggle]');
+        this.rangeHintEl = root.querySelector('[data-chart-range-hint]');
+        this.rangeMode = false;
         this.fsExpandIcon = root.querySelector('[data-chart-fs-expand]');
         this.fsCollapseIcon = root.querySelector('[data-chart-fs-collapse]');
         this.volumeToggleBtn = root.querySelector('[data-chart-volume-toggle]');
@@ -740,6 +743,7 @@ export class ChartWorkspace {
     bindEvents() {
         this.fsButton?.addEventListener('click', () => this.toggleFullscreen());
         this.canvasSettingsBtn?.addEventListener('click', () => this.openCanvasSettings());
+        this.rangeModeBtn?.addEventListener('click', () => this.engine?.setRangeMode(!this.engine.rangeMode));
         this.volumeToggleBtn?.addEventListener('click', () => this.toggleVolume());
         this.legendToggleBtn?.addEventListener('click', () => this.toggleLegend());
         this.toolbarPrevBtn?.addEventListener('click', () => this.stepToolbar(-1));
@@ -1853,10 +1857,29 @@ export class ChartWorkspace {
             notify: (message) => this.showDrawToast(message),
             onChange: (state) => this.syncDrawingToolbar(state),
             setChartInteraction: (enabled) => this.setChartInteraction(enabled),
+            onRangeModeChange: (active, pinned) => this.syncRangeMode(active, pinned),
             openProperties: () => this.openDrawingProperties(),
             openCanvasSettings: (point) => this.openCanvasSettings(point),
             setQuickEditAnchor: (rect) => this.positionQuickEdit(rect),
         });
+    }
+
+    syncRangeMode(active, pinned = false) {
+        this.rangeMode = !!active;
+        this.root.classList.toggle('is-range-mode', this.rangeMode);
+
+        if (this.rangeModeBtn) {
+            this.rangeModeBtn.setAttribute('aria-pressed', this.rangeMode ? 'true' : 'false');
+            this.rangeModeBtn.classList.toggle('is-active', this.rangeMode);
+            this.rangeModeBtn.title = this.rangeMode
+                ? 'Range measure mode on — drag on chart, click outside to clear'
+                : 'Range measure mode — drag on chart to measure';
+        }
+
+        if (this.rangeHintEl) {
+            this.rangeHintEl.classList.toggle('hidden', !this.rangeMode);
+            this.rangeHintEl.textContent = pinned ? 'Range selected · click outside to clear' : 'Range mode · drag on chart to measure';
+        }
     }
 
     bindDrawingToolbar() {
