@@ -681,17 +681,20 @@
                             </section>
                         @endforeach
 
-                        <div class="flex items-center gap-2 border-t border-slate-100 pt-3 dark:border-slate-800">
+                    </div>
+
+                    <x-slot:footer>
+                        <div class="flex w-full items-center gap-2">
                             <button type="button" data-chart-levels-reset
-                                    class="flex h-8 flex-1 cursor-pointer items-center justify-center rounded-xl border border-slate-200 bg-white text-[11px] font-bold text-slate-600 transition hover:bg-slate-50 hover:text-slate-800 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-white">
+                                    class="flex h-8 flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white text-[11px] font-bold text-slate-600 transition hover:bg-slate-50 hover:text-slate-800 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-white">
                                 Reset defaults
                             </button>
                             <button type="button" @click="$store.popup.close('chart-levels')"
-                                    class="flex h-8 flex-1 cursor-pointer items-center justify-center rounded-xl bg-gradient-to-r from-sky-500 to-indigo-600 text-[11px] font-black text-white shadow-md shadow-sky-500/20 transition hover:brightness-105">
+                                    class="flex h-8 flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-xl bg-gradient-to-r from-sky-500 to-indigo-600 text-[11px] font-black text-white shadow-md shadow-sky-500/20 transition hover:brightness-105">
                                 Done
                             </button>
                         </div>
-                    </div>
+                    </x-slot:footer>
                 </x-popup>
             </div>
 
