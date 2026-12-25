@@ -1236,16 +1236,18 @@
 
                         <p data-chart-replay-error class="hidden rounded-xl border border-rose-200 bg-rose-50 px-2.5 py-2 text-[10px] font-bold text-rose-700 dark:border-rose-500/30 dark:bg-rose-500/10 dark:text-rose-300" role="alert"></p>
 
+                        <p class="text-[10px] leading-relaxed font-medium text-slate-400 dark:text-slate-500">
+                            Replay paused state me start hota hai. Play dabao ya Step se ek-ek 1m candle aage badho. Replay ke waqt timeframe badalne par bhi same replay time aur forming candle sync rahega.
+                        </p>
+                    </div>
+
+                    <x-slot:footer>
                         <button type="button" data-chart-replay-start
                                 class="flex h-9 w-full cursor-pointer items-center justify-center gap-1.5 rounded-xl bg-gradient-to-r from-amber-500 to-orange-600 text-[11px] font-black text-white shadow-md shadow-amber-500/20 transition hover:brightness-105">
                             <svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 4.5v15l14-7.5-14-7.5Z" /></svg>
                             Start replay at this candle
                         </button>
-
-                        <p class="text-[10px] leading-relaxed font-medium text-slate-400 dark:text-slate-500">
-                            Replay paused state me start hota hai. Play dabao ya Step se ek-ek 1m candle aage badho. Replay ke waqt timeframe badalne par bhi same replay time aur forming candle sync rahega.
-                        </p>
-                    </div>
+                    </x-slot:footer>
                 </x-popup>
             </div>
 

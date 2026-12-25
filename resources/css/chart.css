@@ -3852,3 +3852,10 @@ html.chart-fullscreen-lock body {
         width: min(360px, calc(100% - 18px));
     }
 }
+
+/* Keep the default mobile dock clear of the floating AI mascot (bottom-right). */
+@media (max-width: 480px) {
+    .chart-replay-widget {
+        bottom: calc(max(12px, env(safe-area-inset-bottom)) + 70px);
+    }
+}
