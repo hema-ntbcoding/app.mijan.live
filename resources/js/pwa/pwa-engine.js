@@ -99,6 +99,8 @@ export function registerPWAStore(AlpineInstance) {
 
     alpine.store('pwa', {
         deferredPrompt: globalDeferredPrompt,
+        showInstallPrompt: false,
+        promptTimer: null,
         showIOSGuide: false,
         updateAvailable: false,
         swRegistration: null,
@@ -110,33 +112,61 @@ export function registerPWAStore(AlpineInstance) {
             if (this.isInstalled || !DeviceDetector.isPlatformAllowed()) return;
 
             if (globalDeferredPrompt) {
-                this.deferredPrompt = globalDeferredPrompt;
+                this.setPrompt(globalDeferredPrompt);
             }
 
             // iOS Safari has no beforeinstallprompt — show manual Add to Home Screen steps
             if (this.isIOS && !this.isInstalled) {
                 setTimeout(() => {
-                    if (!this.isInstalled && this.canAutoPrompt() && !this.hasPrompt()) {
+                    if (!this.isInstalled && this.canAutoPrompt() && !this.showIOSGuide && !this.showInstallPrompt) {
                         this.showIOSGuide = true;
                     }
                 }, PWA_PLATFORM_CONFIG.rules.minPromptDelay);
             }
 
             window.addEventListener('appinstalled', () => {
+                this.clearPromptTimer();
                 this.isInstalled = true;
                 this.showIOSGuide = false;
+                this.showInstallPrompt = false;
                 this.deferredPrompt = null;
             });
+        },
+
+        clearPromptTimer() {
+            if (this.promptTimer) {
+                clearTimeout(this.promptTimer);
+                this.promptTimer = null;
+            }
+        },
+
+        scheduleInstallPrompt(delay = PWA_PLATFORM_CONFIG.rules.minPromptDelay) {
+            if (this.isInstalled || this.isIOS || !this.deferredPrompt || !DeviceDetector.isPlatformAllowed()) return;
+
+            this.clearPromptTimer();
+            this.promptTimer = setTimeout(() => {
+                this.promptTimer = null;
+
+                if (this.isInstalled || this.showInstallPrompt || !this.deferredPrompt) return;
+                if (!this.canAutoPrompt()) return;
+
+                this.showInstallPrompt = true;
+            }, Math.max(0, Number(delay) || 0));
         },
 
         canAutoPrompt() {
             if (!DeviceDetector.isPlatformAllowed()) return false;
 
-            const lastDismissed = localStorage.getItem('pwa_prompt_dismissed');
-            if (!lastDismissed) return true;
+            try {
+                const lastDismissed = Number(localStorage.getItem('pwa_prompt_dismissed'));
 
-            const days = (Date.now() - parseInt(lastDismissed, 10)) / (1000 * 60 * 60 * 24);
-            return days >= PWA_PLATFORM_CONFIG.rules.dismissCooldownDays;
+                if (!Number.isFinite(lastDismissed) || lastDismissed <= 0) return true;
+
+                const days = (Date.now() - lastDismissed) / (1000 * 60 * 60 * 24);
+                return days >= PWA_PLATFORM_CONFIG.rules.dismissCooldownDays;
+            } catch (e) {
+                return true;
+            }
         },
 
         hasPrompt() {
@@ -145,6 +175,7 @@ export function registerPWAStore(AlpineInstance) {
 
         setPrompt(promptEvent) {
             this.deferredPrompt = promptEvent;
+            this.scheduleInstallPrompt();
         },
 
         // Triggered from header button / profile menu.
@@ -154,6 +185,8 @@ export function registerPWAStore(AlpineInstance) {
             if (this.isInstalled) return;
 
             if (this.deferredPrompt) {
+                this.showInstallPrompt = false;
+                this.clearPromptTimer();
                 this.triggerInstall();
             } else if (this.isIOS) {
                 this.showIOSGuide = true;
@@ -161,24 +194,40 @@ export function registerPWAStore(AlpineInstance) {
         },
 
         async triggerInstall() {
+            this.showInstallPrompt = false;
+
             if (!this.deferredPrompt) {
                 if (this.isIOS) this.showIOSGuide = true;
                 return;
             }
 
-            this.deferredPrompt.prompt();
-            const { outcome } = await this.deferredPrompt.userChoice;
-
-            if (outcome === 'accepted') {
-                this.isInstalled = true;
-            }
-
+            const promptEvent = this.deferredPrompt;
             this.deferredPrompt = null;
+            this.clearPromptTimer();
+
+            try {
+                promptEvent.prompt();
+                const choice = await promptEvent.userChoice;
+
+                if (choice?.outcome === 'accepted') {
+                    this.isInstalled = true;
+                } else {
+                    try {
+                        localStorage.setItem('pwa_prompt_dismissed', Date.now().toString());
+                    } catch (e) {}
+                }
+            } catch (e) {
+                // Browser refused the native prompt — keep the UI clean, next event will retry.
+            }
         },
 
         dismissPrompt() {
             this.showIOSGuide = false;
-            localStorage.setItem('pwa_prompt_dismissed', Date.now().toString());
+            this.showInstallPrompt = false;
+            this.clearPromptTimer();
+            try {
+                localStorage.setItem('pwa_prompt_dismissed', Date.now().toString());
+            } catch (e) {}
         },
 
         applyUpdate() {
