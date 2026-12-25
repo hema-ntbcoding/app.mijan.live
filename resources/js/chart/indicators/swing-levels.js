@@ -20,6 +20,9 @@ const SWING_LEVEL_KEYS = SWING_LEVEL_TYPES.map((item) => item.key);
 
 const HIGH_TYPES = new Set(['STH', 'ITH', 'LTH']);
 
+const HIGH_TIER_CHAIN = ['STH', 'ITH', 'LTH'];
+const LOW_TIER_CHAIN = ['STL', 'ITL', 'LTL'];
+
 const HEX_COLOR = /^#[0-9a-f]{6}$/i;
 const MAX_LABEL_LENGTH = 24;
 
@@ -330,10 +333,50 @@ function clamp(value, min, max) {
 }
 
 /**
+ * Promotion chain for a swing type, ordered from its current tier back to base.
+ * LTH → ['LTH', 'ITH', 'STH']; ITL → ['ITL', 'STL'], etc.
+ */
+export function swingTierChain(type) {
+    const highIndex = HIGH_TIER_CHAIN.indexOf(type);
+    if (highIndex !== -1) {
+        return HIGH_TIER_CHAIN.slice(0, highIndex + 1).reverse();
+    }
+
+    const lowIndex = LOW_TIER_CHAIN.indexOf(type);
+    if (lowIndex !== -1) {
+        return LOW_TIER_CHAIN.slice(0, lowIndex + 1).reverse();
+    }
+
+    return [];
+}
+
+/**
+ * Resolve which tier should draw a promoted swing for a given layer ('mark' | 'line').
+ * If the promoted tier is filtered off, the point falls back to its highest enabled lower tier
+ * (LTH → ITH → STH, LTL → ITL → STL) instead of disappearing entirely.
+ */
+export function resolveSwingDisplayTier(type, settings, property = 'mark') {
+    for (const key of swingTierChain(type)) {
+        const meta = SWING_LEVEL_BY_TYPE[key];
+        if (!meta) {
+            continue;
+        }
+
+        const config = resolveLevelConfig(settings, meta);
+        if (config[property]) {
+            return { meta, config };
+        }
+    }
+
+    return null;
+}
+
+/**
  * Canvas painter for the engine overlay layer (media coordinate space).
  * Per-type colors and label text, grey "Used" styling for swept/broken levels,
- * dotted mitigation lines and collision-aware tags. STH/STL default to MQL dots
- * with optional custom tag text beside the dot.
+ * dotted mitigation lines and collision-aware tags. Promoted levels (LTH/LTL, ITH/ITL)
+ * fall back to lower enabled tiers per layer so every filter combination stays usable.
+ * STH/STL default to MQL dots with optional custom tag text beside the dot.
  */
 export function paintSwingLevels(ctx, levels, env, settings) {
     if (!settings || settings.enabled === false || !Array.isArray(levels) || levels.length === 0 || !env?.mapper) {
@@ -357,15 +400,14 @@ export function paintSwingLevels(ctx, levels, env, settings) {
     const visible = [];
 
     for (const level of levels) {
-        const meta = SWING_LEVEL_BY_TYPE[level.type];
-
-        if (!meta) {
+        if (!SWING_LEVEL_BY_TYPE[level.type]) {
             continue;
         }
 
-        const config = resolveLevelConfig(settings, meta);
+        const markTier = resolveSwingDisplayTier(level.type, settings, 'mark');
+        const lineTier = resolveSwingDisplayTier(level.type, settings, 'line');
 
-        if (!config.mark && !config.line) {
+        if (!markTier && !lineTier) {
             continue;
         }
 
@@ -382,24 +424,40 @@ export function paintSwingLevels(ctx, levels, env, settings) {
             continue;
         }
 
-        let accent = config.color;
-        let label = config.label;
+        const markMeta = markTier?.meta || null;
+        const markConfig = markTier?.config || null;
+        const lineConfig = lineTier?.config || null;
+        let markAccent = markConfig?.color || null;
+        let lineAccent = lineConfig?.color || null;
+        let label = markConfig?.label || '';
 
         if (isUsed) {
             if (settings.greyUsed !== false) {
-                accent = usedColor;
+                if (markConfig) markAccent = usedColor;
+                if (lineConfig) lineAccent = usedColor;
             }
 
-            if (usedSuffix !== '') {
+            if (usedSuffix !== '' && markMeta) {
                 if (label.trim() !== '') {
                     label = `${label} · ${usedSuffix}`;
-                } else if (meta.marker === 'text') {
+                } else if (markMeta.marker === 'text') {
                     label = usedSuffix;
                 }
             }
         }
 
-        visible.push({ level, meta, config, accent, label, isUsed, x, y });
+        visible.push({
+            level,
+            markMeta,
+            markConfig,
+            markAccent,
+            lineConfig,
+            lineAccent,
+            label,
+            isUsed,
+            x,
+            y,
+        });
     }
 
     if (visible.length === 0) {
@@ -412,8 +470,8 @@ export function paintSwingLevels(ctx, levels, env, settings) {
     ctx.clip();
 
     // 1) Dotted level lines from swing candle to mitigation candle.
-    for (const { level, config, accent, x, y } of visible) {
-        if (!config.line || y < -2 || y > height + 2) {
+    for (const { level, lineConfig, lineAccent, x, y } of visible) {
+        if (!lineConfig?.line || y < -2 || y > height + 2) {
             continue;
         }
 
@@ -437,7 +495,7 @@ export function paintSwingLevels(ctx, levels, env, settings) {
         ctx.setLineDash([2, 3]);
         ctx.lineWidth = 1;
         ctx.globalAlpha = opacity;
-        ctx.strokeStyle = hexToRgba(accent, env.dark ? 0.82 : 0.78);
+        ctx.strokeStyle = hexToRgba(lineAccent, env.dark ? 0.82 : 0.78);
         ctx.beginPath();
         ctx.moveTo(x1, y);
         ctx.lineTo(x2, y);
@@ -446,15 +504,15 @@ export function paintSwingLevels(ctx, levels, env, settings) {
     }
 
     // 2) STH/STL dots.
-    for (const { meta, config, accent, x, y } of visible) {
-        if (meta.marker !== 'dot' || !config.mark || x < -24 || x > width + 24 || y < -24 || y > height + 24) {
+    for (const { markMeta, markConfig, markAccent, x, y } of visible) {
+        if (!markMeta || markMeta.marker !== 'dot' || !markConfig?.mark || x < -24 || x > width + 24 || y < -24 || y > height + 24) {
             continue;
         }
 
         ctx.save();
         ctx.beginPath();
         ctx.arc(x, y, 2.8, 0, Math.PI * 2);
-        ctx.fillStyle = accent;
+        ctx.fillStyle = markAccent;
         ctx.globalAlpha = opacity;
         ctx.fill();
         ctx.globalAlpha = 1;
@@ -466,11 +524,11 @@ export function paintSwingLevels(ctx, levels, env, settings) {
 
     // 3) Text tags — ITH/ITL/LTH/LTL type tags and optional custom STH/STL text beside the dot.
     const tagCandidates = visible
-        .filter((item) => item.config.mark && item.label.trim() !== '' && item.x >= -24 && item.x <= width + 24 && item.y >= -24 && item.y <= height + 24)
+        .filter((item) => item.markMeta && item.markConfig?.mark && item.label.trim() !== '' && item.x >= -24 && item.x <= width + 24 && item.y >= -24 && item.y <= height + 24)
         .map((item) => {
             const priority = (item.isUsed ? 0 : 4)
-                + (item.meta.marker === 'text' ? 2 : 0)
-                + (item.meta.fontSize >= 10 ? 1 : 0);
+                + (item.markMeta.marker === 'text' ? 2 : 0)
+                + (item.markMeta.fontSize >= 10 ? 1 : 0);
 
             return { item, priority, barIndex: Number(item.level.barIndex ?? item.level.bar_index ?? 0) };
         })
@@ -480,7 +538,7 @@ export function paintSwingLevels(ctx, levels, env, settings) {
 
     for (const candidate of tagCandidates) {
         const { item } = candidate;
-        const { meta, accent, label, x, y } = item;
+        const { markMeta: meta, markAccent: accent, label, x, y } = item;
         const above = meta.side === 'high';
         const fontSize = meta.fontSize;
         const isDotLabel = meta.marker === 'dot';
