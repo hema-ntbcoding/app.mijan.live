@@ -1566,6 +1566,10 @@
 .ai-composer textarea::placeholder {
     color: var(--ai-muted);
     opacity: 0.85;
+    font: inherit;
+    font-size: inherit;
+    line-height: inherit;
+    letter-spacing: inherit;
 }
 
 .ai-composer__send,
@@ -1656,12 +1660,6 @@
 
 .ai-mascot:focus-visible {
     outline-offset: 3px;
-}
-
-@media (pointer: coarse) {
-    .chart-workspace [data-ai-input] {
-        font-size: calc(16px * var(--ai-scale, 1));
-    }
 }
 
 @keyframes ai-halo {
