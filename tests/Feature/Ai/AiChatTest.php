@@ -1052,13 +1052,16 @@ class AiChatTest extends TestCase
         $this->assertContains('scan_fvgs', $complexTools);
         $this->assertContains('configure_indicator', $complexTools);
         $this->assertNotContains('set_timeframe', $complexTools);
+        $this->assertContains('scan_blocks', $names('15m order blocks mark karo'));
+        $this->assertContains('scan_swings', $names('1H ke ITH aur ITL mark karo'));
+        $this->assertContains('scan_swings', $names('15m ke levels mark karo'));
     }
 
     public function test_scan_tools_expose_source_timeframe_for_multi_timeframe_scanning(): void
     {
         $definitions = collect(AiToolCatalog::definitions())->keyBy(fn (array $definition) => $definition['function']['name']);
 
-        foreach (['scan_fvgs', 'scan_swings', 'scan_levels', 'scan_candle_patterns'] as $tool) {
+        foreach (['scan_fvgs', 'scan_blocks', 'scan_swings', 'scan_levels', 'scan_candle_patterns'] as $tool) {
             $properties = $definitions[$tool]['function']['parameters']['properties'] ?? [];
             $this->assertArrayHasKey('source_timeframe', $properties, "{$tool} must expose source_timeframe.");
             $this->assertArrayNotHasKey('timeframe', $properties, "{$tool} must not confuse source timeframe with drawing visibility.");
@@ -1069,6 +1072,41 @@ class AiChatTest extends TestCase
         $this->assertStringContainsString('configure_indicator indicator:"all", enabled:false', $guide);
         $this->assertStringContainsString('short and compact', $guide);
         $this->assertStringContainsString('settings.extendRight:true', $guide);
+    }
+
+    public function test_chart_parity_scanners_expose_exact_chart_algorithms_and_higher_limits(): void
+    {
+        $definitions = collect(AiToolCatalog::definitions())->keyBy(fn (array $definition) => $definition['function']['name']);
+
+        $this->assertCount(18, $definitions);
+
+        $fvg = $definitions['scan_fvgs']['function'];
+        $this->assertSame(50, $fvg['parameters']['properties']['count']['maximum']);
+        $this->assertSame(['FVG_BULL', 'FVG_BEAR', 'IFVG_BULL', 'IFVG_BEAR', 'VOL_IMB'], $fvg['parameters']['properties']['types']['items']['enum']);
+        $this->assertStringContainsString('EXACT MQL-parity chart FVG algorithm', $fvg['description']);
+        $this->assertStringContainsString('unused_only:true only when the user asks', $fvg['description']);
+
+        $swings = $definitions['scan_swings']['function'];
+        $this->assertSame(50, $swings['parameters']['properties']['count']['maximum']);
+        $this->assertSame(['STH', 'STL', 'ITH', 'ITL', 'LTH', 'LTL'], $swings['parameters']['properties']['types']['items']['enum']);
+        $this->assertArrayNotHasKey('pivot_strength', $swings['parameters']['properties']);
+        $this->assertStringContainsString('EXACT chart Levels algorithm', $swings['description']);
+        $this->assertStringContainsString('exact 300-candle server window', $swings['description']);
+
+        $blocks = $definitions['scan_blocks']['function'];
+        $this->assertSame(50, $blocks['parameters']['properties']['count']['maximum']);
+        $this->assertSame(['OB_BULL', 'OB_BEAR', 'BREAKER_BULL', 'BREAKER_BEAR', 'REJECT_BULL', 'REJECT_BEAR'], $blocks['parameters']['properties']['types']['items']['enum']);
+        $this->assertStringContainsString('EXACT MQL-parity chart Blocks algorithm', $blocks['description']);
+
+        $this->assertSame(20, $definitions['scan_levels']['function']['parameters']['properties']['count_per_side']['maximum']);
+        $this->assertSame(20, $definitions['scan_candle_patterns']['function']['parameters']['properties']['count']['maximum']);
+
+        $guide = AiToolCatalog::systemGuide();
+        $this->assertStringContainsString('EXACT same MQL-parity algorithms as the chart overlays', $guide);
+        $this->assertStringContainsString('exact 300-candle server window', $guide);
+        $this->assertStringContainsString('scan_blocks', $guide);
+        $this->assertStringContainsString('types:["STH","STL"]', $guide);
+        $this->assertStringContainsString('count:10', $guide);
     }
 
     public function test_format_context_includes_indicator_replay_and_custom_timeframe_state(): void

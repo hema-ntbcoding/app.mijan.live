@@ -1062,7 +1062,7 @@ function paintPinPoint(ctx, drawing, point, color, env) {
 
 // ------------------------------------------------------------------ AI-friendly markings
 
-function compactLabel(value, maxLength = 24) {
+function compactLabel(value, maxLength = 28) {
     const text = typeof value === 'string' ? value.trim() : '';
 
     return text.length > maxLength ? `${text.slice(0, maxLength - 1)}…` : text;

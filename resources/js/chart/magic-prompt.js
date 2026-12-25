@@ -1,5 +1,8 @@
 import { streamChat } from './api';
 import { renderAiMarkdown } from './ai-markdown';
+import { BLOCK_BY_TYPE, computeBlockZones } from './indicators/block-zones';
+import { FVG_BY_TYPE, computeFvgZones } from './indicators/fvg-zones';
+import { SWING_LEVEL_BY_TYPE, computeSwingLevels } from './indicators/swing-levels';
 
 const PROMPT_POSITION_KEY = 'mijan:ai:prompt-position';
 const PROMPT_SIZE_KEY = 'mijan:ai:prompt-size';
@@ -17,6 +20,7 @@ const ALLOWED_IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/webp', 'image/gif
 const MAX_IMAGE_DIMENSION = 1280;
 const MAX_IMAGE_DATA_URL_CHARS = 1200000;
 const AI_CONTEXT_CANDLES = 140;
+const AI_SCAN_CANDLES = 300;
 const MAX_TOOL_ROUNDS = 4;
 
 /**
@@ -1162,12 +1166,30 @@ export class MagicPromptBox {
         return this.workspace?.getCandlesForAi ? this.workspace.getCandlesForAi(AI_CONTEXT_CANDLES) : [];
     }
 
+    collectCurrentScanCandles() {
+        const raw = Array.isArray(this.workspace?.candles) && this.workspace.candles.length > 0
+            ? this.workspace.candles
+            : this.collectAiCandles();
+
+        return raw
+            .map((candle) => ({
+                time: Number(candle.time),
+                open: Number(candle.open),
+                high: Number(candle.high),
+                low: Number(candle.low),
+                close: Number(candle.close),
+                volume: Number(candle.volume) || 0,
+            }))
+            .filter((candle) => Number.isFinite(candle.time) && Number.isFinite(candle.open))
+            .sort((a, b) => a.time - b.time);
+    }
+
     async collectCandlesForScan(args = {}) {
         const raw = typeof args.source_timeframe === 'string' ? args.source_timeframe.trim() : '';
         const current = String(this.workspace?.timeframeToken || this.workspace?.timeframe || '');
 
         if (!raw) {
-            return { candles: this.collectAiCandles(), sourceTimeframe: current, crossTimeframe: false };
+            return { candles: this.collectCurrentScanCandles(), sourceTimeframe: current, crossTimeframe: false };
         }
 
         const canonical = this.workspace?.resolveTimeframeTokenForAi
@@ -1175,10 +1197,10 @@ export class MagicPromptBox {
             : raw;
 
         if (canonical === current) {
-            return { candles: this.collectAiCandles(), sourceTimeframe: current, crossTimeframe: false };
+            return { candles: this.collectCurrentScanCandles(), sourceTimeframe: current, crossTimeframe: false };
         }
 
-        const payload = await this.workspace.fetchCandlesForAiTimeframe(canonical, { limit: AI_CONTEXT_CANDLES });
+        const payload = await this.workspace.fetchCandlesForAiTimeframe(canonical, { limit: AI_SCAN_CANDLES });
         const candles = Array.isArray(payload?.candles) ? payload.candles : [];
 
         if (candles.length === 0) {
@@ -1690,83 +1712,93 @@ export class MagicPromptBox {
             case 'scan_fvgs': {
                 const { candles, sourceTimeframe, crossTimeframe } = await this.collectCandlesForScan(args);
 
-                if (candles.length < 3) {
+                if (candles.length < 5) {
                     throw new Error('FVG scan ke liye candles available nahi hain.');
                 }
 
                 const direction = ['bullish', 'bearish'].includes(args.direction) ? args.direction : 'any';
-                const count = Math.min(5, Math.max(1, Math.floor(Number(args.count) || 1)));
-                const unusedOnly = args.unused_only !== false;
+                const count = Math.min(50, Math.max(1, Math.floor(Number(args.count) || 1)));
+                const unusedOnly = args.unused_only === true;
                 const drawingTimeframe = typeof args.drawing_timeframe === 'string' ? args.drawing_timeframe.trim() : '';
-                const timeframeSuffix = crossTimeframe ? ` · ${sourceTimeframe}` : '';
+                const validTypes = Object.keys(FVG_BY_TYPE);
+                const rawTypes = Array.isArray(args.types)
+                    ? args.types.map((type) => String(type || '').trim().toUpperCase()).filter((type) => validTypes.includes(type))
+                    : [];
+                // Match the chart FVG overlay default: Standard + Inversion FVG; Volume Imbalance is opt-in.
+                const types = rawTypes.length > 0
+                    ? Array.from(new Set(rawTypes))
+                    : ['FVG_BULL', 'FVG_BEAR', 'IFVG_BULL', 'IFVG_BEAR'];
+                const fvgDirections = {
+                    FVG_BULL: 'bullish',
+                    IFVG_BULL: 'bullish',
+                    FVG_BEAR: 'bearish',
+                    IFVG_BEAR: 'bearish',
+                    VOL_IMB: 'neutral',
+                };
+                const fvgCodes = {
+                    FVG_BULL: 'FVG+',
+                    FVG_BEAR: 'FVG-',
+                    IFVG_BULL: 'IF+',
+                    IFVG_BEAR: 'IF-',
+                    VOL_IMB: 'VI',
+                };
                 const existingBoxes = this.aiFvgBoxes();
+                const latestTime = Math.round(Number(candles[candles.length - 1].time));
+                const zones = computeFvgZones(candles, 1000);
                 const candidates = [];
 
-                for (let i = 0; i < candles.length - 2; i += 1) {
-                    const first = candles[i];
-                    const third = candles[i + 2];
-                    let candidate = null;
+                for (const zone of zones) {
+                    const type = String(zone?.type || '').toUpperCase();
 
-                    if (Number(first.high) < Number(third.low)) {
-                        candidate = {
-                            fvgDirection: 'bullish',
-                            top: Number(third.low),
-                            bottom: Number(first.high),
-                            points: [
-                                { time: Math.round(Number(first.time)), price: Number(first.high) },
-                                { time: Math.round(Number(third.time)), price: Number(third.low) },
-                            ],
-                            start: Math.round(Number(first.time)),
-                            end: Math.round(Number(third.time)),
-                            index: i,
-                        };
-                    } else if (Number(first.low) > Number(third.high)) {
-                        candidate = {
-                            fvgDirection: 'bearish',
-                            top: Number(first.low),
-                            bottom: Number(third.high),
-                            points: [
-                                { time: Math.round(Number(first.time)), price: Number(first.low) },
-                                { time: Math.round(Number(third.time)), price: Number(third.high) },
-                            ],
-                            start: Math.round(Number(first.time)),
-                            end: Math.round(Number(third.time)),
-                            index: i,
-                        };
-                    }
-
-                    if (!candidate) {
+                    if (!types.includes(type)) {
                         continue;
                     }
 
-                    if (direction !== 'any' && candidate.fvgDirection !== direction) {
+                    const zoneDirection = fvgDirections[type] || 'neutral';
+
+                    if (direction !== 'any' && zoneDirection !== direction) {
                         continue;
                     }
 
-                    const later = candles.slice(i + 3);
-                    const mitigated = candidate.fvgDirection === 'bullish'
-                        ? later.some((candle) => Number(candle.low) <= candidate.top)
-                        : later.some((candle) => Number(candle.high) >= candidate.bottom);
+                    const start = Math.round(Number(zone.timeStart ?? zone.time_start ?? zone.time));
+                    const rawMitigation = Math.round(Number(zone.mitigationTime ?? zone.mitigation_time ?? latestTime));
+                    const end = Number.isFinite(rawMitigation) && rawMitigation > start ? rawMitigation : latestTime;
+                    const top = Number(zone.top);
+                    const bottom = Number(zone.bottom);
+
+                    if (![start, end, top, bottom].every(Number.isFinite) || top <= bottom) {
+                        continue;
+                    }
+
+                    const meta = FVG_BY_TYPE[type] || {};
+                    const mitigated = zone.mitigated === true;
+                    const isInversion = type === 'IFVG_BULL' || type === 'IFVG_BEAR';
+                    const isUsed = mitigated && !isInversion;
                     const alreadyMarked = existingBoxes.some((box) => (
-                        box.minTime <= candidate.end
-                        && box.maxTime >= candidate.start
-                        && box.minPrice <= candidate.top
-                        && box.maxPrice >= candidate.bottom
+                        box.minTime <= end
+                        && box.maxTime >= start
+                        && box.minPrice <= top
+                        && box.maxPrice >= bottom
                     ));
 
                     if (unusedOnly && (mitigated || alreadyMarked)) {
                         continue;
                     }
 
-                    const label = `${sourceTimeframe} ${this.formatAiPrice(candidate.top)}-${this.formatAiPrice(candidate.bottom)}`;
+                    const compactSuffix = crossTimeframe ? ` ${sourceTimeframe}` : '';
+                    const label = `${fvgCodes[type] || type}${compactSuffix} ${this.formatAiPrice(top)}-${this.formatAiPrice(bottom)}`;
+                    const color = isUsed ? '#64748b' : (meta.accent || '#089981');
                     const drawing = {
                         tool: 'fvg_zone',
-                        points: candidate.points,
+                        points: [
+                            { time: start, price: top },
+                            { time: end, price: bottom },
+                        ],
                         settings: {
-                            color: candidate.fvgDirection === 'bullish' ? '#10b981' : '#ef4444',
+                            color,
                             width: 1,
                             fill: true,
-                            direction: candidate.fvgDirection,
+                            direction: zoneDirection === 'neutral' ? 'bullish' : zoneDirection,
                             extendRight: true,
                             label,
                         },
@@ -1776,22 +1808,47 @@ export class MagicPromptBox {
                         drawing.timeframe = drawingTimeframe;
                     }
 
-                    candidates.push({ ...candidate, label, mitigated, already_marked: alreadyMarked, drawing });
+                    candidates.push({
+                        type,
+                        type_label: meta.name || type,
+                        tag: meta.tag || type,
+                        direction: zoneDirection,
+                        top,
+                        bottom,
+                        mid: Number(((top + bottom) / 2).toFixed(Math.max(6, this.getAiDigits()))),
+                        start_time: start,
+                        end_time: end,
+                        start_time_utc: this.formatAiUtcTime(start),
+                        end_time_utc: this.formatAiUtcTime(end),
+                        mitigated,
+                        used: isUsed,
+                        inversion: isInversion,
+                        already_marked: alreadyMarked,
+                        label,
+                        points: drawing.points,
+                        drawing,
+                    });
                 }
 
-                const selected = candidates.sort((a, b) => b.index - a.index).slice(0, count);
-                const zones = selected.map((item) => ({
-                    direction: item.fvgDirection,
+                const selected = candidates.sort((a, b) => b.start_time - a.start_time || b.end_time - a.end_time).slice(0, count);
+                const zonesOut = selected.map((item) => ({
+                    type: item.type,
+                    type_label: item.type_label,
+                    tag: item.tag,
+                    direction: item.direction,
                     top: item.top,
                     bottom: item.bottom,
+                    mid: item.mid,
                     height: Number((item.top - item.bottom).toFixed(Math.max(6, this.getAiDigits()))),
-                    start_time: item.start,
-                    end_time: item.end,
-                    start_time_utc: this.formatAiUtcTime(item.start),
-                    end_time_utc: this.formatAiUtcTime(item.end),
+                    start_time: item.start_time,
+                    end_time: item.end_time,
+                    start_time_utc: item.start_time_utc,
+                    end_time_utc: item.end_time_utc,
                     points: item.points,
                     label: item.label,
                     mitigated: item.mitigated,
+                    used: item.used,
+                    inversion: item.inversion,
                     already_marked: item.already_marked,
                 }));
                 const plotted = args.plot === true
@@ -1799,15 +1856,176 @@ export class MagicPromptBox {
                     : { created_count: 0, drawings: [] };
 
                 return {
-                    found: zones.length,
+                    algorithm: 'chart-fvg',
+                    found: zonesOut.length,
+                    available_matching: candidates.length,
                     direction,
+                    types,
                     unused_only: unusedOnly,
                     source_timeframe: sourceTimeframe,
                     chart_timeframe: String(this.workspace?.timeframeToken || this.workspace?.timeframe || '') || null,
                     scanned_candles: candles.length,
-                    zones,
+                    zones: zonesOut,
                     ...plotted,
-                    ...(zones.length === 0 ? { note: `No qualifying FVG found in ${sourceTimeframe || 'loaded'} candles.` } : {}),
+                    ...(zonesOut.length === 0 ? { note: `No qualifying FVG found in ${candles.length} ${sourceTimeframe || 'loaded'} candles with these filters (chart FVG algorithm).` } : {}),
+                };
+            }
+
+            case 'scan_blocks': {
+                const { candles, sourceTimeframe, crossTimeframe } = await this.collectCandlesForScan(args);
+
+                if (candles.length < 14) {
+                    throw new Error('Block scan ke liye candles available nahi hain.');
+                }
+
+                const validTypes = Object.keys(BLOCK_BY_TYPE);
+                const rawTypes = Array.isArray(args.types)
+                    ? args.types.map((type) => String(type || '').trim().toUpperCase()).filter((type) => validTypes.includes(type))
+                    : [];
+                // Match the chart Blocks overlay default: Order Blocks + Breakers; Rejection Blocks are opt-in.
+                const types = rawTypes.length > 0
+                    ? Array.from(new Set(rawTypes))
+                    : ['OB_BULL', 'OB_BEAR', 'BREAKER_BULL', 'BREAKER_BEAR'];
+                const direction = ['any', 'bullish', 'bearish'].includes(args.direction) ? args.direction : 'any';
+                const count = Math.min(50, Math.max(1, Math.floor(Number(args.count) || 1)));
+                const unusedOnly = args.unused_only === true;
+                const drawingTimeframe = typeof args.drawing_timeframe === 'string' ? args.drawing_timeframe.trim() : '';
+                const existingBoxes = this.aiFvgBoxes();
+                const latestTime = Math.round(Number(candles[candles.length - 1].time));
+                const blocks = computeBlockZones(candles, 1000);
+                const codes = {
+                    OB_BULL: 'OB+',
+                    OB_BEAR: 'OB-',
+                    BREAKER_BULL: 'BRK+',
+                    BREAKER_BEAR: 'BRK-',
+                    REJECT_BULL: 'RB+',
+                    REJECT_BEAR: 'RB-',
+                };
+                const candidates = [];
+
+                for (const block of blocks) {
+                    const type = String(block?.type || '').toUpperCase();
+
+                    if (!types.includes(type)) {
+                        continue;
+                    }
+
+                    const side = type.endsWith('_BULL') ? 'bullish' : 'bearish';
+
+                    if (direction !== 'any' && side !== direction) {
+                        continue;
+                    }
+
+                    const start = Math.round(Number(block.timeStart ?? block.time_start ?? block.time));
+                    const rawMitigation = Math.round(Number(block.mitigationTime ?? block.mitigation_time ?? latestTime));
+                    const end = Number.isFinite(rawMitigation) && rawMitigation > start ? rawMitigation : latestTime;
+                    const top = Number(block.top);
+                    const bottom = Number(block.bottom);
+
+                    if (![start, end, top, bottom].every(Number.isFinite) || top <= bottom) {
+                        continue;
+                    }
+
+                    const meta = BLOCK_BY_TYPE[type] || {};
+                    const mitigated = block.mitigated === true;
+                    const isBreaker = type.startsWith('BREAKER_');
+                    const isUsed = mitigated && !isBreaker;
+                    const alreadyMarked = existingBoxes.some((box) => (
+                        box.minTime <= end
+                        && box.maxTime >= start
+                        && box.minPrice <= top
+                        && box.maxPrice >= bottom
+                    ));
+
+                    if (unusedOnly && (mitigated || alreadyMarked)) {
+                        continue;
+                    }
+
+                    const compactSuffix = crossTimeframe ? ` ${sourceTimeframe}` : '';
+                    const label = `${codes[type] || type}${compactSuffix} ${this.formatAiPrice(top)}-${this.formatAiPrice(bottom)}`;
+                    const color = isUsed ? '#64748b' : (meta.accent || '#089981');
+                    const drawing = {
+                        tool: 'fvg_zone',
+                        points: [
+                            { time: start, price: top },
+                            { time: end, price: bottom },
+                        ],
+                        settings: {
+                            color,
+                            width: 1,
+                            fill: true,
+                            direction: side,
+                            extendRight: true,
+                            label,
+                        },
+                    };
+
+                    if (drawingTimeframe) {
+                        drawing.timeframe = drawingTimeframe;
+                    }
+
+                    candidates.push({
+                        type,
+                        origin_type: block.originType || type,
+                        type_label: meta.name || type,
+                        tag: meta.tag || type,
+                        direction: side,
+                        top,
+                        bottom,
+                        mid: Number(((top + bottom) / 2).toFixed(Math.max(6, this.getAiDigits()))),
+                        start_time: start,
+                        end_time: end,
+                        start_time_utc: this.formatAiUtcTime(start),
+                        end_time_utc: this.formatAiUtcTime(end),
+                        mitigated,
+                        used: isUsed,
+                        breaker: isBreaker,
+                        already_marked: alreadyMarked,
+                        label,
+                        points: drawing.points,
+                        drawing,
+                    });
+                }
+
+                const selected = candidates.sort((a, b) => b.start_time - a.start_time || b.end_time - a.end_time).slice(0, count);
+                const blocksOut = selected.map((item) => ({
+                    type: item.type,
+                    origin_type: item.origin_type,
+                    type_label: item.type_label,
+                    tag: item.tag,
+                    direction: item.direction,
+                    top: item.top,
+                    bottom: item.bottom,
+                    mid: item.mid,
+                    height: Number((item.top - item.bottom).toFixed(Math.max(6, this.getAiDigits()))),
+                    start_time: item.start_time,
+                    end_time: item.end_time,
+                    start_time_utc: item.start_time_utc,
+                    end_time_utc: item.end_time_utc,
+                    points: item.points,
+                    label: item.label,
+                    mitigated: item.mitigated,
+                    used: item.used,
+                    breaker: item.breaker,
+                    already_marked: item.already_marked,
+                }));
+                const plotted = args.plot === true
+                    ? await this.createDrawingsFromScanner(selected.map((item) => item.drawing), drawingTimeframe)
+                    : { created_count: 0, drawings: [] };
+
+                return {
+                    algorithm: 'chart-blocks',
+                    found: blocksOut.length,
+                    available_matching: candidates.length,
+                    direction,
+                    types,
+                    unused_only: unusedOnly,
+                    source_timeframe: sourceTimeframe,
+                    chart_timeframe: String(this.workspace?.timeframeToken || this.workspace?.timeframe || '') || null,
+                    scanned_candles: candles.length,
+                    blocks: blocksOut,
+                    ...plotted,
+                    ...(blocksOut.length === 0 ? { note: `No qualifying block found in ${candles.length} ${sourceTimeframe || 'loaded'} candles with these filters (chart Blocks algorithm).` } : {}),
                 };
             }
 
@@ -1818,33 +2036,56 @@ export class MagicPromptBox {
                     throw new Error('Swing scan ke liye candles available nahi hain.');
                 }
 
-                const kind = ['high', 'low', 'both'].includes(args.kind) ? args.kind : 'high';
-                const count = Math.min(10, Math.max(1, Math.floor(Number(args.count) || 3)));
-                const strength = Math.min(10, Math.max(1, Math.floor(Number(args.pivot_strength) || 2)));
+                const kind = ['high', 'low', 'both'].includes(args.kind) ? args.kind : 'both';
+                const count = Math.min(50, Math.max(1, Math.floor(Number(args.count) || 3)));
+                const includeBroken = args.include_broken !== false;
                 const drawingTimeframe = typeof args.drawing_timeframe === 'string' ? args.drawing_timeframe.trim() : '';
-                const timeframeSuffix = crossTimeframe ? ` · ${sourceTimeframe}` : '';
-                const pivots = this.aiFindPivots(candles, strength);
+                const validTypes = Object.keys(SWING_LEVEL_BY_TYPE);
+                const rawTypes = Array.isArray(args.types)
+                    ? args.types.map((type) => String(type || '').trim().toUpperCase()).filter((type) => validTypes.includes(type))
+                    : [];
+                const defaultTypes = kind === 'high' ? ['STH'] : kind === 'low' ? ['STL'] : ['STH', 'STL'];
+                const types = rawTypes.length > 0 ? Array.from(new Set(rawTypes)) : defaultTypes;
+                const allLevels = computeSwingLevels(candles, 5000);
+                const matching = allLevels.filter((level) => types.includes(level.type) && (includeBroken || level.broken !== true));
                 const latestTime = Math.round(Number(candles[candles.length - 1].time));
                 const picks = [];
 
-                if (kind === 'high' || kind === 'both') {
-                    pivots.highs.slice(-count).reverse().forEach((pivot) => picks.push({ type: 'high', label: 'STH', color: '#ef4444', ...pivot }));
+                for (const side of ['high', 'low']) {
+                    const sideLevels = matching
+                        .filter((level) => (SWING_LEVEL_BY_TYPE[level.type]?.side || (String(level.type).endsWith('H') ? 'high' : 'low')) === side)
+                        .sort((a, b) => Number(a.time) - Number(b.time))
+                        .slice(-count)
+                        .reverse();
+                    picks.push(...sideLevels);
                 }
 
-                if (kind === 'low' || kind === 'both') {
-                    pivots.lows.slice(-count).reverse().forEach((pivot) => picks.push({ type: 'low', label: 'STL', color: '#10b981', ...pivot }));
+                picks.sort((a, b) => Number(b.time) - Number(a.time));
+
+                const levelCounts = {};
+                for (const level of allLevels) {
+                    levelCounts[level.type] = (levelCounts[level.type] || 0) + 1;
                 }
 
                 const swings = [];
                 const drawings = [];
 
-                for (const pick of picks) {
+                for (const level of picks) {
+                    const meta = SWING_LEVEL_BY_TYPE[level.type] || { color: '#94a3b8', name: level.type };
+                    const broken = level.broken === true;
                     const compactSuffix = crossTimeframe ? ` ${sourceTimeframe}` : '';
-                    const text = `${pick.label} ${this.formatAiPrice(pick.price)}${compactSuffix}`;
+                    const text = `${level.type} ${this.formatAiPrice(level.price)}${compactSuffix}`;
+                    const mitigationTime = Math.round(Number(level.mitigationTime ?? level.mitigation_time ?? latestTime));
                     const drawing = {
                         tool: 'horizontal_line',
-                        points: [{ time: latestTime, price: pick.price }],
-                        settings: { color: pick.color, width: 2, extendRight: true, text, textAlign: 'right' },
+                        points: [{ time: latestTime, price: Number(level.price) }],
+                        settings: {
+                            color: broken ? '#64748b' : meta.color,
+                            width: 2,
+                            extendRight: true,
+                            text,
+                            textAlign: 'right',
+                        },
                     };
 
                     if (drawingTimeframe) {
@@ -1853,11 +2094,17 @@ export class MagicPromptBox {
 
                     drawings.push(drawing);
                     swings.push({
-                        type: pick.type,
-                        label: pick.label,
-                        price: pick.price,
-                        swing_time: pick.time,
-                        swing_time_utc: this.formatAiUtcTime(pick.time),
+                        type: level.type,
+                        name: meta.name || level.type,
+                        side: meta.side || (String(level.type).endsWith('H') ? 'high' : 'low'),
+                        price: Number(level.price),
+                        swing_time: Math.round(Number(level.time)),
+                        swing_time_utc: this.formatAiUtcTime(level.time),
+                        broken,
+                        mitigated: broken,
+                        mitigation_time: mitigationTime,
+                        mitigation_time_utc: this.formatAiUtcTime(mitigationTime),
+                        label: text,
                     });
                 }
 
@@ -1866,15 +2113,19 @@ export class MagicPromptBox {
                     : { created_count: 0, drawings: [] };
 
                 return {
+                    algorithm: 'chart-levels',
                     kind,
-                    pivot_strength: strength,
+                    types,
+                    include_broken: includeBroken,
                     source_timeframe: sourceTimeframe,
                     chart_timeframe: String(this.workspace?.timeframeToken || this.workspace?.timeframe || '') || null,
                     scanned_candles: candles.length,
+                    available_levels: allLevels.length,
+                    level_counts: levelCounts,
                     found: swings.length,
                     swings,
                     ...plotted,
-                    ...(swings.length === 0 ? { note: `No confirmed swing pivots found in ${sourceTimeframe || 'loaded'} candles with this pivot_strength; try a smaller pivot_strength.` } : {}),
+                    ...(swings.length === 0 ? { note: `No ${types.join('/')} levels found in ${candles.length} ${sourceTimeframe || 'loaded'} candles (chart Levels algorithm). Available types: ${Object.keys(levelCounts).join(', ') || 'none'}; try the matching types or include_broken:true.` } : {}),
                 };
             }
 
@@ -1885,14 +2136,12 @@ export class MagicPromptBox {
                     throw new Error('Levels scan ke liye candles available nahi hain.');
                 }
 
-                const count = Math.min(5, Math.max(1, Math.floor(Number(args.count_per_side) || 2)));
-                const strength = Math.min(10, Math.max(1, Math.floor(Number(args.pivot_strength) || 2)));
+                const count = Math.min(20, Math.max(1, Math.floor(Number(args.count_per_side) || 2)));
                 const drawingTimeframe = typeof args.drawing_timeframe === 'string' ? args.drawing_timeframe.trim() : '';
-                const timeframeSuffix = crossTimeframe ? ` · ${sourceTimeframe}` : '';
                 const latest = candles[candles.length - 1];
                 const current = Number(latest.close);
                 const latestTime = Math.round(Number(latest.time));
-                const pivots = this.aiFindPivots(candles, strength);
+                const swingLevels = computeSwingLevels(candles, 5000);
                 const tolerance = Math.max(0.0001, Math.abs(current) * 0.00005);
                 const dedupe = (items) => {
                     const unique = [];
@@ -1905,14 +2154,26 @@ export class MagicPromptBox {
 
                     return unique;
                 };
-                const above = dedupe(pivots.highs.filter((pivot) => pivot.price > current).sort((a, b) => a.price - b.price)).slice(0, count);
-                const below = dedupe(pivots.lows.filter((pivot) => pivot.price < current).sort((a, b) => b.price - a.price)).slice(0, count);
+                const aboveCandidates = swingLevels
+                    .filter((level) => (SWING_LEVEL_BY_TYPE[level.type]?.side || 'high') === 'high' && Number(level.price) > current)
+                    .sort((a, b) => (
+                        (Number(a.broken === true) - Number(b.broken === true))
+                        || (Number(a.price) - Number(b.price))
+                    ));
+                const belowCandidates = swingLevels
+                    .filter((level) => (SWING_LEVEL_BY_TYPE[level.type]?.side || 'low') === 'low' && Number(level.price) < current)
+                    .sort((a, b) => (
+                        (Number(a.broken === true) - Number(b.broken === true))
+                        || (Number(b.price) - Number(a.price))
+                    ));
+                const above = dedupe(aboveCandidates).slice(0, count);
+                const below = dedupe(belowCandidates).slice(0, count);
 
                 if (above.length === 0) {
                     const top = [...candles].sort((a, b) => Number(b.high) - Number(a.high)).find((candle) => Number(candle.high) > current);
 
                     if (top) {
-                        above.push({ index: candles.indexOf(top), time: Math.round(Number(top.time)), price: Number(top.high) });
+                        above.push({ time: Math.round(Number(top.time)), price: Number(top.high), type: '', broken: false, mitigationTime: latestTime });
                     }
                 }
 
@@ -1920,26 +2181,28 @@ export class MagicPromptBox {
                     const bottom = [...candles].sort((a, b) => Number(a.low) - Number(b.low)).find((candle) => Number(candle.low) < current);
 
                     if (bottom) {
-                        below.push({ index: candles.indexOf(bottom), time: Math.round(Number(bottom.time)), price: Number(bottom.low) });
+                        below.push({ time: Math.round(Number(bottom.time)), price: Number(bottom.low), type: '', broken: false, mitigationTime: latestTime });
                     }
                 }
 
                 const levels = [
-                    ...above.map((pivot) => ({ type: 'resistance', label: 'Resistance', color: '#ef4444', ...pivot })),
-                    ...below.map((pivot) => ({ type: 'support', label: 'Support', color: '#10b981', ...pivot })),
+                    ...above.map((level) => ({ type: 'resistance', label: 'Resistance', color: '#ef4444', level })),
+                    ...below.map((level) => ({ type: 'support', label: 'Support', color: '#10b981', level })),
                 ];
                 const drawings = [];
                 const resistance = [];
                 const support = [];
 
-                for (const level of levels) {
+                for (const item of levels) {
+                    const level = item.level;
                     const compactSuffix = crossTimeframe ? ` ${sourceTimeframe}` : '';
-                    const compactPrefix = level.type === 'resistance' ? 'R' : 'S';
+                    const compactPrefix = item.type === 'resistance' ? 'R' : 'S';
                     const text = `${compactPrefix} ${this.formatAiPrice(level.price)}${compactSuffix}`;
+                    const mitigationTime = Math.round(Number(level.mitigationTime ?? level.mitigation_time ?? latestTime));
                     const drawing = {
                         tool: 'horizontal_line',
-                        points: [{ time: latestTime, price: level.price }],
-                        settings: { color: level.color, width: 2, extendRight: true, text, textAlign: 'right' },
+                        points: [{ time: latestTime, price: Number(level.price) }],
+                        settings: { color: item.color, width: 2, extendRight: true, text, textAlign: 'right' },
                     };
 
                     if (drawingTimeframe) {
@@ -1948,13 +2211,18 @@ export class MagicPromptBox {
 
                     drawings.push(drawing);
                     const meta = {
-                        price: level.price,
-                        swing_time: level.time,
+                        price: Number(level.price),
+                        swing_type: level.type || null,
+                        broken: level.broken === true,
+                        mitigated: level.broken === true,
+                        mitigation_time: mitigationTime,
+                        mitigation_time_utc: this.formatAiUtcTime(mitigationTime),
+                        swing_time: Math.round(Number(level.time)),
                         swing_time_utc: this.formatAiUtcTime(level.time),
                         label: text,
                     };
 
-                    if (level.type === 'resistance') {
+                    if (item.type === 'resistance') {
                         resistance.push(meta);
                     } else {
                         support.push(meta);
@@ -1966,11 +2234,12 @@ export class MagicPromptBox {
                     : { created_count: 0, drawings: [] };
 
                 return {
+                    algorithm: 'chart-levels-near-price',
                     current_price: current,
-                    pivot_strength: strength,
                     source_timeframe: sourceTimeframe,
                     chart_timeframe: String(this.workspace?.timeframeToken || this.workspace?.timeframe || '') || null,
                     scanned_candles: candles.length,
+                    available_levels: swingLevels.length,
                     resistance,
                     support,
                     found: levels.length,
@@ -1987,7 +2256,7 @@ export class MagicPromptBox {
 
                 const allowed = ['bullish_engulfing', 'bearish_engulfing', 'hammer', 'shooting_star', 'doji'];
                 const pattern = allowed.includes(args.pattern) ? args.pattern : 'bullish_engulfing';
-                const count = Math.min(5, Math.max(1, Math.floor(Number(args.count) || 1)));
+                const count = Math.min(20, Math.max(1, Math.floor(Number(args.count) || 1)));
                 const drawingTimeframe = typeof args.drawing_timeframe === 'string' ? args.drawing_timeframe.trim() : '';
                 const timeframeSuffix = crossTimeframe ? ` · ${sourceTimeframe}` : '';
                 const matches = [];
