@@ -17,7 +17,6 @@ export const PWA_PLATFORM_CONFIG = {
     },
     rules: {
         minPromptDelay: 1500,
-        dismissCooldownDays: 1,
     },
 };
 
@@ -109,6 +108,10 @@ export function registerPWAStore(AlpineInstance) {
         platform: DeviceDetector.getCurrentPlatform(),
 
         init() {
+            try {
+                localStorage.removeItem('pwa_prompt_dismissed');
+            } catch (e) {}
+
             if (this.isInstalled || !DeviceDetector.isPlatformAllowed()) return;
 
             if (globalDeferredPrompt) {
@@ -155,18 +158,8 @@ export function registerPWAStore(AlpineInstance) {
         },
 
         canAutoPrompt() {
-            if (!DeviceDetector.isPlatformAllowed()) return false;
-
-            try {
-                const lastDismissed = Number(localStorage.getItem('pwa_prompt_dismissed'));
-
-                if (!Number.isFinite(lastDismissed) || lastDismissed <= 0) return true;
-
-                const days = (Date.now() - lastDismissed) / (1000 * 60 * 60 * 24);
-                return days >= PWA_PLATFORM_CONFIG.rules.dismissCooldownDays;
-            } catch (e) {
-                return true;
-            }
+            // "Not now" only hides the popup for the current page view — next visit shows it again.
+            return DeviceDetector.isPlatformAllowed();
         },
 
         hasPrompt() {
@@ -211,10 +204,6 @@ export function registerPWAStore(AlpineInstance) {
 
                 if (choice?.outcome === 'accepted') {
                     this.isInstalled = true;
-                } else {
-                    try {
-                        localStorage.setItem('pwa_prompt_dismissed', Date.now().toString());
-                    } catch (e) {}
                 }
             } catch (e) {
                 // Browser refused the native prompt — keep the UI clean, next event will retry.
@@ -225,9 +214,6 @@ export function registerPWAStore(AlpineInstance) {
             this.showIOSGuide = false;
             this.showInstallPrompt = false;
             this.clearPromptTimer();
-            try {
-                localStorage.setItem('pwa_prompt_dismissed', Date.now().toString());
-            } catch (e) {}
         },
 
         applyUpdate() {

@@ -145,13 +145,14 @@
                 <div class="relative overflow-hidden rounded-3xl border border-slate-200/80 bg-white/90 shadow-2xl shadow-slate-900/10 backdrop-blur-xl dark:border-slate-800/80 dark:bg-slate-900/85">
                     <div class="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-emerald-500/70 to-transparent"></div>
 
-                    {{-- Theme toggle — inside the form area --}}
-                    <div class="absolute top-3 right-3 z-10 sm:top-4 sm:right-4">
+                    {{-- Theme toggle + hard refresh — inside the form area --}}
+                    <div class="absolute top-3 right-3 z-10 flex items-center gap-1.5 sm:top-4 sm:right-4">
+                        <x-reload-btn size="xs" />
                         <x-theme-toggle size="sm" />
                     </div>
 
                     <div class="px-4 pt-5 sm:px-8 sm:pt-8">
-                        <div class="flex min-w-0 items-center gap-2.5 pr-12 lg:hidden">
+                        <div class="flex min-w-0 items-center gap-2.5 pr-20 lg:hidden">
                             <x-brand-logo size="h-9 w-9 sm:h-10 sm:w-10" />
                             <div class="min-w-0">
                                 <p class="truncate text-sm font-black tracking-tight text-slate-900 dark:text-white">{{ config('app.name', 'Mijan') }}</p>
