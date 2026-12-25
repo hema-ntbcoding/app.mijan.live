@@ -831,6 +831,187 @@ class ChartDataService
         ];
     }
 
+    /**
+     * Available base-history bounds for replay/date jump.
+     *
+     * @return array<string, mixed>
+     */
+    public function replayBounds(string $instrumentKey, ?User $user = null): array
+    {
+        [$type, $id] = $this->parseKey($instrumentKey);
+
+        if ($type === 'symbol') {
+            $symbol = Symbol::with('source')->find($id);
+
+            if (! $symbol) {
+                throw new InvalidArgumentException("Unknown instrument [{$instrumentKey}].");
+            }
+
+            if ($symbol->market_type && ! in_array($symbol->market_type->value, $this->allowedMarketTypes($user), true)) {
+                throw new InvalidArgumentException("Unknown or inaccessible instrument [{$instrumentKey}].");
+            }
+
+            $min = MarketCandle::query()
+                ->where('symbol_id', $symbol->id)
+                ->where('timeframe', '1m')
+                ->min('time');
+            $max = MarketCandle::query()
+                ->where('symbol_id', $symbol->id)
+                ->where('timeframe', '1m')
+                ->max('time');
+
+            $instrument = $this->instrumentPayload($symbol);
+        } else {
+            $dataset = $this->accessibleDatasets($user)->find($id);
+
+            if (! $dataset) {
+                throw new InvalidArgumentException("Unknown or inaccessible instrument [{$instrumentKey}].");
+            }
+
+            $min = ChartDatasetCandle::query()->where('chart_dataset_id', $dataset->id)->min('time');
+            $max = ChartDatasetCandle::query()->where('chart_dataset_id', $dataset->id)->max('time');
+            $instrument = $this->datasetPayload($dataset);
+        }
+
+        $minUtc = $min ? CarbonImmutable::parse((string) $min, 'UTC') : null;
+        $maxUtc = $max ? CarbonImmutable::parse((string) $max, 'UTC') : null;
+
+        return [
+            'instrument' => $instrument,
+            'min' => $minUtc?->getTimestamp(),
+            'max' => $maxUtc?->getTimestamp(),
+            'min_iso' => $minUtc?->toIso8601String(),
+            'max_iso' => $maxUtc?->toIso8601String(),
+        ];
+    }
+
+    /**
+     * Replay snapshot strictly up to $asOf (exclusive): completed candles + the current
+     * forming higher-timeframe candle aggregated only from revealed 1m candles.
+     *
+     * @return array<string, mixed>
+     */
+    public function replayCandles(
+        string $instrumentKey,
+        string $timeframeToken,
+        CarbonInterface $asOf,
+        int $limit = 300,
+        ?CarbonInterface $before = null,
+        ?User $user = null,
+    ): array {
+        [$type, $id] = $this->parseKey($instrumentKey);
+
+        $tf = Timeframe::parse($timeframeToken);
+        $limit = max(1, min($limit, (int) config('market.candles.max_limit', 1500)));
+
+        $asOfUtc = CarbonImmutable::instance($asOf)->utc();
+        $beforeUtc = $before ? CarbonImmutable::instance($before)->utc() : null;
+        $upper = $beforeUtc && $beforeUtc->lessThan($asOfUtc) ? $beforeUtc : $asOfUtc;
+        $buckets = $this->symbolWindowBuckets($tf, $limit);
+        $from = $this->windowStart($upper, $tf, $buckets);
+
+        if ($type === 'symbol') {
+            $symbol = Symbol::with('source')->find($id);
+
+            if (! $symbol) {
+                throw new InvalidArgumentException("Unknown instrument [{$instrumentKey}].");
+            }
+
+            if ($symbol->market_type && ! in_array($symbol->market_type->value, $this->allowedMarketTypes($user), true)) {
+                throw new InvalidArgumentException("Unknown or inaccessible instrument [{$instrumentKey}].");
+            }
+
+            $storedTimeframes = array_map('strval', (array) config('market.replay.stored_timeframes', []));
+            $useStored = $tf->token !== '1m' && in_array($tf->token, $storedTimeframes, true);
+
+            if ($useStored) {
+                $effectiveBucket = $this->aggregator->bucketWindow($symbol, $tf, $upper);
+                $completed = $this->aggregator->native(
+                    $symbol,
+                    $tf,
+                    $from,
+                    $effectiveBucket['start']->subSecond(),
+                );
+                $partialBucket = $this->aggregator->aggregateAsOf(
+                    $symbol,
+                    $tf,
+                    $effectiveBucket['start'],
+                    $upper,
+                );
+                $all = $completed->concat($partialBucket)
+                    ->sortBy(fn (CandleData $candle) => $candle->time->getTimestamp())
+                    ->values();
+
+                // Fallback for symbols without stored native candles.
+                if ($completed->isEmpty()) {
+                    $all = $this->aggregator->aggregateAsOf($symbol, $tf, $from, $upper);
+                }
+            } else {
+                $all = $this->aggregator->aggregateAsOf($symbol, $tf, $from, $upper);
+            }
+
+            $window = $all->count() > $limit ? $all->slice(-$limit)->values() : $all->values();
+            $instrument = $this->instrumentPayload($symbol);
+
+            $hasMore = false;
+
+            if ($window->isNotEmpty()) {
+                $hasMore = MarketCandle::query()
+                    ->where('symbol_id', $symbol->id)
+                    ->where('timeframe', '1m')
+                    ->where('time', '<', $window->first()->time)
+                    ->exists();
+            }
+
+            $bucket = $this->aggregator->bucketWindow($symbol, $tf, $asOfUtc);
+        } else {
+            $dataset = $this->accessibleDatasets($user)->find($id);
+
+            if (! $dataset) {
+                throw new InvalidArgumentException("Unknown or inaccessible instrument [{$instrumentKey}].");
+            }
+
+            $all = $this->aggregator->aggregateDatasetAsOf($dataset, $tf, $from, $upper);
+            $window = $all->count() > $limit ? $all->slice(-$limit)->values() : $all->values();
+            $instrument = $this->datasetPayload($dataset);
+
+            $hasMore = false;
+
+            if ($window->isNotEmpty()) {
+                $hasMore = ChartDatasetCandle::query()
+                    ->where('chart_dataset_id', $dataset->id)
+                    ->where('time', '<', $window->first()->time)
+                    ->exists();
+            }
+
+            $bucket = $this->aggregator->datasetBucketWindow($dataset, $tf, $asOfUtc);
+        }
+
+        $last = $window->last();
+        $partial = $last !== null
+            && $last->time->equalTo($bucket['start'])
+            && $asOfUtc->lessThan($bucket['end']);
+        $remainingSeconds = max(0, $bucket['end']->getTimestamp() - $asOfUtc->getTimestamp());
+
+        return [
+            'instrument' => $instrument,
+            'timeframe' => $tf->token,
+            'candles' => $window->map(fn (CandleData $candle) => $this->candlePayload($candle))->all(),
+            'has_more' => $hasMore,
+            'has_more_newer' => false,
+            'quote' => null,
+            'replay' => [
+                'as_of' => $asOfUtc->getTimestamp(),
+                'bucket_start' => $bucket['start']->getTimestamp(),
+                'bucket_end' => $bucket['end']->getTimestamp(),
+                'remaining_seconds' => $remainingSeconds,
+                'partial' => $partial,
+                'base_step_seconds' => 60,
+                'timeframe_minutes' => $tf->minutes,
+            ],
+        ];
+    }
+
     protected function parseKey(string $key): array
     {
         if (! preg_match('/^(symbol|dataset):(\d+)$/', $key, $parts)) {

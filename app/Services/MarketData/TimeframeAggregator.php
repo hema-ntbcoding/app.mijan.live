@@ -103,6 +103,127 @@ class TimeframeAggregator
     }
 
     /**
+     * Aggregate strictly up to an exclusive replay cursor. Unlike aggregate(), future
+     * base candles inside the current bucket are never read, so the last bucket is
+     * a true partial/forming candle for replay and backtesting.
+     *
+     * @return Collection<int, CandleData>
+     */
+    public function aggregateAsOf(Symbol $symbol, string|Timeframe $timeframe, CarbonInterface $from, CarbonInterface $asOf): Collection
+    {
+        $tf = $timeframe instanceof Timeframe ? $timeframe : Timeframe::parse($timeframe);
+        $base = Timeframe::base();
+        $this->assertNotSmaller($tf, $base);
+
+        $fromUtc = CarbonImmutable::instance($from)->utc();
+        $asOfUtc = CarbonImmutable::instance($asOf)->utc();
+
+        if ($asOfUtc->lessThanOrEqualTo($fromUtc)) {
+            return collect();
+        }
+
+        if ($tf->token === $base->token) {
+            $rows = MarketCandle::query()
+                ->where('symbol_id', $symbol->id)
+                ->where('timeframe', $base->token)
+                ->where('time', '>=', $fromUtc)
+                ->where('time', '<', $asOfUtc)
+                ->orderBy('time')
+                ->get();
+
+            return $rows->map(fn (MarketCandle $row) => $this->baseCandle($row, $base))->values();
+        }
+
+        $timezone = $this->timezone($symbol);
+        $firstBucket = $this->bucketStart($fromUtc, $tf, $timezone);
+
+        $rows = MarketCandle::query()
+            ->where('symbol_id', $symbol->id)
+            ->where('timeframe', $base->token)
+            ->where('time', '>=', $firstBucket)
+            ->where('time', '<', $asOfUtc)
+            ->orderBy('time')
+            ->toBase()
+            ->cursor();
+
+        return $this->accumulate($rows, $tf, $timezone, $base);
+    }
+
+    /**
+     * @return Collection<int, CandleData>
+     */
+    public function aggregateDatasetAsOf(ChartDataset $dataset, string|Timeframe $timeframe, CarbonInterface $from, CarbonInterface $asOf): Collection
+    {
+        $tf = $timeframe instanceof Timeframe ? $timeframe : Timeframe::parse($timeframe);
+        $base = Timeframe::parse($dataset->base_timeframe);
+        $this->assertNotSmaller($tf, $base);
+
+        $fromUtc = CarbonImmutable::instance($from)->utc();
+        $asOfUtc = CarbonImmutable::instance($asOf)->utc();
+
+        if ($asOfUtc->lessThanOrEqualTo($fromUtc)) {
+            return collect();
+        }
+
+        if ($tf->token === $base->token) {
+            $rows = ChartDatasetCandle::query()
+                ->where('chart_dataset_id', $dataset->id)
+                ->where('time', '>=', $fromUtc)
+                ->where('time', '<', $asOfUtc)
+                ->orderBy('time')
+                ->get();
+
+            return $rows->map(fn (ChartDatasetCandle $row) => $this->baseCandle($row, $base))->values();
+        }
+
+        $timezone = 'UTC';
+        $firstBucket = $this->bucketStart($fromUtc, $tf, $timezone);
+
+        $rows = ChartDatasetCandle::query()
+            ->where('chart_dataset_id', $dataset->id)
+            ->where('time', '>=', $firstBucket)
+            ->where('time', '<', $asOfUtc)
+            ->orderBy('time')
+            ->toBase()
+            ->cursor();
+
+        return $this->accumulate($rows, $tf, $timezone, $base);
+    }
+
+    /**
+     * Start/end of the timeframe bucket containing $at (symbol timezone aware).
+     *
+     * @return array{start: CarbonImmutable, end: CarbonImmutable, timezone: string}
+     */
+    public function bucketWindow(Symbol $symbol, string|Timeframe $timeframe, CarbonInterface $at): array
+    {
+        $tf = $timeframe instanceof Timeframe ? $timeframe : Timeframe::parse($timeframe);
+        $timezone = $this->timezone($symbol);
+        $start = $this->bucketStart(CarbonImmutable::instance($at)->utc(), $tf, $timezone);
+
+        return [
+            'start' => $start,
+            'end' => $this->nextBucketStart($start, $tf, $timezone),
+            'timezone' => $timezone,
+        ];
+    }
+
+    /**
+     * @return array{start: CarbonImmutable, end: CarbonImmutable, timezone: string}
+     */
+    public function datasetBucketWindow(ChartDataset $dataset, string|Timeframe $timeframe, CarbonInterface $at): array
+    {
+        $tf = $timeframe instanceof Timeframe ? $timeframe : Timeframe::parse($timeframe);
+        $start = $this->bucketStart(CarbonImmutable::instance($at)->utc(), $tf, 'UTC');
+
+        return [
+            'start' => $start,
+            'end' => $this->nextBucketStart($start, $tf, 'UTC'),
+            'timezone' => 'UTC',
+        ];
+    }
+
+    /**
      * Provider-native candles stored under their own timeframe token (e.g. Fyers 1D/1W history).
      *
      * @return Collection<int, CandleData>

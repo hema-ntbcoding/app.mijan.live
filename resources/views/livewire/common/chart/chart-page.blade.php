@@ -104,6 +104,12 @@
                     <span>Blocks</span>
                 </button>
 
+                <button type="button" data-chart-replay-toggle data-chart-toolbar-item aria-haspopup="dialog" aria-expanded="false" aria-controls="chart-replay-popup" aria-pressed="false" aria-label="Chart replay" title="Replay — jump to a date and replay candles with synchronized timeframes"
+                        class="chart-replay-toggle flex h-7 shrink-0 cursor-pointer items-center justify-center gap-1 rounded-lg border border-slate-200 px-1.5 text-[10px] leading-none font-black tracking-wide text-slate-500 transition hover:bg-slate-100 hover:text-slate-800 dark:border-slate-700 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-100">
+                    <svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 4.5v15l14-7.5-14-7.5Z" /></svg>
+                    <span>Replay</span>
+                </button>
+
                 <button type="button" data-chart-toolbar-next aria-label="Next toolbar item" title="Next"
                         class="hidden h-7 w-6 shrink-0 cursor-pointer items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-500 transition hover:bg-slate-100 hover:text-slate-800 disabled:cursor-not-allowed disabled:opacity-40 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-100">
                     <svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9.5 6l6 6-6 6" /></svg>
@@ -120,6 +126,24 @@
                 <div data-chart-canvas class="absolute inset-0"></div>
 
                 <div data-chart-range-hint class="pointer-events-none absolute top-2 left-1/2 z-20 hidden -translate-x-1/2 rounded-full border border-blue-200/80 bg-white/95 px-2.5 py-1 text-[10px] font-bold whitespace-nowrap text-blue-700 shadow-sm backdrop-blur-sm dark:border-blue-500/30 dark:bg-slate-900/95 dark:text-blue-300">Range mode · drag on chart to measure</div>
+
+                {{-- Replay control bar: visible while replay mode is active --}}
+                <div data-chart-replay-bar class="absolute top-2 left-1/2 z-30 hidden max-w-[calc(100%-1rem)] -translate-x-1/2 flex-wrap items-center justify-center gap-1.5 rounded-xl border border-amber-300/80 bg-white/95 px-2 py-1.5 text-[10px] leading-none font-bold text-slate-700 shadow-lg backdrop-blur-sm dark:border-amber-500/30 dark:bg-slate-900/95 dark:text-slate-100" role="group" aria-label="Replay controls">
+                    <span class="rounded-md bg-amber-500/15 px-1.5 py-1 text-[9px] font-black tracking-wide text-amber-700 uppercase dark:text-amber-300">Replay</span>
+                    <button type="button" data-chart-replay-play class="h-6 rounded-lg border border-slate-200 bg-slate-50 px-2 text-[10px] font-black text-slate-700 transition hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100" aria-label="Play replay">Play</button>
+                    <button type="button" data-chart-replay-step class="h-6 rounded-lg border border-slate-200 bg-slate-50 px-2 text-[10px] font-black text-slate-700 transition hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100" aria-label="Step one minute">Step</button>
+                    <select data-chart-replay-speed class="h-6 rounded-lg border border-slate-200 bg-slate-50 px-1 text-[10px] font-bold text-slate-700 outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100" aria-label="Replay speed">
+                        <option value="1">1x</option>
+                        <option value="2">2x</option>
+                        <option value="5">5x</option>
+                        <option value="10">10x</option>
+                        <option value="30">30x</option>
+                        <option value="60">60x</option>
+                    </select>
+                    <span data-chart-replay-time class="px-1 font-mono text-[10px] font-bold whitespace-nowrap text-slate-600 dark:text-slate-300">—</span>
+                    <span data-chart-replay-countdown class="rounded-md bg-slate-100 px-1.5 py-1 font-mono text-[10px] font-bold whitespace-nowrap text-slate-500 dark:bg-slate-800 dark:text-slate-400">—</span>
+                    <button type="button" data-chart-replay-exit class="h-6 rounded-lg border border-rose-200 bg-rose-50 px-2 text-[10px] font-black text-rose-600 transition hover:bg-rose-100 dark:border-rose-500/30 dark:bg-rose-500/10 dark:text-rose-300" aria-label="Exit replay">Exit</button>
+                </div>
 
                 {{-- Drawing tools dock (left side) — toggleable, scrolls when it overflows --}}
                 <div data-chart-draw-dock
@@ -1131,6 +1155,63 @@
                             </button>
                         </div>
                     </x-slot:footer>
+                </x-popup>
+            </div>
+
+            {{-- Chart Replay: date jump + bar-close replay with synchronized multi-timeframe forming candle --}}
+            <div data-chart-replay-panel>
+                <x-popup name="chart-replay" :drawer="true" :mobile-sheet="true" size="sm" :title="false" :closable="false">
+                    <x-slot:header>
+                        <div class="flex items-center gap-2.5 border-b border-slate-100 bg-white px-3.5 pb-2.5 pt-7 sm:pt-2.5 dark:border-slate-800 dark:bg-slate-900">
+                            <span class="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-amber-500 to-orange-600 text-white shadow-md shadow-amber-500/25">
+                                <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 4.5v15l14-7.5-14-7.5Z" /></svg>
+                            </span>
+                            <div class="min-w-0 flex-1">
+                                <h3 class="truncate text-sm font-black tracking-tight text-slate-800 dark:text-white">Chart replay</h3>
+                                <p class="mt-0.5 truncate text-[10px] font-bold tracking-wide text-slate-400 uppercase dark:text-slate-500">Date jump · synchronized timeframes</p>
+                            </div>
+                            <button type="button" @click="$store.popup.close('chart-replay')" aria-label="Close replay"
+                                    class="flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-full text-slate-400 transition hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200">
+                                <x-heroicon-o-x-mark class="h-4 w-4" />
+                            </button>
+                        </div>
+                    </x-slot:header>
+
+                    <div class="chart-props space-y-3.5 p-3.5">
+                        <div class="flex items-start gap-2.5 rounded-2xl border border-amber-500/15 bg-amber-50/70 px-3 py-2.5 dark:border-amber-500/20 dark:bg-amber-500/10">
+                            <span class="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-white text-amber-600 shadow-sm ring-1 ring-amber-500/15 dark:bg-slate-900 dark:text-amber-400 dark:ring-amber-500/20">
+                                <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8.5" /><path d="M12 7.5V12l3 2" /></svg>
+                            </span>
+                            <div class="min-w-0 flex-1">
+                                <p data-chart-replay-range class="text-[11px] font-bold text-slate-700 dark:text-slate-200">History range load ho raha hai…</p>
+                                <p class="mt-0.5 text-[10px] font-medium text-slate-400 dark:text-slate-500">1m base candles se replay hota hai. Higher timeframe ka current candle sirf revealed candles se banta hai — koi future data nahi.</p>
+                            </div>
+                        </div>
+
+                        <label class="block">
+                            <span class="mb-1.5 block text-[10px] font-black tracking-wide text-slate-500 uppercase dark:text-slate-400">Replay from (UTC)</span>
+                            <input type="datetime-local" step="60" data-chart-replay-at
+                                   class="h-9 w-full rounded-xl border border-slate-200 bg-slate-50 px-2.5 text-[11px] font-bold text-slate-700 outline-none focus:border-amber-500 focus:ring-2 focus:ring-amber-500/20 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100" />
+                        </label>
+
+                        <div class="flex flex-wrap items-center gap-1.5">
+                            <button type="button" data-chart-replay-quick="oldest" class="h-7 rounded-lg border border-slate-200 bg-white px-2 text-[10px] font-bold text-slate-600 transition hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300">Oldest</button>
+                            <button type="button" data-chart-replay-quick="1y" class="h-7 rounded-lg border border-slate-200 bg-white px-2 text-[10px] font-bold text-slate-600 transition hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300">1Y ago</button>
+                            <button type="button" data-chart-replay-quick="latest" class="h-7 rounded-lg border border-slate-200 bg-white px-2 text-[10px] font-bold text-slate-600 transition hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300">Latest</button>
+                        </div>
+
+                        <p data-chart-replay-error class="hidden rounded-xl border border-rose-200 bg-rose-50 px-2.5 py-2 text-[10px] font-bold text-rose-700 dark:border-rose-500/30 dark:bg-rose-500/10 dark:text-rose-300" role="alert"></p>
+
+                        <button type="button" data-chart-replay-start
+                                class="flex h-9 w-full cursor-pointer items-center justify-center gap-1.5 rounded-xl bg-gradient-to-r from-amber-500 to-orange-600 text-[11px] font-black text-white shadow-md shadow-amber-500/20 transition hover:brightness-105">
+                            <svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 4.5v15l14-7.5-14-7.5Z" /></svg>
+                            Start replay at this candle
+                        </button>
+
+                        <p class="text-[10px] leading-relaxed font-medium text-slate-400 dark:text-slate-500">
+                            Replay paused state me start hota hai. Play dabao ya Step se ek-ek 1m candle aage badho. Replay ke waqt timeframe badalne par bhi same replay time aur forming candle sync rahega.
+                        </p>
+                    </div>
                 </x-popup>
             </div>
 

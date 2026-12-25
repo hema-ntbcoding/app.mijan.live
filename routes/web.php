@@ -23,6 +23,8 @@ Route::middleware('auth')->prefix('chart/data')->name('chart.data.')->group(func
     Route::get('/instruments', [ChartDataController::class, 'instruments'])->name('instruments');
     Route::get('/search', [ChartDataController::class, 'search'])->name('search');
     Route::get('/candles', [ChartDataController::class, 'candles'])->name('candles');
+    Route::get('/replay', [ChartDataController::class, 'replay'])->name('replay');
+    Route::get('/replay/bounds', [ChartDataController::class, 'replayBounds'])->name('replay.bounds');
     Route::get('/levels', [ChartDataController::class, 'levels'])->name('levels');
     Route::get('/fvg', [ChartDataController::class, 'fvg'])->name('fvg');
     Route::get('/blocks', [ChartDataController::class, 'blocks'])->name('blocks');

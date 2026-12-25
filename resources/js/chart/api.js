@@ -45,6 +45,53 @@ export async function fetchCandles(dataUrl, { instrument, timeframe, limit = 300
     return payload;
 }
 
+export async function fetchReplay(url, { instrument, timeframe, limit = 300, asOf, before = null }, signal) {
+    const params = new URLSearchParams({
+        instrument,
+        timeframe,
+        limit: String(limit),
+        as_of: String(asOf),
+    });
+
+    if (before !== null && before !== undefined) {
+        params.set('before', String(before));
+    }
+
+    const response = await fetch(`${url}?${params.toString()}`, {
+        headers: { Accept: 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
+        credentials: 'same-origin',
+        signal,
+    });
+
+    let payload = null;
+
+    try {
+        payload = await response.json();
+    } catch (error) {
+        payload = null;
+    }
+
+    if (!response.ok) {
+        let message = `Request failed (${response.status})`;
+
+        if (payload && payload.errors) {
+            message = Object.values(payload.errors).flat().join(' ');
+        } else if (payload && payload.message) {
+            message = payload.message;
+        }
+
+        throw new Error(message);
+    }
+
+    return payload;
+}
+
+export function fetchReplayBounds(url, instrument) {
+    const params = new URLSearchParams({ instrument });
+
+    return requestJson(`${url}?${params.toString()}`);
+}
+
 export function csrfHeaders(method) {
     const headers = { Accept: 'application/json', 'X-Requested-With': 'XMLHttpRequest' };
 

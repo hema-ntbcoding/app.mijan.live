@@ -6,7 +6,7 @@ import {
     LineStyle,
     createChart,
 } from 'lightweight-charts';
-import { fetchCandles } from './api';
+import { fetchCandles, fetchReplay, fetchReplayBounds } from './api';
 import { DrawingEngine } from './drawings/engine';
 import { drawingColor } from './drawings/painter';
 import { distanceFromValue, formatMoney, normalizePositionSettings, positionMetrics, stopPriceFor, targetPriceFor, valueFromDistance } from './drawings/position';
@@ -43,6 +43,8 @@ const FVG_POPUP = 'chart-fvg';
 const BLOCKS_STORAGE_KEY = 'mijan:chart:blocks';
 const BLOCKS_POPUP = 'chart-blocks';
 const DRAWINGS_POPUP = 'chart-drawings-list';
+const REPLAY_POPUP = 'chart-replay';
+const REPLAY_BASE_STEP_SECONDS = 60;
 const DRAWING_LIST_TOOL_LABELS = {
     trend_line: 'Trend line',
     horizontal_line: 'Horizontal line',
@@ -121,6 +123,8 @@ export class ChartWorkspace {
         this.config = JSON.parse(root.dataset.chartConfig || '{}');
         this.dataUrl = this.config.dataUrl || '/chart/data/candles';
         this.liveUrl = this.config.liveUrl || '/chart/data/live';
+        this.replayUrl = this.config.replayUrl || '/chart/data/replay';
+        this.replayBoundsUrl = this.config.replayBoundsUrl || '/chart/data/replay/bounds';
         this.aiChatUrl = this.config.aiChatUrl || '/ai/chat';
         this.digits = 2;
 
@@ -190,6 +194,36 @@ export class ChartWorkspace {
         this.blocksResetBtn = root.querySelector('[data-chart-blocks-reset]');
         this.blocksState = normalizeBlockSettings(null);
         this.blockZones = [];
+        this.replayToggleBtn = root.querySelector('[data-chart-replay-toggle]');
+        this.replayBarEl = root.querySelector('[data-chart-replay-bar]');
+        this.replayAtInput = root.querySelector('[data-chart-replay-at]');
+        this.replayRangeEl = root.querySelector('[data-chart-replay-range]');
+        this.replayErrorEl = root.querySelector('[data-chart-replay-error]');
+        this.replayStartBtn = root.querySelector('[data-chart-replay-start]');
+        this.replayQuickBtns = Array.from(root.querySelectorAll('[data-chart-replay-quick]'));
+        this.replayPlayBtn = root.querySelector('[data-chart-replay-play]');
+        this.replayStepBtn = root.querySelector('[data-chart-replay-step]');
+        this.replaySpeedSelect = root.querySelector('[data-chart-replay-speed]');
+        this.replayTimeEl = root.querySelector('[data-chart-replay-time]');
+        this.replayCountdownEl = root.querySelector('[data-chart-replay-countdown]');
+        this.replayExitBtn = root.querySelector('[data-chart-replay-exit]');
+        this.replayState = {
+            active: false,
+            playing: false,
+            busy: false,
+            speed: 1,
+            cursor: null,
+            bucketStart: null,
+            bucketEnd: null,
+            remainingSeconds: 0,
+            partial: false,
+            bounds: null,
+            boundsLoading: null,
+            timer: null,
+            uiTimer: null,
+            requestSeq: 0,
+            abort: null,
+        };
         this.fsExpandIcon = root.querySelector('[data-chart-fs-expand]');
         this.fsCollapseIcon = root.querySelector('[data-chart-fs-collapse]');
         this.volumeToggleBtn = root.querySelector('[data-chart-volume-toggle]');
@@ -356,6 +390,13 @@ export class ChartWorkspace {
 
             const popupStore = window.Alpine?.store?.('popup');
 
+            if (popupStore?.isOpen?.(REPLAY_POPUP)) {
+                popupStore.close(REPLAY_POPUP);
+                this.replayToggleBtn?.focus({ preventScroll: true });
+
+                return;
+            }
+
             if (popupStore?.isOpen?.(DRAWINGS_POPUP)) {
                 popupStore.close(DRAWINGS_POPUP);
                 this.drawingsToggleBtn?.focus({ preventScroll: true });
@@ -382,6 +423,7 @@ export class ChartWorkspace {
         this.initLevels();
         this.initFvg();
         this.initBlocks();
+        this.initReplay();
         this.initDrawingProperties();
         this.initCanvasSettings();
         this.initInstrumentPicker();
@@ -580,7 +622,24 @@ export class ChartWorkspace {
         }
 
         this.timeframe = next;
+        this.timeframeToken = next;
         this.syncToolbar();
+
+        if (this.replayState.active && this.instrument) {
+            const wasPlaying = this.replayState.playing;
+
+            this.pauseReplay();
+
+            return this.loadReplaySnapshot({
+                limit: INITIAL_LIMIT,
+                asOf: this.replayState.cursor,
+                initial: true,
+            }).then(() => {
+                if (wasPlaying && this.replayState.active) {
+                    this.playReplay();
+                }
+            });
+        }
 
         return this.loadInitial();
     }
@@ -597,8 +656,18 @@ export class ChartWorkspace {
             return Promise.resolve();
         }
 
+        if (this.replayState.active) {
+            this.pauseReplay();
+            this.stopReplayTimers();
+            this.replayState.active = false;
+            this.replayState.playing = false;
+            this.syncReplayUi();
+        }
+
         this.setViewMode('auto');
         this.instrument = next;
+        this.replayState.bounds = null;
+        this.replayAtInput && (this.replayAtInput.value = '');
         this.instrumentPicker?.setValue(next, known);
 
         return this.loadInitial();
@@ -1277,12 +1346,20 @@ export class ChartWorkspace {
         this.syncHistoryLoading();
 
         try {
-            const payload = await fetchCandles(this.dataUrl, {
-                instrument: this.instrument,
-                timeframe: this.timeframe,
-                limit: HISTORY_LIMIT,
-                before: oldest,
-            });
+            const payload = this.replayState.active
+                ? await fetchReplay(this.replayUrl, {
+                    instrument: this.instrument,
+                    timeframe: this.timeframe,
+                    limit: HISTORY_LIMIT,
+                    asOf: this.replayState.cursor,
+                    before: oldest,
+                })
+                : await fetchCandles(this.dataUrl, {
+                    instrument: this.instrument,
+                    timeframe: this.timeframe,
+                    limit: HISTORY_LIMIT,
+                    before: oldest,
+                });
 
             if (seq !== this.requestSeq) {
                 return;
@@ -1298,7 +1375,7 @@ export class ChartWorkspace {
 
                 // Bounded memory: while scrolling deep into history, drop bars far to the right
                 // of the viewport; loadNewer() refills them quickly from the local archive.
-                if (next.length > MAX_LOADED_CANDLES) {
+                if (!this.replayState.active && next.length > MAX_LOADED_CANDLES) {
                     const keepEnd = Math.max(TRIM_TARGET_CANDLES, Math.ceil((nextRange?.to ?? 0) + TRIM_VIEWPORT_BUFFER));
 
                     if (keepEnd < next.length) {
@@ -1337,7 +1414,7 @@ export class ChartWorkspace {
     }
 
     async loadNewer() {
-        if (this.loadingNewer || !this.hasMoreNewer || this.candles.length === 0) {
+        if (this.replayState.active || this.loadingNewer || !this.hasMoreNewer || this.candles.length === 0) {
             return;
         }
 
@@ -1422,7 +1499,7 @@ export class ChartWorkspace {
             this.pollTimer = null;
         }
 
-        if (this.destroyed || !this.liveEnabled) {
+        if (this.destroyed || !this.liveEnabled || this.replayState?.active) {
             return;
         }
 
@@ -1432,7 +1509,7 @@ export class ChartWorkspace {
     async pollLive() {
         this.pollTimer = null;
 
-        if (this.destroyed || this.polling || !this.liveEnabled || !this.instrument) {
+        if (this.destroyed || this.polling || !this.liveEnabled || !this.instrument || this.replayState?.active) {
             return;
         }
 
@@ -1583,7 +1660,7 @@ export class ChartWorkspace {
 
         this.countdown = null;
 
-        if (!this.liveEnabled) {
+        if (!this.liveEnabled || this.replayState?.active) {
             this.quoteLayer?.redraw();
 
             return;
@@ -1594,7 +1671,7 @@ export class ChartWorkspace {
     }
 
     updateCountdown() {
-        if (!this.liveEnabled) {
+        if (!this.liveEnabled || this.replayState?.active) {
             return;
         }
 
@@ -1942,6 +2019,646 @@ export class ChartWorkspace {
             openCanvasSettings: (point) => this.openCanvasSettings(point),
             setQuickEditAnchor: (rect) => this.positionQuickEdit(rect),
         });
+    }
+
+    initReplay() {
+        this.replayToggleBtn?.addEventListener('click', () => this.openReplayPopup());
+        this.replayStartBtn?.addEventListener('click', () => this.startReplayFromInput());
+        this.replayPlayBtn?.addEventListener('click', () => this.toggleReplayPlayback());
+        this.replayStepBtn?.addEventListener('click', () => {
+            this.pauseReplay();
+            this.stepReplay();
+        });
+        this.replaySpeedSelect?.addEventListener('change', () => {
+            this.replayState.speed = Math.max(1, Number(this.replaySpeedSelect.value) || 1);
+
+            if (this.replayState.playing) {
+                this.scheduleReplayTick();
+            }
+
+            this.updateReplayCountdown();
+        });
+        this.replayExitBtn?.addEventListener('click', () => this.exitReplay());
+        this.replayQuickBtns.forEach((button) => {
+            button.addEventListener('click', () => this.applyReplayQuick(button.dataset.chartReplayQuick));
+        });
+        this.onReplayPopupClosed = (event) => {
+            if (event.detail === REPLAY_POPUP) {
+                this.replayToggleBtn?.setAttribute('aria-expanded', 'false');
+            }
+        };
+        window.addEventListener('popup-closed', this.onReplayPopupClosed);
+        this.replayState.speed = Math.max(1, Number(this.replaySpeedSelect?.value) || 1);
+        this.syncReplayUi();
+    }
+
+    formatReplayUtc(epochSeconds) {
+        const date = new Date(Number(epochSeconds) * 1000);
+        const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+        if (Number.isNaN(date.getTime())) {
+            return '—';
+        }
+
+        return `${pad2(date.getUTCDate())} ${months[date.getUTCMonth()]} ${date.getUTCFullYear()} ${pad2(date.getUTCHours())}:${pad2(date.getUTCMinutes())} UTC`;
+    }
+
+    formatReplayDuration(seconds) {
+        const total = Math.max(0, Math.ceil(Number(seconds) || 0));
+        const hours = Math.floor(total / 3600);
+        const minutes = Math.floor((total % 3600) / 60);
+        const secs = total % 60;
+
+        if (hours > 0) {
+            return `${hours}h ${pad2(minutes)}m`;
+        }
+
+        return `${pad2(minutes)}:${pad2(secs)}`;
+    }
+
+    datetimeLocalFromEpoch(epochSeconds) {
+        return new Date(Number(epochSeconds) * 1000).toISOString().slice(0, 16);
+    }
+
+    epochFromReplayInput(value) {
+        const raw = String(value || '').trim();
+
+        if (!raw) {
+            return null;
+        }
+
+        const normalized = raw.length === 16 ? `${raw}:00Z` : `${raw}Z`;
+        const parsed = Date.parse(normalized);
+
+        if (!Number.isFinite(parsed)) {
+            return null;
+        }
+
+        return Math.floor(parsed / 1000);
+    }
+
+    showReplayError(message) {
+        if (!this.replayErrorEl) {
+            return;
+        }
+
+        this.replayErrorEl.textContent = message;
+        this.replayErrorEl.classList.remove('hidden');
+    }
+
+    hideReplayError() {
+        if (this.replayErrorEl) {
+            this.replayErrorEl.textContent = '';
+            this.replayErrorEl.classList.add('hidden');
+        }
+    }
+
+    openReplayPopup() {
+        const store = window.Alpine?.store?.('popup');
+
+        if (!store) {
+            return;
+        }
+
+        if (store.isOpen?.(REPLAY_POPUP)) {
+            store.close(REPLAY_POPUP);
+
+            return;
+        }
+
+        this.hideReplayError();
+        this.replayToggleBtn?.setAttribute('aria-expanded', 'true');
+        store.open(REPLAY_POPUP);
+
+        const seq = this.requestSeq;
+
+        this.loadReplayBounds()
+            .then((bounds) => {
+                if (!bounds || seq !== this.requestSeq || !this.replayAtInput) {
+                    return;
+                }
+
+                if (!this.replayAtInput.value) {
+                    const base = this.replayState.active && this.replayState.cursor
+                        ? this.replayState.cursor - REPLAY_BASE_STEP_SECONDS
+                        : bounds.max;
+
+                    if (base !== null && base !== undefined) {
+                        this.replayAtInput.value = this.datetimeLocalFromEpoch(base);
+                    }
+                }
+            })
+            .catch(() => this.showReplayError('History range load nahi hua.'));
+    }
+
+    loadReplayBounds(force = false) {
+        const existing = this.replayState.bounds;
+
+        if (!force && existing && existing.instrument?.key === this.instrument) {
+            return Promise.resolve(existing);
+        }
+
+        if (!this.instrument) {
+            return Promise.resolve(null);
+        }
+
+        if (this.replayState.boundsLoading) {
+            return this.replayState.boundsLoading;
+        }
+
+        const instrument = this.instrument;
+        const request = fetchReplayBounds(this.replayBoundsUrl, instrument)
+            .then((payload) => {
+                if (instrument !== this.instrument) {
+                    return null;
+                }
+
+                this.replayState.bounds = payload;
+                this.populateReplayBounds(payload);
+
+                return payload;
+            })
+            .finally(() => {
+                this.replayState.boundsLoading = null;
+            });
+
+        this.replayState.boundsLoading = request;
+
+        return request;
+    }
+
+    populateReplayBounds(bounds) {
+        if (this.replayRangeEl) {
+            if (bounds.min !== null && bounds.max !== null && bounds.min !== undefined && bounds.max !== undefined) {
+                this.replayRangeEl.textContent = `Available history: ${this.formatReplayUtc(bounds.min)} → ${this.formatReplayUtc(bounds.max)}`;
+            } else {
+                this.replayRangeEl.textContent = 'Is instrument ka history data available nahi hai.';
+            }
+        }
+
+        if (this.replayAtInput) {
+            if (bounds.min !== null && bounds.min !== undefined) {
+                this.replayAtInput.min = this.datetimeLocalFromEpoch(bounds.min);
+            }
+
+            if (bounds.max !== null && bounds.max !== undefined) {
+                this.replayAtInput.max = this.datetimeLocalFromEpoch(bounds.max);
+
+                if (!this.replayAtInput.value) {
+                    this.replayAtInput.value = this.datetimeLocalFromEpoch(bounds.max);
+                }
+            }
+        }
+    }
+
+    applyReplayQuick(kind) {
+        const bounds = this.replayState.bounds;
+
+        if (!bounds || bounds.min === null || bounds.max === null || bounds.min === undefined || bounds.max === undefined) {
+            return;
+        }
+
+        let target = bounds.max;
+
+        if (kind === 'oldest') {
+            target = bounds.min;
+        } else if (kind === '1y') {
+            target = Math.max(bounds.min, bounds.max - 365 * 86400);
+        }
+
+        if (this.replayAtInput) {
+            this.replayAtInput.value = this.datetimeLocalFromEpoch(target);
+        }
+    }
+
+    async startReplayFromInput() {
+        this.hideReplayError();
+
+        const picked = this.epochFromReplayInput(this.replayAtInput?.value);
+
+        if (picked === null) {
+            this.showReplayError('Valid date aur time select karo.');
+
+            return;
+        }
+
+        if (!this.instrument) {
+            this.showReplayError('Pehle instrument select karo.');
+
+            return;
+        }
+
+        let bounds = null;
+
+        try {
+            bounds = await this.loadReplayBounds();
+        } catch (error) {
+            this.showReplayError(error.message || 'History range load nahi hua.');
+
+            return;
+        }
+
+        if (bounds && bounds.min !== null && bounds.max !== null && bounds.min !== undefined && bounds.max !== undefined
+            && (picked < bounds.min || picked > bounds.max)) {
+            this.showReplayError(`Time available range (${this.formatReplayUtc(bounds.min)} → ${this.formatReplayUtc(bounds.max)}) ke andar choose karo.`);
+
+            return;
+        }
+
+        this.pauseReplay();
+        this.stopReplayTimers();
+        this.replayState.active = true;
+        this.replayState.playing = false;
+        this.replayState.cursor = picked + REPLAY_BASE_STEP_SECONDS;
+        this.replayState.speed = Math.max(1, Number(this.replaySpeedSelect?.value) || 1);
+        this.syncReplayUi();
+
+        try {
+            await this.loadReplaySnapshot({
+                limit: INITIAL_LIMIT,
+                asOf: this.replayState.cursor,
+                initial: true,
+            });
+
+            if (!this.replayState.active) {
+                return;
+            }
+
+            if (this.candles.length === 0) {
+                this.showReplayError('Is time par koi candle available nahi hai. Dusra time choose karo.');
+                this.replayState.active = false;
+                this.stopReplayTimers();
+                this.syncReplayUi();
+
+                return;
+            }
+
+            const store = window.Alpine?.store?.('popup');
+
+            if (store?.isOpen?.(REPLAY_POPUP)) {
+                store.close(REPLAY_POPUP);
+            }
+
+            this.syncReplayUi();
+            this.startReplayUiTimer();
+        } catch (error) {
+            if (error.name === 'AbortError') {
+                return;
+            }
+
+            this.replayState.active = false;
+            this.replayState.playing = false;
+            this.stopReplayTimers();
+            this.syncReplayUi();
+            this.showReplayError(error.message || 'Replay load nahi hua.');
+            this.showError(error.message || 'Replay load nahi hua.');
+        }
+    }
+
+    async loadReplaySnapshot({ limit = INITIAL_LIMIT, asOf = null, before = null, initial = false } = {}) {
+        if (!this.instrument) {
+            return null;
+        }
+
+        const targetAsOf = Number(asOf ?? this.replayState.cursor);
+
+        if (!Number.isFinite(targetAsOf) || targetAsOf <= 0) {
+            throw new Error('Replay time missing hai.');
+        }
+
+        const seq = ++this.requestSeq;
+        this.abortController?.abort();
+        this.abortController = new AbortController();
+        this.loadingOlder = false;
+        this.loadingNewer = false;
+        this.hasMoreNewer = false;
+        this.trimmedNewer = false;
+        this.trimmedOlder = false;
+        this.setHistoryLoading(false);
+        this.hoverCandle = null;
+        this.gapTrackingReady = false;
+        this.viewportReady = false;
+        this.restorePending = false;
+        clearTimeout(this.restoreAlignTimer);
+        this.restoreAlignTimer = null;
+        this.cancelViewAnimation();
+        this.stopLiveTimers();
+        this.setLoading(true);
+        this.hideError();
+
+        try {
+            const payload = await fetchReplay(
+                this.replayUrl,
+                {
+                    instrument: this.instrument,
+                    timeframe: this.timeframe,
+                    limit,
+                    asOf: targetAsOf,
+                    before,
+                },
+                this.abortController.signal
+            );
+
+            if (seq !== this.requestSeq) {
+                return null;
+            }
+
+            const meta = payload.replay || {};
+
+            this.replayState.cursor = Number(meta.as_of ?? targetAsOf);
+            this.replayState.bucketStart = meta.bucket_start ?? null;
+            this.replayState.bucketEnd = meta.bucket_end ?? null;
+            this.replayState.remainingSeconds = Number(meta.remaining_seconds ?? 0);
+            this.replayState.partial = !!meta.partial;
+
+            this.candles = (payload.candles || []).map((candle) => ({ ...candle }));
+            this.hasMore = !!payload.has_more;
+            this.liveEnabled = false;
+            this.instrumentMeta = payload.instrument || this.instrumentMeta || null;
+            this.setDigits(payload.instrument?.digits ?? this.digits);
+
+            if (payload.instrument?.key) {
+                this.instrumentPicker?.setValue(this.instrument, payload.instrument);
+            }
+
+            if (payload.timeframe) {
+                this.timeframe = payload.timeframe;
+                this.timeframeToken = payload.timeframe;
+            }
+
+            this.updateQuoteLines(null);
+            this.countdown = null;
+            this.quoteLayer?.redraw();
+            this.applySeriesData();
+            this.refreshSwingLevels();
+            this.refreshFvgZones();
+            this.refreshBlockZones();
+            this.focusRecent();
+            this.setScrolledBack(false);
+            this.renderLastLegend();
+            this.syncToolbar();
+            this.engine?.onTimeframeChange();
+            this.engine?.load(this.instrument);
+            this.engine?.onCandlesChanged?.();
+            this.syncReplayUi();
+
+            if (initial) {
+                this.startReplayUiTimer();
+            }
+
+            return payload;
+        } catch (error) {
+            if (error.name === 'AbortError' || seq !== this.requestSeq) {
+                return null;
+            }
+
+            throw error;
+        } finally {
+            if (seq === this.requestSeq) {
+                this.setLoading(false);
+            }
+        }
+    }
+
+    playReplay() {
+        if (!this.replayState.active) {
+            return;
+        }
+
+        this.replayState.playing = true;
+        this.syncReplayUi();
+        this.scheduleReplayTick();
+    }
+
+    pauseReplay() {
+        if (this.replayState.timer) {
+            clearTimeout(this.replayState.timer);
+            this.replayState.timer = null;
+        }
+
+        this.replayState.playing = false;
+        this.syncReplayUi();
+        this.updateReplayCountdown();
+    }
+
+    toggleReplayPlayback() {
+        if (this.replayState.playing) {
+            this.pauseReplay();
+        } else {
+            this.playReplay();
+        }
+    }
+
+    scheduleReplayTick() {
+        if (this.replayState.timer) {
+            clearTimeout(this.replayState.timer);
+            this.replayState.timer = null;
+        }
+
+        if (!this.replayState.active || !this.replayState.playing) {
+            return;
+        }
+
+        const speed = Math.max(1, Number(this.replayState.speed) || 1);
+        const delay = Math.max(250, Math.round((REPLAY_BASE_STEP_SECONDS * 1000) / speed));
+
+        this.replayState.clockBaseCursor = this.replayState.cursor;
+        this.replayState.clockBaseReal = performance.now();
+        this.replayState.timer = window.setTimeout(() => {
+            this.replayState.timer = null;
+
+            if (this.replayState.active && this.replayState.playing) {
+                this.stepReplay();
+            }
+        }, delay);
+    }
+
+    async stepReplay() {
+        if (!this.replayState.active || this.replayState.busy || !this.replayState.cursor || !this.instrument) {
+            return;
+        }
+
+        const seq = this.requestSeq;
+        const nextCursor = Number(this.replayState.cursor) + REPLAY_BASE_STEP_SECONDS;
+        const lastBefore = this.candles.length ? this.candles[this.candles.length - 1].time : null;
+        this.replayState.busy = true;
+
+        try {
+            const payload = await fetchReplay(this.replayUrl, {
+                instrument: this.instrument,
+                timeframe: this.timeframe,
+                limit: 2,
+                asOf: nextCursor,
+            });
+
+            if (!this.replayState.active || seq !== this.requestSeq) {
+                return;
+            }
+
+            const meta = payload.replay || {};
+            this.replayState.cursor = Number(meta.as_of ?? nextCursor);
+            this.replayState.bucketStart = meta.bucket_start ?? this.replayState.bucketStart;
+            this.replayState.bucketEnd = meta.bucket_end ?? this.replayState.bucketEnd;
+            this.replayState.remainingSeconds = Number(meta.remaining_seconds ?? 0);
+            this.replayState.partial = !!meta.partial;
+
+            const incoming = (payload.candles || [])
+                .map((candle) => ({ ...candle }))
+                .sort((a, b) => a.time - b.time);
+
+            incoming.forEach((candle) => {
+                const index = this.candles.findIndex((existing) => existing.time === candle.time);
+
+                if (index !== -1) {
+                    this.candles[index] = candle;
+                } else {
+                    this.candles.push(candle);
+                }
+            });
+
+            this.candles.sort((a, b) => a.time - b.time);
+
+            incoming.forEach((candle) => {
+                if (lastBefore !== null && candle.time < lastBefore) {
+                    return;
+                }
+
+                this.candleSeries.update(this.toCandlePoint(candle));
+                this.volumeSeries.update(this.toVolumePoint(candle));
+            });
+
+            this.refreshSwingLevels();
+            this.refreshFvgZones();
+            this.refreshBlockZones();
+            this.renderLastLegend();
+
+            if (this.autoScroll && !this.scrolledBack) {
+                this.focusRecent();
+            }
+
+            this.syncReplayUi();
+        } catch (error) {
+            if (error.name !== 'AbortError') {
+                this.pauseReplay();
+                this.showError(error.message || 'Replay step nahi hua.');
+            }
+        } finally {
+            this.replayState.busy = false;
+
+            if (this.replayState.active && this.replayState.playing && seq === this.requestSeq) {
+                this.scheduleReplayTick();
+            }
+        }
+    }
+
+    startReplayUiTimer() {
+        this.stopReplayUiTimer();
+        this.replayState.uiTimer = window.setInterval(() => {
+            if (this.replayState.active) {
+                this.updateReplayCountdown();
+            }
+        }, COUNTDOWN_TICK_MS);
+        this.updateReplayCountdown();
+    }
+
+    stopReplayUiTimer() {
+        if (this.replayState.uiTimer) {
+            clearInterval(this.replayState.uiTimer);
+            this.replayState.uiTimer = null;
+        }
+    }
+
+    stopReplayTimers() {
+        if (this.replayState.timer) {
+            clearTimeout(this.replayState.timer);
+            this.replayState.timer = null;
+        }
+
+        this.stopReplayUiTimer();
+        this.replayState.playing = false;
+    }
+
+    updateReplayCountdown() {
+        if (!this.replayState.active) {
+            return;
+        }
+
+        let effectiveCursor = Number(this.replayState.cursor) || 0;
+        const baseCursor = Number(this.replayState.clockBaseCursor) || 0;
+
+        if (this.replayState.playing && this.replayState.clockBaseReal) {
+            const elapsed = ((performance.now() - this.replayState.clockBaseReal) / 1000) * Math.max(1, Number(this.replayState.speed) || 1);
+            effectiveCursor = baseCursor + Math.min(elapsed, REPLAY_BASE_STEP_SECONDS);
+        }
+
+        const bucketEnd = Number(this.replayState.bucketEnd) || 0;
+        const remaining = Math.max(0, bucketEnd - effectiveCursor);
+
+        if (this.replayCountdownEl) {
+            const stateLabel = this.replayState.partial ? 'forming' : 'next candle';
+            this.replayCountdownEl.textContent = remaining > 0
+                ? `${this.timeframe} · ${this.formatReplayDuration(remaining)} left`
+                : `${this.timeframe} · closing…`;
+            this.replayCountdownEl.title = `${this.timeframe} ${stateLabel} · replay cursor based`;
+        }
+    }
+
+    syncReplayUi() {
+        const active = !!this.replayState.active;
+
+        this.replayToggleBtn?.classList.toggle('is-active', active);
+        this.replayToggleBtn?.setAttribute('aria-pressed', active ? 'true' : 'false');
+
+        if (this.replayBarEl) {
+            this.replayBarEl.classList.toggle('hidden', !active);
+            this.replayBarEl.classList.toggle('flex', active);
+        }
+
+        if (this.replayPlayBtn) {
+            this.replayPlayBtn.textContent = this.replayState.playing ? 'Pause' : 'Play';
+            this.replayPlayBtn.setAttribute('aria-label', this.replayState.playing ? 'Pause replay' : 'Play replay');
+        }
+
+        if (this.replayStepBtn) {
+            this.replayStepBtn.disabled = !active || this.replayState.busy;
+        }
+
+        if (this.replayTimeEl) {
+            const cursor = Number(this.replayState.cursor) || 0;
+
+            this.replayTimeEl.textContent = active && cursor > 0
+                ? `${this.timeframe} · ${this.formatReplayUtc(cursor - REPLAY_BASE_STEP_SECONDS)}`
+                : '—';
+        }
+
+        if (active) {
+            this.updateReplayCountdown();
+        } else if (this.replayCountdownEl) {
+            this.replayCountdownEl.textContent = '—';
+        }
+    }
+
+    exitReplay() {
+        this.pauseReplay();
+        this.stopReplayTimers();
+        this.replayState.active = false;
+        this.replayState.playing = false;
+        this.replayState.cursor = null;
+        this.replayState.bucketStart = null;
+        this.replayState.bucketEnd = null;
+        this.replayState.remainingSeconds = 0;
+        this.replayState.partial = false;
+        this.replayState.busy = false;
+
+        const store = window.Alpine?.store?.('popup');
+
+        if (store?.isOpen?.(REPLAY_POPUP)) {
+            store.close(REPLAY_POPUP);
+        }
+
+        this.syncReplayUi();
+
+        return this.loadInitial();
     }
 
     initLevels() {
@@ -5466,6 +6183,19 @@ export class ChartWorkspace {
         if (this.onDrawingsPopupClosed) {
             window.removeEventListener('popup-closed', this.onDrawingsPopupClosed);
             this.onDrawingsPopupClosed = null;
+        }
+
+        if (this.onReplayPopupClosed) {
+            window.removeEventListener('popup-closed', this.onReplayPopupClosed);
+            this.onReplayPopupClosed = null;
+        }
+
+        this.stopReplayTimers();
+        this.replayState.abort?.abort?.();
+        this.replayState.abort = null;
+
+        if (window.Alpine?.store?.('popup')?.isOpen?.(REPLAY_POPUP)) {
+            window.Alpine.store('popup').close(REPLAY_POPUP);
         }
 
         clearTimeout(this.drawingsFocusTimer);

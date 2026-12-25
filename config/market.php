@@ -44,6 +44,11 @@ return [
         'max_years' => 20,       // up to 20 calendar years (1Y, 2Y ...)
     ],
 
+    'replay' => [
+        // Higher timeframes served from stored native candles (current partial bucket still built from 1m).
+        'stored_timeframes' => ['1h', '2h', '4h', '6h', '8h', '12h', '1D', '1W'],
+    ],
+
     /*
     | Chart data API limits.
     */

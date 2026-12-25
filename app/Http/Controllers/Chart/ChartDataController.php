@@ -73,6 +73,53 @@ class ChartDataController extends Controller
         return response()->json($payload);
     }
 
+    public function replay(Request $request, ChartDataService $service): JsonResponse
+    {
+        $data = $request->validate([
+            'instrument' => ['required', 'string', 'max:40'],
+            'timeframe' => ['required', 'string', 'max:8'],
+            'as_of' => ['required'],
+            'limit' => ['sometimes', 'nullable', 'integer', 'min:1'],
+            'before' => ['sometimes', 'nullable'],
+        ]);
+
+        try {
+            $asOf = $this->parseTimestamp($data['as_of'] ?? null);
+
+            if (! $asOf) {
+                throw new InvalidArgumentException('Replay cursor is required.');
+            }
+
+            $payload = $service->replayCandles(
+                $data['instrument'],
+                $data['timeframe'],
+                $asOf,
+                (int) ($data['limit'] ?? config('market.candles.default_limit', 300)),
+                $this->parseTimestamp($data['before'] ?? null),
+                $request->user(),
+            );
+        } catch (UnsupportedTimeframeException|InvalidArgumentException $e) {
+            throw ValidationException::withMessages(['timeframe' => $e->getMessage()]);
+        }
+
+        return response()->json($payload);
+    }
+
+    public function replayBounds(Request $request, ChartDataService $service): JsonResponse
+    {
+        $data = $request->validate([
+            'instrument' => ['required', 'string', 'max:40'],
+        ]);
+
+        try {
+            $payload = $service->replayBounds($data['instrument'], $request->user());
+        } catch (InvalidArgumentException $e) {
+            throw ValidationException::withMessages(['instrument' => $e->getMessage()]);
+        }
+
+        return response()->json($payload);
+    }
+
     public function levels(Request $request, ChartDataService $service, SwingLevelsService $swingLevels): JsonResponse
     {
         $data = $request->validate([
