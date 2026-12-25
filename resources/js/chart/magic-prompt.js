@@ -1280,6 +1280,27 @@ export class MagicPromptBox {
         };
     }
 
+    compactChartActionResult(context) {
+        if (!context || typeof context !== 'object') {
+            return {};
+        }
+
+        const meta = context.instrumentMeta && typeof context.instrumentMeta === 'object' ? context.instrumentMeta : {};
+        const latest = context.latestCandle && typeof context.latestCandle === 'object' ? context.latestCandle : null;
+
+        return {
+            instrument: context.instrument ?? null,
+            instrument_code: meta.code ?? null,
+            instrument_name: meta.name ?? null,
+            timeframe: context.timeframe ?? null,
+            candle_count: Number(context.candleCount ?? 0),
+            latest_candle_time: latest ? Number(latest.time) : null,
+            latest_candle_time_utc: latest ? this.formatAiUtcTime(Number(latest.time)) : null,
+            latest_close: latest ? Number(latest.close) : null,
+            custom_timeframes_saved: Array.isArray(context.customTimeframes?.saved) ? context.customTimeframes.saved : [],
+        };
+    }
+
     async executeToolCall(name, args = {}) {
         const workspace = this.workspace;
 
@@ -1288,6 +1309,119 @@ export class MagicPromptBox {
         }
 
         switch (name) {
+            case 'get_chart_state': {
+                const state = workspace.getChartStateForAi
+                    ? workspace.getChartStateForAi()
+                    : workspace.getChartContext({ includeDrawings: false });
+
+                return { state };
+            }
+
+            case 'set_timeframe': {
+                const timeframe = String(args.timeframe || args.token || '').trim();
+
+                if (!timeframe) {
+                    throw new Error('timeframe token required hai (jaise 5m, 15m, 1h, 1D, 7m).');
+                }
+
+                const response = await workspace.runAiAction({ type: 'set_timeframe', timeframe });
+
+                return this.compactChartActionResult(response?.context);
+            }
+
+            case 'set_custom_timeframe': {
+                const amount = args.amount;
+                const unit = args.unit;
+                const token = typeof args.token === 'string' ? args.token.trim() : '';
+
+                if ((amount === undefined || amount === null || amount === '') && !token) {
+                    throw new Error('amount + unit ya token required hai (jaise amount 7 unit m, ya token "7m").');
+                }
+
+                const response = await workspace.runAiAction({ type: 'set_custom_timeframe', amount, unit, token });
+
+                return {
+                    ...this.compactChartActionResult(response?.context),
+                    saved_custom_timeframes: Array.isArray(response?.saved_custom_timeframes) ? response.saved_custom_timeframes : [],
+                };
+            }
+
+            case 'set_instrument': {
+                const instrument = String(args.instrument || args.key || args.symbol || '').trim();
+
+                if (!instrument) {
+                    throw new Error('instrument key ya code required hai (jaise XAUUSD, BTCUSDT, symbol:123).');
+                }
+
+                const response = await workspace.runAiAction({ type: 'set_instrument', instrument });
+
+                return this.compactChartActionResult(response?.context);
+            }
+
+            case 'configure_indicator': {
+                const indicator = String(args.indicator || '').trim();
+
+                if (!indicator) {
+                    throw new Error('indicator required hai: levels, fvg ya blocks.');
+                }
+
+                const response = await workspace.runAiAction({ type: 'configure_indicator', indicator, patch: args });
+
+                return { indicator: response?.indicator ?? null };
+            }
+
+            case 'control_replay': {
+                const response = await workspace.runAiAction({ type: 'control_replay', ...args });
+
+                return { replay: response?.replay ?? null };
+            }
+
+            case 'set_chart_view': {
+                const response = await workspace.runAiAction({ type: 'set_chart_view', options: args });
+
+                return { view: response?.view ?? null };
+            }
+
+            case 'drawing_history': {
+                const action = String(args.action || '').trim().toLowerCase();
+                const response = await workspace.runAiAction({ type: 'drawing_history', action });
+
+                return response && typeof response === 'object' ? response : {};
+            }
+
+            case 'focus_drawing': {
+                let id = Number(args.id);
+                const allDrawings = workspace.listDrawingsForAi
+                    ? workspace.listDrawingsForAi({ latestFirst: true })
+                    : [];
+                let existing = null;
+
+                if (!Number.isInteger(id) || id <= 0) {
+                    const target = args.target === 'latest_ai' ? 'latest_ai' : 'latest';
+                    existing = target === 'latest_ai'
+                        ? allDrawings.find((drawing) => drawing.source === 'ai')
+                        : allDrawings[0];
+
+                    if (!existing) {
+                        throw new Error('Koi drawing nahi mili jo focus ho sake.');
+                    }
+
+                    id = Number(existing.id);
+                }
+
+                if (!existing) {
+                    existing = allDrawings.find((drawing) => Number(drawing.id) === id) || null;
+                }
+
+                if (!existing) {
+                    throw new Error(`Drawing ${id} nahi mili. Pehle get_drawings call karo.`);
+                }
+
+                const response = await workspace.runAiAction({ type: 'focus_drawing', id });
+
+                return { drawing: this.compactDrawingForTool(response?.drawing || existing) };
+            }
+
             case 'get_drawings': {
                 const limit = Math.min(80, Math.max(1, Math.floor(Number(args.limit) || 50)));
                 const drawings = workspace.listDrawingsForAi

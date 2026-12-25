@@ -640,6 +640,8 @@ export class ChartWorkspace {
             root: this.root,
             initial: this.timeframe,
             limits: this.config.custom_timeframes?.limits || {},
+            standards: this.config.timeframes || [],
+            enabled: this.config.custom_timeframes?.enabled !== false,
             onSelect: (token) => this.selectTimeframe(token),
         });
     }
@@ -737,6 +739,22 @@ export class ChartWorkspace {
             timeframe: this.timeframeToken || this.timeframe,
             timeframeMinutes: this.timeframeMinutes(),
             digits: Number(this.digits) || 2,
+            viewMode: this.viewMode,
+            volumeVisible: !!this.volumeVisible,
+            legendVisible: !!this.legendVisible,
+            specialFeatures: this.specialFeatures,
+            availableTimeframes: Array.isArray(this.config.timeframes) ? [...this.config.timeframes] : [],
+            customTimeframes: {
+                enabled: this.config.custom_timeframes?.enabled !== false,
+                saved: this.timeframePicker?.saved ? [...this.timeframePicker.saved] : [],
+                limits: this.config.custom_timeframes?.limits || {},
+            },
+            indicators: {
+                levels: this.getIndicatorStateForAi('levels'),
+                fvg: this.getIndicatorStateForAi('fvg'),
+                blocks: this.getIndicatorStateForAi('blocks'),
+            },
+            replay: this.getReplayStateForAi(),
             candleCount: this.candles.length,
             latestCandle: last
                 ? {
@@ -851,23 +869,681 @@ export class ChartWorkspace {
         return Promise.resolve(this.engine.listDrawings().find((item) => item.id === drawing.id) || null);
     }
 
-    async selectTimeframeForAi(token) {
-        const next = String(token || '').trim();
-        const listed = Array.isArray(this.config.timeframes) && this.config.timeframes.includes(next);
+    getViewStateForAi() {
+        return {
+            mode: this.viewMode === 'free' ? 'free' : 'auto',
+            volume_visible: !!this.volumeVisible,
+            legend_visible: !!this.legendVisible,
+            scrolled_back: !!this.scrolledBack,
+        };
+    }
 
-        if (!next || (!listed && !/^\d+(m|h|d|w|M|y)$/.test(next))) {
-            throw new Error(`Unsupported timeframe: ${next || '(empty)'}`);
+    getIndicatorStateForAi(indicator) {
+        const map = {
+            levels: { allowed: this.isFeatureAllowed('levels'), state: this.levelsState },
+            fvg: { allowed: this.isFeatureAllowed('fvg'), state: this.fvgState },
+            blocks: { allowed: this.isFeatureAllowed('blocks'), state: this.blocksState },
+        };
+        const key = String(indicator || '').toLowerCase();
+        const entry = map[key];
+
+        if (!entry) {
+            throw new Error(`Unknown indicator "${indicator}". Valid indicators: levels, fvg, blocks.`);
         }
 
+        let settings = {};
+
+        try {
+            settings = JSON.parse(JSON.stringify(entry.state || {}));
+        } catch (error) {
+            settings = {};
+        }
+
+        return { allowed: !!entry.allowed, settings };
+    }
+
+    configureIndicatorForAi(indicator, patch = {}) {
+        const key = String(indicator || '').toLowerCase();
+
+        if (!['levels', 'fvg', 'blocks'].includes(key)) {
+            throw new Error(`Unknown indicator "${indicator}". Valid indicators: levels, fvg, blocks.`);
+        }
+
+        if (!this.isFeatureAllowed(key)) {
+            throw new Error(`${key} indicator is not enabled for this account.`);
+        }
+
+        const source = patch && typeof patch === 'object' && !Array.isArray(patch) ? patch : {};
+        const nestedSettings = source.settings && typeof source.settings === 'object' && !Array.isArray(source.settings)
+            ? source.settings
+            : {};
+        const settings = { ...source, ...nestedSettings };
+        const clean = {};
+        const bool = (value) => (value === true || value === 'true' ? true : (value === false || value === 'false' ? false : undefined));
+        const globalKeys = key === 'levels'
+            ? ['enabled', 'greyUsed', 'showUsed', 'usedColor', 'usedLabel', 'opacity']
+            : ['enabled', 'midline', 'unmitigatedOnly', 'greyUsed', 'showUsed', 'usedColor', 'usedLabel', 'fillOpacity'];
+
+        for (const field of globalKeys) {
+            if (!Object.prototype.hasOwnProperty.call(settings, field) || settings[field] === undefined) {
+                continue;
+            }
+
+            if (['enabled', 'greyUsed', 'showUsed', 'midline', 'unmitigatedOnly'].includes(field)) {
+                const parsed = bool(settings[field]);
+
+                if (parsed !== undefined) {
+                    clean[field] = parsed;
+                }
+            } else {
+                clean[field] = settings[field];
+            }
+        }
+
+        if (Object.prototype.hasOwnProperty.call(source, 'enabled') && source.enabled !== undefined && clean.enabled === undefined) {
+            const parsed = bool(source.enabled);
+
+            if (parsed !== undefined) {
+                clean.enabled = parsed;
+            }
+        }
+
+        if (settings.types !== undefined) {
+            if (!settings.types || typeof settings.types !== 'object' || Array.isArray(settings.types)) {
+                throw new Error('types must be an object keyed by indicator type.');
+            }
+
+            const typeDefs = key === 'levels' ? SWING_LEVEL_TYPES : key === 'fvg' ? FVG_TYPES : BLOCK_TYPES;
+            const valid = Object.fromEntries(typeDefs.map((item) => [item.key, item]));
+            const cleanTypes = {};
+
+            for (const [typeKey, rawPatch] of Object.entries(settings.types)) {
+                if (!valid[typeKey]) {
+                    throw new Error(`Unknown ${key} type "${typeKey}". Valid types: ${Object.keys(valid).join(', ')}.`);
+                }
+
+                const item = {};
+                const raw = rawPatch && typeof rawPatch === 'object' && !Array.isArray(rawPatch) ? rawPatch : {};
+
+                if (rawPatch === true || rawPatch === false) {
+                    if (key === 'levels') {
+                        item.mark = rawPatch;
+                        item.line = rawPatch;
+                    } else {
+                        item.visible = rawPatch;
+                    }
+                } else if (raw && typeof raw === 'object') {
+                    if (key === 'levels') {
+                        if (raw.visible !== undefined) {
+                            const parsed = bool(raw.visible);
+
+                            if (parsed !== undefined) {
+                                if (raw.mark === undefined) item.mark = parsed;
+                                if (raw.line === undefined) item.line = parsed;
+                            }
+                        }
+
+                        for (const field of ['mark', 'line']) {
+                            if (raw[field] !== undefined) {
+                                const parsed = bool(raw[field]);
+
+                                if (parsed !== undefined) item[field] = parsed;
+                            }
+                        }
+                    } else if (raw.visible !== undefined) {
+                        const parsed = bool(raw.visible);
+
+                        if (parsed !== undefined) item.visible = parsed;
+                    }
+
+                    if (raw.color !== undefined) item.color = raw.color;
+                    if (raw.label !== undefined) item.label = raw.label;
+                }
+
+                cleanTypes[typeKey] = item;
+            }
+
+            clean.types = cleanTypes;
+        }
+
+        if (Object.keys(clean).length === 0) {
+            throw new Error('Koi valid indicator setting nahi di. enabled, types, color, label, opacity etc. bhejo.');
+        }
+
+        if (key === 'levels') {
+            this.updateLevelsState(clean);
+        } else if (key === 'fvg') {
+            this.updateFvgState(clean);
+        } else {
+            this.updateBlocksState(clean);
+        }
+
+        return { indicator: key, ...this.getIndicatorStateForAi(key) };
+    }
+
+    getReplayStateForAi() {
+        const state = this.replayState || {};
+        const bounds = state.bounds;
+        const iso = (value) => (value !== null && value !== undefined && Number.isFinite(Number(value))
+            ? new Date(Number(value) * 1000).toISOString()
+            : null);
+
+        return {
+            allowed: this.isFeatureAllowed('replay'),
+            instrument: this.instrument,
+            timeframe: this.timeframeToken || this.timeframe,
+            active: !!state.active,
+            playing: !!state.playing,
+            busy: !!state.busy,
+            at_end: !!state.atEnd,
+            speed: this.normalizeReplaySpeed(state.speed),
+            cursor: state.cursor !== null && state.cursor !== undefined ? Number(state.cursor) : null,
+            cursor_utc: state.cursor !== null && state.cursor !== undefined ? iso(state.cursor) : null,
+            cursor_label: state.cursor !== null && state.cursor !== undefined ? this.formatReplayUtc(Number(state.cursor) - REPLAY_BASE_STEP_SECONDS) : null,
+            remaining_seconds: Number(state.remainingSeconds) || 0,
+            partial: !!state.partial,
+            bounds: bounds && bounds.min !== null && bounds.min !== undefined && bounds.max !== null && bounds.max !== undefined
+                ? { min: Number(bounds.min), max: Number(bounds.max), min_utc: iso(bounds.min), max_utc: iso(bounds.max) }
+                : null,
+        };
+    }
+
+    parseReplayDateForAi(value) {
+        const raw = String(value ?? '').trim();
+
+        if (!raw) {
+            return null;
+        }
+
+        if (/^\d{10,13}$/.test(raw)) {
+            const numeric = Number(raw);
+
+            return Math.floor(numeric > 99999999999 ? numeric / 1000 : numeric);
+        }
+
+        let candidate = raw.replace(' ', 'T');
+
+        if (/^\d{4}-\d{2}-\d{2}$/.test(candidate)) {
+            candidate += 'T00:00:00';
+        }
+
+        if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?$/.test(candidate)) {
+            candidate += 'Z';
+        }
+
+        const parsed = Date.parse(candidate);
+
+        if (!Number.isFinite(parsed)) {
+            throw new Error(`Invalid date/time "${raw}". Use ISO UTC like 2026-12-24T12:00:00Z or at_epoch unix seconds.`);
+        }
+
+        return Math.floor(parsed / 1000);
+    }
+
+    async performReplayStart(picked, { speed = null, autoPlay = false } = {}) {
+        if (!this.isFeatureAllowed('replay')) {
+            throw new Error('Replay feature is not enabled for this account.');
+        }
+
+        if (picked === null || picked === undefined || !Number.isFinite(Number(picked))) {
+            throw new Error('Valid date and time required for replay.');
+        }
+
+        if (!this.instrument) {
+            throw new Error('Pehle instrument select karo.');
+        }
+
+        const startAt = Math.floor(Number(picked));
+        const bounds = await this.loadReplayBounds();
+
+        if (bounds && bounds.min !== null && bounds.max !== null && bounds.min !== undefined && bounds.max !== undefined
+            && (startAt < Number(bounds.min) || startAt > Number(bounds.max))) {
+            throw new Error(`Replay time available range (${this.formatReplayUtc(bounds.min)} → ${this.formatReplayUtc(bounds.max)}) ke andar choose karo.`);
+        }
+
+        this.pauseReplay();
+        this.stopReplayTimers();
+        this.setViewMode('auto');
+        this.replayState.active = true;
+        this.replayState.playing = false;
+        this.replayState.atEnd = false;
+        this.replayState.cursor = startAt + REPLAY_BASE_STEP_SECONDS;
+        this.replayState.speed = this.normalizeReplaySpeed(speed ?? this.replaySpeedSelect?.value ?? this.replayState.speed);
+
+        if (this.replaySpeedSelect) {
+            this.replaySpeedSelect.value = String(this.replayState.speed);
+        }
+
+        this.syncReplayUi();
+
+        try {
+            await this.loadReplaySnapshot({
+                limit: INITIAL_LIMIT,
+                asOf: this.replayState.cursor,
+                initial: true,
+            });
+        } catch (error) {
+            this.replayState.active = false;
+            this.replayState.playing = false;
+            this.stopReplayTimers();
+            this.syncReplayUi();
+            throw error;
+        }
+
+        if (!this.replayState.active) {
+            throw new Error('Replay start cancel ho gaya.');
+        }
+
+        if (this.candles.length === 0) {
+            this.replayState.active = false;
+            this.replayState.playing = false;
+            this.stopReplayTimers();
+            this.syncReplayUi();
+            throw new Error('Is time par koi candle available nahi hai. Dusra time choose karo.');
+        }
+
+        const store = window.Alpine?.store?.('popup');
+
+        if (store?.isOpen?.(REPLAY_POPUP)) {
+            store.close(REPLAY_POPUP);
+        }
+
+        this.syncReplayUi();
+        this.startReplayUiTimer();
+
+        if (autoPlay) {
+            this.playReplay();
+        }
+
+        return true;
+    }
+
+    async controlReplayForAi(args = {}) {
+        const action = String(args.action || 'status').toLowerCase();
+
+        if (action === 'status') {
+            return { replay: this.getReplayStateForAi() };
+        }
+
+        if (!this.isFeatureAllowed('replay')) {
+            throw new Error('Replay feature is not enabled for this account.');
+        }
+
+        if (action === 'start') {
+            let picked = null;
+
+            if (args.at_epoch !== undefined && args.at_epoch !== null && args.at_epoch !== '') {
+                const numeric = Number(args.at_epoch);
+
+                if (!Number.isFinite(numeric) || numeric <= 0) {
+                    throw new Error('at_epoch must be positive unix seconds.');
+                }
+
+                picked = Math.floor(numeric > 99999999999 ? numeric / 1000 : numeric);
+            } else if (typeof args.at === 'string' && args.at.trim() !== '') {
+                picked = this.parseReplayDateForAi(args.at);
+            } else {
+                const bounds = await this.loadReplayBounds();
+                picked = this.defaultReplayStartTime(bounds);
+
+                if (picked === null) {
+                    throw new Error('Replay history available nahi hai; at date/time do.');
+                }
+            }
+
+            const speed = args.speed !== undefined && args.speed !== null && args.speed !== '' ? this.normalizeReplaySpeed(args.speed) : null;
+            const autoPlay = args.auto_play === true || args.auto_play === 'true';
+
+            await this.performReplayStart(picked, { speed, autoPlay });
+
+            return { replay: this.getReplayStateForAi() };
+        }
+
+        if (action === 'play') {
+            if (!this.replayState.active) {
+                throw new Error('Replay active nahi hai; pehle action "start" se replay start karo.');
+            }
+
+            if (this.replayState.atEnd) {
+                throw new Error('Replay history end pe hai; aage candle available nahi hai.');
+            }
+
+            if (args.speed !== undefined && args.speed !== null && args.speed !== '') {
+                this.replayState.speed = this.normalizeReplaySpeed(args.speed);
+
+                if (this.replaySpeedSelect) {
+                    this.replaySpeedSelect.value = String(this.replayState.speed);
+                }
+            }
+
+            this.playReplay();
+
+            return { replay: this.getReplayStateForAi() };
+        }
+
+        if (action === 'pause') {
+            this.pauseReplay();
+
+            return { replay: this.getReplayStateForAi() };
+        }
+
+        if (action === 'step') {
+            if (!this.replayState.active) {
+                throw new Error('Replay active nahi hai; pehle action "start" se replay start karo.');
+            }
+
+            if (this.replayState.atEnd) {
+                throw new Error('Replay history end pe hai; aage candle available nahi hai.');
+            }
+
+            if (this.replayState.busy) {
+                throw new Error('Replay abhi busy hai; thoda wait karke retry karo.');
+            }
+
+            this.pauseReplay();
+            await this.stepReplay();
+
+            return { replay: this.getReplayStateForAi() };
+        }
+
+        if (action === 'set_speed') {
+            if (args.speed === undefined || args.speed === null || args.speed === '' || !Number.isFinite(Number(args.speed))) {
+                throw new Error('speed required hai (0.25 to 2).');
+            }
+
+            this.replayState.speed = this.normalizeReplaySpeed(args.speed);
+
+            if (this.replaySpeedSelect) {
+                this.replaySpeedSelect.value = String(this.replayState.speed);
+            }
+
+            if (this.replayState.playing) {
+                this.scheduleReplayTick();
+            }
+
+            this.updateReplayCountdown();
+
+            return { replay: this.getReplayStateForAi() };
+        }
+
+        if (action === 'exit') {
+            if (this.replayState.active) {
+                await this.exitReplay();
+            } else {
+                this.syncReplayUi();
+            }
+
+            return { replay: this.getReplayStateForAi() };
+        }
+
+        throw new Error(`Unknown replay action "${action}". Use start, play, pause, step, set_speed, exit or status.`);
+    }
+
+    async setChartViewForAi(options = {}) {
+        const source = options && typeof options === 'object' && !Array.isArray(options) ? options : {};
+        const hasMode = source.mode !== undefined && source.mode !== null && source.mode !== '';
+
+        if (hasMode && !['auto', 'free'].includes(String(source.mode))) {
+            throw new Error('mode must be "auto" or "free".');
+        }
+
+        if (source.jump_to_latest !== undefined && typeof source.jump_to_latest !== 'boolean') {
+            throw new Error('jump_to_latest must be boolean.');
+        }
+
+        if (source.show_volume !== undefined && typeof source.show_volume !== 'boolean') {
+            throw new Error('show_volume must be boolean.');
+        }
+
+        if (source.show_ohlc_legend !== undefined && typeof source.show_ohlc_legend !== 'boolean') {
+            throw new Error('show_ohlc_legend must be boolean.');
+        }
+
+        if (hasMode) {
+            this.setViewMode(String(source.mode));
+        }
+
+        if (typeof source.show_volume === 'boolean' && this.volumeVisible !== source.show_volume) {
+            this.toggleVolume();
+        }
+
+        if (typeof source.show_ohlc_legend === 'boolean' && this.legendVisible !== source.show_ohlc_legend) {
+            this.toggleLegend();
+        }
+
+        if (source.jump_to_latest === true) {
+            await this.jumpToLatest();
+        }
+
+        return { view: this.getViewStateForAi() };
+    }
+
+    async drawingHistoryForAi(action) {
+        if (!this.engine) {
+            throw new Error('Drawing engine is not ready.');
+        }
+
+        const op = String(action || '').toLowerCase();
+
+        if (op === 'undo') {
+            if ((this.engine.undoStack?.length || 0) === 0) {
+                throw new Error('Undo ke liye koi drawing action available nahi hai.');
+            }
+
+            await this.engine.undo();
+        } else if (op === 'redo') {
+            if ((this.engine.redoStack?.length || 0) === 0) {
+                throw new Error('Redo ke liye koi drawing action available nahi hai.');
+            }
+
+            await this.engine.redo();
+        } else {
+            throw new Error('drawing_history action must be "undo" or "redo".');
+        }
+
+        return {
+            action: op,
+            can_undo: (this.engine.undoStack?.length || 0) > 0,
+            can_redo: (this.engine.redoStack?.length || 0) > 0,
+            drawings_count: this.listDrawingsForAi().length,
+        };
+    }
+
+    getChartStateForAi() {
+        const entries = [...(this.config.symbols || []), ...(this.config.datasets || [])];
+        const last = this.candles[this.candles.length - 1] || null;
+        const instrumentMeta = this.instrumentMeta?.key === this.instrument
+            ? this.instrumentMeta
+            : entries.find((entry) => entry.key === this.instrument) || null;
+
+        return {
+            instrument: this.instrument,
+            instrument_meta: instrumentMeta ? { ...instrumentMeta } : null,
+            timeframe: this.timeframeToken || this.timeframe,
+            timeframe_minutes: this.timeframeMinutes(),
+            digits: Number(this.digits) || 2,
+            view: this.getViewStateForAi(),
+            special_features: this.specialFeatures,
+            timeframes: Array.isArray(this.config.timeframes) ? [...this.config.timeframes] : [],
+            custom_timeframes: {
+                enabled: this.config.custom_timeframes?.enabled !== false,
+                saved: this.timeframePicker?.saved ? [...this.timeframePicker.saved] : [],
+                limits: this.config.custom_timeframes?.limits || {},
+            },
+            available_instruments: entries.slice(0, 20).map((entry) => ({
+                key: entry.key,
+                code: entry.code,
+                name: entry.name || '',
+                type: entry.type || null,
+                market_type: entry.market_type || null,
+            })),
+            available_instruments_note: entries.length > 20
+                ? `${entries.length - 20} more accessible instruments — call set_instrument with a code/name to search all.`
+                : 'Use set_instrument with a code/name to search all accessible instruments.',
+            indicators: {
+                levels: this.getIndicatorStateForAi('levels'),
+                fvg: this.getIndicatorStateForAi('fvg'),
+                blocks: this.getIndicatorStateForAi('blocks'),
+            },
+            replay: this.getReplayStateForAi(),
+            drawings_count: this.listDrawingsForAi().length,
+            candles_count: this.candles.length,
+            latest_candle: last ? {
+                time: Number(last.time),
+                open: Number(last.open),
+                high: Number(last.high),
+                low: Number(last.low),
+                close: Number(last.close),
+            } : null,
+        };
+    }
+
+    resolveInstrumentKeyFromConfig(query) {
+        const raw = String(query || '').trim();
+        const lower = raw.toLowerCase();
+        const entries = [...(this.config.symbols || []), ...(this.config.datasets || [])];
+
+        if (!raw) {
+            return null;
+        }
+
+        const direct = entries.find((entry) => entry.key === raw);
+
+        if (direct) {
+            return direct.key;
+        }
+
+        if (/^(symbol|dataset):\d+$/.test(raw)) {
+            return raw;
+        }
+
+        const matched = entries.find((entry) => (
+            String(entry.code || '').trim().toLowerCase() === lower
+            || String(entry.name || '').trim().toLowerCase() === lower
+        ));
+
+        return matched ? matched.key : null;
+    }
+
+    async resolveInstrumentForAi(query) {
+        const raw = String(query || '').trim();
+
+        if (!raw) {
+            throw new Error('instrument key ya code required hai.');
+        }
+
+        const fromConfig = this.resolveInstrumentKeyFromConfig(raw);
+
+        if (fromConfig) {
+            return fromConfig;
+        }
+
+        if (/^(symbol|dataset):\d+$/.test(raw)) {
+            return raw;
+        }
+
+        const searchUrl = this.config.searchUrl || '/chart/data/search';
+        const params = new URLSearchParams({ q: raw, limit: '10' });
+        const response = await fetch(`${searchUrl}?${params.toString()}`, {
+            headers: { Accept: 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
+            credentials: 'same-origin',
+        });
+        let payload = null;
+
+        try {
+            payload = await response.json();
+        } catch (error) {
+            payload = null;
+        }
+
+        if (!response.ok) {
+            throw new Error(payload?.message || `Instrument search failed (${response.status}).`);
+        }
+
+        const items = Array.isArray(payload?.items) ? payload.items : [];
+        const lower = raw.toLowerCase();
+        const exact = items.find((item) => (
+            String(item.key || '') === raw
+            || String(item.code || '').trim().toLowerCase() === lower
+            || String(item.name || '').trim().toLowerCase() === lower
+        ));
+        const chosen = exact || items[0];
+
+        if (!chosen || !chosen.key) {
+            throw new Error(`Instrument "${raw}" nahi mila ya aapke market access me nahi hai.`);
+        }
+
+        return String(chosen.key);
+    }
+
+    async selectTimeframeForAi(tokenOrAmount, unit = null, { saveCustom = false } = {}) {
+        const picker = this.timeframePicker;
+        let next;
+
+        if (picker?.resolveToken) {
+            next = picker.resolveToken(tokenOrAmount, unit);
+        } else {
+            const raw = String(tokenOrAmount ?? '').trim();
+            const match = /^(\d{1,4})\s*([mMhHdDwWyY])$/.exec(raw);
+
+            if (!match) {
+                throw new Error(`Unsupported timeframe: ${raw || '(empty)'}`);
+            }
+
+            next = match[1] + match[2];
+        }
+
+        const isStandard = picker?.standards?.has?.(next) || (Array.isArray(this.config.timeframes) && this.config.timeframes.includes(next));
+
+        if (picker && (saveCustom || !isStandard)) {
+            picker.ensureSaved(next);
+        }
+
+        picker?.setValue?.(next);
         await this.selectTimeframe(next);
         await this.engine?.waitForLoad?.();
+
+        const errorText = this.errorEl && !this.errorEl.classList.contains('hidden') ? this.errorEl.textContent.trim() : '';
+
+        if (errorText) {
+            throw new Error(errorText);
+        }
 
         return this.getChartContext();
     }
 
-    async selectInstrumentForAi(key) {
+    async selectCustomTimeframeForAi(action = {}) {
+        const hasAmount = action.amount !== undefined && action.amount !== null && action.amount !== '';
+        const token = typeof action.token === 'string' ? action.token.trim() : '';
+
+        if (!hasAmount && !token) {
+            throw new Error('amount + unit ya token required hai (jaise amount 7 unit m, ya token "7m").');
+        }
+
+        const context = hasAmount && action.unit
+            ? await this.selectTimeframeForAi(action.amount, action.unit, { saveCustom: true })
+            : await this.selectTimeframeForAi(token, null, { saveCustom: true });
+
+        return {
+            context,
+            saved_custom_timeframes: this.timeframePicker?.saved ? [...this.timeframePicker.saved] : [],
+        };
+    }
+
+    async selectInstrumentForAi(query) {
+        const key = await this.resolveInstrumentForAi(query);
         await this.selectInstrument(key);
         await this.engine?.waitForLoad?.();
+
+        const errorText = this.errorEl && !this.errorEl.classList.contains('hidden') ? this.errorEl.textContent.trim() : '';
+
+        if (errorText) {
+            throw new Error(errorText);
+        }
+
+        if (this.instrument !== key) {
+            throw new Error(`Instrument switch failed: ${key}`);
+        }
 
         return this.getChartContext();
     }
@@ -884,6 +1560,8 @@ export class ChartWorkspace {
         switch (action.type) {
             case 'get_context':
                 return { context: this.getChartContext(action.options || {}) };
+            case 'get_chart_state':
+                return { state: this.getChartStateForAi() };
             case 'get_candles':
                 return { candles: this.getCandlesForAi(action.limit || 500) };
             case 'list_drawings':
@@ -898,8 +1576,18 @@ export class ChartWorkspace {
                 return { drawing: await this.focusDrawingForAi(action.id) };
             case 'set_timeframe':
                 return { context: await this.selectTimeframeForAi(action.timeframe) };
+            case 'set_custom_timeframe':
+                return await this.selectCustomTimeframeForAi(action);
             case 'set_instrument':
                 return { context: await this.selectInstrumentForAi(action.instrument) };
+            case 'configure_indicator':
+                return { indicator: this.configureIndicatorForAi(action.indicator, action.patch || action) };
+            case 'control_replay':
+                return await this.controlReplayForAi(action);
+            case 'set_chart_view':
+                return await this.setChartViewForAi(action.options || action);
+            case 'drawing_history':
+                return await this.drawingHistoryForAi(action.action);
             default:
                 throw new Error(`Unsupported AI action: ${action.type}`);
         }
@@ -2326,76 +3014,13 @@ export class ChartWorkspace {
             return;
         }
 
-        if (!this.instrument) {
-            this.showReplayError('Pehle instrument select karo.');
-
-            return;
-        }
-
-        let bounds = null;
-
         try {
-            bounds = await this.loadReplayBounds();
-        } catch (error) {
-            this.showReplayError(error.message || 'History range load nahi hua.');
-
-            return;
-        }
-
-        if (bounds && bounds.min !== null && bounds.max !== null && bounds.min !== undefined && bounds.max !== undefined
-            && (picked < bounds.min || picked > bounds.max)) {
-            this.showReplayError(`Time available range (${this.formatReplayUtc(bounds.min)} → ${this.formatReplayUtc(bounds.max)}) ke andar choose karo.`);
-
-            return;
-        }
-
-        this.pauseReplay();
-        this.stopReplayTimers();
-        this.setViewMode('auto');
-        this.replayState.active = true;
-        this.replayState.playing = false;
-        this.replayState.atEnd = false;
-        this.replayState.cursor = picked + REPLAY_BASE_STEP_SECONDS;
-        this.replayState.speed = this.normalizeReplaySpeed(this.replaySpeedSelect?.value);
-        this.syncReplayUi();
-
-        try {
-            await this.loadReplaySnapshot({
-                limit: INITIAL_LIMIT,
-                asOf: this.replayState.cursor,
-                initial: true,
-            });
-
-            if (!this.replayState.active) {
-                return;
-            }
-
-            if (this.candles.length === 0) {
-                this.showReplayError('Is time par koi candle available nahi hai. Dusra time choose karo.');
-                this.replayState.active = false;
-                this.stopReplayTimers();
-                this.syncReplayUi();
-
-                return;
-            }
-
-            const store = window.Alpine?.store?.('popup');
-
-            if (store?.isOpen?.(REPLAY_POPUP)) {
-                store.close(REPLAY_POPUP);
-            }
-
-            this.syncReplayUi();
-            this.startReplayUiTimer();
+            await this.performReplayStart(picked);
         } catch (error) {
             if (error.name === 'AbortError') {
                 return;
             }
 
-            this.replayState.active = false;
-            this.replayState.playing = false;
-            this.stopReplayTimers();
-            this.syncReplayUi();
             this.showReplayError(error.message || 'Replay load nahi hua.');
             this.showError(error.message || 'Replay load nahi hua.');
         }

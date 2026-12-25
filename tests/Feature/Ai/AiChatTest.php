@@ -313,9 +313,9 @@ class AiChatTest extends TestCase
                 && array_key_exists('temperature', $data)
                 && ! array_key_exists('tools', $data)
                 && $data['max_tokens'] === 2000
-                && str_contains($system, 'No chart drawing tools are available for this turn')
-                && ! str_contains($system, 'Chart drawing tools ARE connected')
-                && ! str_contains($system, '## Chart drawing tools')
+                && str_contains($system, 'No chart tools are available for this turn')
+                && ! str_contains($system, 'Chart tools ARE connected')
+                && ! str_contains($system, '## Chart tools')
                 && ! str_contains($system, 'scan_fvgs')
                 && ! str_contains($system, 'NOT connected yet')
                 && str_contains($system, 'You are Mijan AI')
@@ -557,8 +557,8 @@ class AiChatTest extends TestCase
 
         $this->assertSame(['create_drawings', 'scan_swings'], array_map(fn ($tool) => $tool['function']['name'], $data['tools']));
         $this->assertSame(4096, $data['max_tokens']);
-        $this->assertStringContainsString('Chart drawing tools ARE connected', $data['messages'][0]['content']);
-        $this->assertStringContainsString('## Chart drawing tools', $data['messages'][0]['content']);
+        $this->assertStringContainsString('Chart tools ARE connected', $data['messages'][0]['content']);
+        $this->assertStringContainsString('## Chart tools', $data['messages'][0]['content']);
     }
 
     public function test_tool_results_continue_chat_with_tool_role_messages_and_final_reply(): void
@@ -1025,6 +1025,50 @@ class AiChatTest extends TestCase
         $this->assertSame(['scan_fvgs'], $names('Latest FVG scan karo'));
         $this->assertSame(['create_drawings', 'scan_swings'], $names('Latest STH mark karo'));
         $this->assertSame(['get_drawings', 'update_drawing'], $names('Latest drawing ka color change karo'));
+        $this->assertSame(['set_timeframe'], $names('5m timeframe pe switch karo'));
+        $this->assertSame(['set_timeframe'], $names('15 minute chart karo'));
+        $this->assertSame(['set_custom_timeframe'], $names('custom timeframe 7m banao'));
+        $this->assertSame(['set_instrument'], $names('BTCUSDT pe switch karo'));
+        $this->assertSame(['control_replay'], $names('replay start karo 2026-12-24 12:00'));
+        $this->assertSame(['set_chart_view'], $names('volume band karo'));
+        $this->assertSame(['drawing_history'], $names('drawings undo karo'));
+        $this->assertSame(['focus_drawing'], $names('latest drawing focus karo'));
+        $this->assertContains('configure_indicator', $names('levels on karo'));
+        $this->assertContains('configure_indicator', $names('FVG band karo'));
+        $this->assertContains('configure_indicator', $names('blocks dikhao'));
+        $this->assertContains('get_chart_state', $names('kya levels on hai'));
+        $this->assertContains('get_chart_state', $names('available timeframes batao'));
+    }
+
+    public function test_format_context_includes_indicator_replay_and_custom_timeframe_state(): void
+    {
+        $service = app(AiChatService::class);
+        $method = new \ReflectionMethod($service, 'formatContext');
+        $method->setAccessible(true);
+
+        $text = $method->invoke($service, [
+            'instrument' => 'symbol:1',
+            'instrumentMeta' => ['code' => 'TEST'],
+            'timeframe' => '7m',
+            'digits' => 2,
+            'availableTimeframes' => ['1m', '5m', '1h'],
+            'customTimeframes' => ['enabled' => true, 'saved' => ['7m', '90m']],
+            'indicators' => [
+                'levels' => ['allowed' => true, 'settings' => ['enabled' => true]],
+                'fvg' => ['allowed' => false, 'settings' => ['enabled' => false]],
+                'blocks' => ['allowed' => true, 'settings' => ['enabled' => false]],
+            ],
+            'replay' => ['allowed' => true, 'active' => true, 'playing' => false, 'cursor_utc' => '2026-12-24T12:01:00.000Z', 'speed' => 1.5, 'at_end' => false],
+            'viewMode' => 'free',
+            'volumeVisible' => false,
+            'legendVisible' => true,
+        ], []);
+
+        $this->assertStringContainsString('- Available timeframes: 1m, 5m, 1h', $text);
+        $this->assertStringContainsString('- Saved custom timeframes: 7m, 90m', $text);
+        $this->assertStringContainsString('- Chart indicators: Levels: ON | FVG: blocked for this account | Blocks: OFF', $text);
+        $this->assertStringContainsString('- Replay: active/paused at 2026-12-24T12:01:00.000Z · speed 1.5x', $text);
+        $this->assertStringContainsString('- Chart view: free mode · volume off · OHLC legend on', $text);
     }
 
     public function test_candle_snapshot_is_capped_and_compact(): void

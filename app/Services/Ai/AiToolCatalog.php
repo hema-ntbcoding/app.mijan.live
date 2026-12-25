@@ -217,6 +217,156 @@ class AiToolCatalog
                     ],
                 ],
             ],
+            [
+                'type' => 'function',
+                'function' => [
+                    'name' => 'get_chart_state',
+                    'description' => 'Read the current chart workspace state: instrument, timeframe, available and saved custom timeframes, Levels/FVG/Blocks indicator settings and feature access, replay state, view mode (auto/free, volume, OHLC legend), drawing count and initial accessible instruments. Use before answering questions about current chart settings or when unsure of a tool argument.',
+                    'parameters' => [
+                        'type' => 'object',
+                        'properties' => [],
+                        'additionalProperties' => false,
+                    ],
+                ],
+            ],
+            [
+                'type' => 'function',
+                'function' => [
+                    'name' => 'set_timeframe',
+                    'description' => 'Switch the chart timeframe immediately. Accepts standard tokens (1m, 3m, 5m, 15m, 30m, 1h, 2h, 4h, 6h, 8h, 12h, 1D, 3D, 1W) or any valid custom token (e.g. 7m, 90m, 2D, 2W, 3M, 1Y). Aliases like 60m/24h are canonicalized automatically. Use for requests like "5m chart karo", "15m pe switch karo", "timeframe change karo".',
+                    'parameters' => [
+                        'type' => 'object',
+                        'properties' => [
+                            'timeframe' => ['type' => 'string', 'description' => 'Timeframe token such as 5m, 15m, 1h, 4h, 1D, 1W, 7m, 90m, 2D.'],
+                        ],
+                        'required' => ['timeframe'],
+                        'additionalProperties' => false,
+                    ],
+                ],
+            ],
+            [
+                'type' => 'function',
+                'function' => [
+                    'name' => 'set_custom_timeframe',
+                    'description' => 'Create, save and apply a custom timeframe on the chart. Provide amount + unit (preferred: amount "7", unit "m" for 7 minutes; unit values m=minute, h=hour, d=day, w=week, M=month, Y=year), or a token like "7m", "90m", "2D", "2W", "3M", "1Y". Validates backend custom timeframe limits, saves it to the custom timeframe list and applies it immediately.',
+                    'parameters' => [
+                        'type' => 'object',
+                        'properties' => [
+                            'amount' => ['type' => 'integer', 'minimum' => 1, 'maximum' => 9999, 'description' => 'Whole number of units, e.g. 7 or 90.'],
+                            'unit' => ['type' => 'string', 'enum' => ['m', 'h', 'd', 'w', 'M', 'Y'], 'description' => 'm minute, h hour, d day, w week, M month, Y year.'],
+                            'token' => ['type' => 'string', 'description' => 'Alternative to amount+unit: a custom token such as 7m, 90m, 2D, 2W, 3M, 1Y.'],
+                        ],
+                        'additionalProperties' => false,
+                    ],
+                ],
+            ],
+            [
+                'type' => 'function',
+                'function' => [
+                    'name' => 'set_instrument',
+                    'description' => 'Switch the chart to another accessible instrument. Provide a key ("symbol:123" or "dataset:45"), or a symbol code / name like "XAUUSD", "BTCUSDT", "NIFTY" — all accessible instruments are searched. If the instrument is not found or market access is denied, the tool returns an error.',
+                    'parameters' => [
+                        'type' => 'object',
+                        'properties' => [
+                            'instrument' => ['type' => 'string', 'description' => 'Instrument key, symbol code or name (e.g. XAUUSD, BTCUSDT, symbol:123).'],
+                        ],
+                        'required' => ['instrument'],
+                        'additionalProperties' => false,
+                    ],
+                ],
+            ],
+            [
+                'type' => 'function',
+                'function' => [
+                    'name' => 'configure_indicator',
+                    'description' => 'Enable, disable or configure the live chart overlays for "levels" (SMC swing levels), "fvg" (Fair Value Gaps) or "blocks" (order/breaker/rejection blocks). Use global enabled=true/false for master ON/OFF. Per-type style via types object: levels types STH, STL, ITH, ITL, LTH, LTL with {mark:boolean, line:boolean, color:"#rrggbb", label:"text"}; fvg types FVG_BULL, FVG_BEAR, IFVG_BULL, IFVG_BEAR, VOL_IMB with {visible:boolean, color, label}; blocks types OB_BULL, OB_BEAR, BREAKER_BULL, BREAKER_BEAR, REJECT_BULL, REJECT_BEAR with {visible, color, label}. Global options: levels greyUsed, showUsed, usedColor, usedLabel, opacity (20-100); fvg/blocks midline, unmitigatedOnly, greyUsed, showUsed, usedColor, usedLabel, fillOpacity (4-60). Use scan_* tools for finding/plotting drawings; use this tool only to control the chart overlays. Returns the updated indicator settings or an error if the feature is blocked for this account.',
+                    'parameters' => [
+                        'type' => 'object',
+                        'properties' => [
+                            'indicator' => ['type' => 'string', 'enum' => ['levels', 'fvg', 'blocks'], 'description' => 'Which chart overlay to configure.'],
+                            'enabled' => ['type' => 'boolean', 'description' => 'Master ON/OFF for this indicator.'],
+                            'types' => ['type' => 'object', 'description' => 'Per-type changes keyed by type key, e.g. {"STH":{"mark":false,"line":false,"color":"#f08080","label":"STH"}} for levels, {"FVG_BULL":{"visible":true,"color":"#089981","label":"FVG [Buy]"}} for fvg, {"OB_BULL":{"visible":false}} for blocks.', 'additionalProperties' => true],
+                            'settings' => ['type' => 'object', 'description' => 'Optional nested object with global options (same names as enabled, greyUsed, showUsed, usedColor, usedLabel, opacity/fillOpacity, midline, unmitigatedOnly).', 'additionalProperties' => true],
+                            'greyUsed' => ['type' => 'boolean', 'description' => 'Grey out used/mitigated zones or levels.'],
+                            'showUsed' => ['type' => 'boolean', 'description' => 'Show used/mitigated zones or levels.'],
+                            'usedColor' => ['type' => 'string', 'description' => 'Hex color for used/mitigated zones or levels.'],
+                            'usedLabel' => ['type' => 'string', 'description' => 'Label text for used/mitigated zones or levels.'],
+                            'opacity' => ['type' => 'number', 'description' => 'Levels line/mark opacity 20-100.'],
+                            'fillOpacity' => ['type' => 'number', 'description' => 'FVG/blocks fill opacity 4-60.'],
+                            'midline' => ['type' => 'boolean', 'description' => 'FVG/blocks: show 50% midpoint line.'],
+                            'unmitigatedOnly' => ['type' => 'boolean', 'description' => 'FVG/blocks: show only unmitigated zones.'],
+                        ],
+                        'required' => ['indicator'],
+                        'additionalProperties' => false,
+                    ],
+                ],
+            ],
+            [
+                'type' => 'function',
+                'function' => [
+                    'name' => 'control_replay',
+                    'description' => 'Control bar-by-bar chart replay on the current instrument and timeframe. Actions: "start" (accepts at ISO UTC date/time e.g. "2026-12-24T12:00:00Z" or at_epoch unix seconds; omit both for latest available candle minus one candle; optional speed 0.25-2 where 1 = 1 candle per second and 2 = 2 candles per second; auto_play true to start playing immediately), "play", "pause", "step" (advance one candle), "set_speed" (speed 0.25-2), "exit" (return to live chart), "status". Replay feature must be enabled for the account. Returns compact replay state including cursor UTC, speed, bounds and at_end. If replay should run on another timeframe/instrument, call set_timeframe/set_instrument first.',
+                    'parameters' => [
+                        'type' => 'object',
+                        'properties' => [
+                            'action' => ['type' => 'string', 'enum' => ['start', 'play', 'pause', 'step', 'set_speed', 'exit', 'status'], 'description' => 'Replay action to perform.'],
+                            'at' => ['type' => 'string', 'description' => 'For action "start": ISO UTC date/time, e.g. "2026-12-24T12:00:00Z" or "2026-12-24 12:00". Interpreted as UTC when timezone is omitted. Omit to use latest available candle minus one candle.'],
+                            'at_epoch' => ['type' => 'integer', 'description' => 'For action "start": alternative start time as unix timestamp in seconds.'],
+                            'speed' => ['type' => 'number', 'minimum' => 0.25, 'maximum' => 2, 'description' => 'Replay speed for start/play/set_speed: 0.25-2 (1 = 1 candle/sec, 2 = 2 candles/sec). Clamped to 0.25-2.'],
+                            'auto_play' => ['type' => 'boolean', 'description' => 'For action "start": true = automatically begin playback after the replay snapshot loads. Default false (paused).'],
+                        ],
+                        'required' => ['action'],
+                        'additionalProperties' => false,
+                    ],
+                ],
+            ],
+            [
+                'type' => 'function',
+                'function' => [
+                    'name' => 'focus_drawing',
+                    'description' => 'Select, highlight and center a drawing on the chart. Provide id from get_drawings/snapshot, or omit id and use target "latest" (newest drawing) or "latest_ai" (newest AI-created drawing).',
+                    'parameters' => [
+                        'type' => 'object',
+                        'properties' => [
+                            'id' => ['type' => 'integer', 'description' => 'Drawing id to focus.'],
+                            'target' => ['type' => 'string', 'enum' => ['latest', 'latest_ai'], 'description' => 'Used when id is omitted.'],
+                        ],
+                        'additionalProperties' => false,
+                    ],
+                ],
+            ],
+            [
+                'type' => 'function',
+                'function' => [
+                    'name' => 'set_chart_view',
+                    'description' => 'Change chart view controls: mode "auto" (auto price scale + latest candle follow) or "free" (manual price scale), jump_to_latest true to scroll to the latest candle, show_volume true/false to show/hide volume bars, show_ohlc_legend true/false to show/hide the OHLC legend. Only include fields you want to change.',
+                    'parameters' => [
+                        'type' => 'object',
+                        'properties' => [
+                            'mode' => ['type' => 'string', 'enum' => ['auto', 'free'], 'description' => 'Chart scale/follow mode.'],
+                            'jump_to_latest' => ['type' => 'boolean', 'description' => 'Scroll the chart to the latest candle.'],
+                            'show_volume' => ['type' => 'boolean', 'description' => 'Show or hide volume bars.'],
+                            'show_ohlc_legend' => ['type' => 'boolean', 'description' => 'Show or hide the OHLC legend.'],
+                        ],
+                        'additionalProperties' => false,
+                    ],
+                ],
+            ],
+            [
+                'type' => 'function',
+                'function' => [
+                    'name' => 'drawing_history',
+                    'description' => 'Undo or redo the latest drawing edit on the chart. Use action "undo" to revert the last drawing change (create/update/delete) or "redo" to re-apply it. Returns can_undo, can_redo and drawings_count.',
+                    'parameters' => [
+                        'type' => 'object',
+                        'properties' => [
+                            'action' => ['type' => 'string', 'enum' => ['undo', 'redo'], 'description' => 'History action.'],
+                        ],
+                        'required' => ['action'],
+                        'additionalProperties' => false,
+                    ],
+                ],
+            ],
         ];
     }
 
@@ -239,6 +389,12 @@ class AiToolCatalog
         $wantsDelete = preg_match('/(?:\bdelete\b|\bremove\b|\bclear\b|\bhat(?:a|ao|ado|o|na)?\b|\bmita(?:o|do|na)?\b|\berase\b|\bsaaf\b)/u', $text) === 1;
         $wantsUpdate = preg_match('/(?:\bupdate\b|\bmodify\b|\bedit\b|\bchange\b|\brecolou?r\b|\bmove\b|\bresize\b|\brename\b|\bbad(?:a)?l(?:o|na|do)?\b|\bcolou?r\b)/u', $text) === 1;
         $wantsCreate = preg_match('/(?:\bdraw\b|\bplot\b|\bmark\b|\bcreate\b|\badd\b|\bbana(?:o|do|na)?\b|\blaga(?:o|do|na)?\b|\blagado\b|\bpoint\b|\bannotate\b|\bhighlight\b)/u', $text) === 1;
+
+        if ($wantsCreate
+            && preg_match('/(?:\btime\s?frame\b|\btf\b|\b(?:minute|minutes|hour|hours|day|days|week|weeks|month|months|year|years)\b)/u', $text) === 1
+            && preg_match('/(?:\bdraw\b|\bplot\b|\bmark\b|\blaga(?:o|do|na)?\b|\blagado\b|\bpoint\b|\bannotate\b|\bhighlight\b)/u', $text) !== 1) {
+            $wantsCreate = false;
+        }
         $mentionsDrawings = preg_match('/(?:\bdrawings?\b|\bmarkings?\b|\bshapes?\b|\bnotes?\b)/u', $text) === 1;
         $wantsList = $mentionsDrawings && preg_match('/(?:\bget\b|\blist\b|\bshow\b|\bdikha(?:o)?\b|\bwhat\b|\bkitne?\b|\bsee\b|\bhai\b)/u', $text) === 1;
 
@@ -273,6 +429,52 @@ class AiToolCatalog
             }
         }
 
+        $mentionsTimeframe = preg_match('/(?:\btime\s?frame\b|\btf\b|\b(?:minute|minutes|min|mins|hour|hours|hr|hrs|day|days|daily|week|weeks|weekly|month|months|monthly|year|years|yearly)\s+(?:chart|timeframe)\b|\b(?:chart|tf)\s+(?:ko\s+)?(?:change|switch|set|badal|badlo|karo)\b|(?<![\w])\d{1,4}\s*(?:m|min|mins|minute|minutes|h|hr|hrs|hour|hours|d|day|days|w|wk|weeks?|month|months|y|yr|years?)(?![\w]))/u', $text) === 1;
+        $wantsCustomTimeframe = $mentionsTimeframe && preg_match('/(?:\bcustom\b|\bapna\b|\bapni\b|\bcustomi[sz]ed\b|\bsave\b|\bcreate\b|\bnew\b|\bnaya\b|\bnayi\b|\bbana(?:o|do|na)?\b|\bbanao\b)/u', $text) === 1;
+        $instrumentVerb = preg_match('/(?:\bswitch\b|\bchange\b|\bset\b|\bselect\b|\bopen\b|\bload\b|\bkhol\b|\bkholo\b|\bbadal\b|\bbadlo\b|\ble\s*jao\b|\bpe\s*jao\b|\bpar\s*jao\b|\bpe\s*le\s*jao\b)/u', $text) === 1;
+        $instrumentNoun = preg_match('/(?:\b(?:instrument|symbol|pair|asset|stock|coin|market)\b|\bchart\b|\b[a-z0-9]{2,}(?:usd|usdt|usdc|inr|eur|gbp|jpy|btc|eth)\b|\b(?:xauusd|nifty|banknifty|sensex|nasdaq|dow|spx|sbin|reliance|gold|silver|crude|oil|solana|doge|ripple)\b)/u', $text) === 1;
+        $mentionsInstrument = $instrumentVerb && $instrumentNoun;
+        $mentionsIndicator = preg_match('/(?:\blevels?\b|\bindicators?\b|\bfvg\b|\bfair value gap\b|\bimbalanc\w*\b|\bblocks?\b|\border blocks?\b|\bbreaker blocks?\b|\brejection blocks?\b|\bvol(?:ume)?\s*imbalance\b)/u', $text) === 1;
+        $wantsIndicatorAction = preg_match('/(?:\bon\b|\boff\b|\benable\b|\bdisable\b|\benabled\b|\bdisabled\b|\bshow\b|\bhide\b|\btoggle\b|\bdikha(?:o|do|na)?\b|\bchhupa(?:o|do|na)?\b|\bband\b|\bbandh\b|\bkhol\b|\bkholo\b|\bchalu\b|\bconfigure\b|\bconfig\b|\bsettings?\b|\bcolou?r\b|\blabel\b|\bfilter\b|\bopacity\b|\bmidline\b|\bunmitigated\b|\bused\b|\bsirf\b|\bonly\b|\breset\b|\bset\b)/u', $text) === 1;
+        $wantsIndicatorConfig = $mentionsIndicator && $wantsIndicatorAction;
+        $wantsReplay = preg_match('/(?:\breplay\b|\brewind\b|\bbar[\s-]by[\s-]bar\b|\bcandle[\s-]by[\s-]candle\b)/u', $text) === 1;
+        $wantsView = preg_match('/(?:\bview\s*mode\b|\bauto\s*mode\b|\bfree\s*mode\b|\bauto\s*scale\b|\bjump\s+to\s+latest\b|\bgo\s+to\s+latest\b|\b(?:jump|go|le\s*jao|pe\s*jao|par\s*jao)\b.*\blatest\b|\b(?:volume|ohlc|legend)\b.*\b(?:show|hide|on|off|enable|disable|toggle|dikha(?:o|do)?|chhupa(?:o|do)?|band|chalu|khol|kholo|hatao)\b|\b(?:show|hide|on|off|enable|disable|toggle|dikha(?:o|do)?|chhupa(?:o|do)?|band|chalu|khol|kholo|hatao)\b.*\b(?:volume|ohlc|legend)\b)/u', $text) === 1;
+        $wantsDrawingHistory = preg_match('/(?:\bundo\b|\bredo\b|\bctrl\s*\+\s*z\b|\bwapas\s+lao\b|\brestore\b.*\bdrawing\b|\bdrawing\b.*\brestore\b)/u', $text) === 1;
+        $wantsFocusDrawing = preg_match('/(?:\b(?:focus|center|centre|zoom|select)\b.*\b(?:drawings?|markings?|shapes?)\b|\b(?:drawings?|markings?|shapes?)\b.*\b(?:focus|center|centre|zoom|select)\b|\bhighlight\b.*\b(?:drawings?|markings?)\b|\b(?:drawings?|markings?)\b.*\bhighlight\b)/u', $text) === 1;
+        $wantsState = preg_match('/(?:\bchart\s+state\b|\bcurrent\s+(?:chart\s+)?(?:state|settings?|timeframe|instrument|indicator|replay|view)\b|\b(?:kya|what|which|kaunsa|kitne)\b.*\b(?:on|enabled|active|settings?|state|timeframe|timeframes|instrument|instruments|indicators?|replay|levels|fvg|blocks|custom)\b|\bavailable\s+(?:timeframes?|instruments?)\b|\btimeframes?\s+(?:list|options?|available)\b|\b(?:status|configured)\b)/u', $text) === 1;
+
+        if ($wantsState) {
+            $wanted[] = 'get_chart_state';
+        }
+
+        if ($mentionsTimeframe) {
+            $wanted[] = $wantsCustomTimeframe ? 'set_custom_timeframe' : 'set_timeframe';
+        }
+
+        if ($mentionsInstrument) {
+            $wanted[] = 'set_instrument';
+        }
+
+        if ($wantsIndicatorConfig) {
+            $wanted[] = 'configure_indicator';
+        }
+
+        if ($wantsReplay) {
+            $wanted[] = 'control_replay';
+        }
+
+        if ($wantsView) {
+            $wanted[] = 'set_chart_view';
+        }
+
+        if ($wantsDrawingHistory) {
+            $wanted[] = 'drawing_history';
+        }
+
+        if ($wantsFocusDrawing) {
+            $wanted[] = 'focus_drawing';
+        }
+
         $wanted = array_values(array_unique($wanted));
 
         if ($wanted === []) {
@@ -288,8 +490,8 @@ class AiToolCatalog
     public static function systemGuide(): string
     {
         return implode("\n", [
-            '## Chart drawing tools — you CAN plot, modify and remove drawings',
-            'You are connected to the chart through tools. Whenever the user asks to mark, plot, scan, remove, change, recolor, move or modify anything on the chart, you MUST call the tools instead of only describing it. After tool results come back, confirm briefly what you actually did using the returned tool names and levels.',
+            '## Chart tools — you CAN plot, modify, scan, switch timeframe/instrument, configure indicators, control replay and change chart view',
+            'You are connected to the chart through tools. Whenever the user asks to mark, plot, scan, remove, change, recolor, move or modify anything on the chart, or to change timeframe/instrument/custom timeframe, configure Levels/FVG/Blocks, control replay or change chart view, you MUST call the tools instead of only describing it. After tool results come back, confirm briefly what you actually did using the returned tool names and values.',
             '- Prefer built-in tools first: fvg_zone, candle_marker, horizontal_line, trend_line, rectangle, long_position, short_position, fib_retracement, price_range, pin_point, text, circle, vertical_line, brush.',
             '- Deterministic scanners — ALWAYS use them instead of scanning candles mentally: scan_fvgs for FVG/imbalance, scan_swings for STH/STL/swing highs/lows, scan_levels for key support and resistance, scan_candle_patterns for bullish/bearish engulfing, hammer, shooting star and doji. Set plot:true when the user asks to mark/plot on the chart; plot:false only for scan-only questions. These tools draw exact levels and return the created drawings; summarize their result and do NOT redraw duplicates. If a scanner returns found:0, say so honestly instead of inventing a level.',
             '- Anchor times MUST be exact unix timestamps in seconds copied verbatim from the first column (`time_epoch`) of the snapshot candles table (or `time_epoch` in the latest/visible lines). Never calculate epoch from dates yourself and never invent timestamps. Anchor prices MUST be realistic numbers from the snapshot or very near the requested level — never invent random prices.',
@@ -303,6 +505,16 @@ class AiToolCatalog
             '- To remove or modify a drawing: if its id is already in the snapshot drawings, use it directly; otherwise call get_drawings first. For relative requests ("last wali hatao", "usko red karo", "label change karo", "neeche shift karo"), use the id or delete_drawings scope "latest" / update_drawing target "latest"; never create a duplicate. Use delete_drawings scope "all" only when the user explicitly asks to clear/remove ALL drawings, and scope "ai" only when they ask to remove all AI/bot drawings.',
             '- update_drawing.patch.points must be the complete replacement anchor list for that tool. patch.settings is merged with existing settings.',
             '- If a tool result has ok:false or an error, read the error, fix the arguments and retry once when possible; otherwise explain briefly in Hinglish what failed.',
+            '- Workspace tools — use them whenever the user asks to change the chart, never just describe:',
+            '- get_chart_state: read current instrument, timeframe, available/saved custom timeframes, Levels/FVG/Blocks indicator settings and feature access, replay state, view mode and initial accessible instruments. Use it for state questions like "kya levels on hai", "current timeframe kya hai", "available timeframes batao".',
+            '- set_timeframe: switch chart timeframe immediately. Use standard tokens (1m, 3m, 5m, 15m, 30m, 1h, 2h, 4h, 6h, 8h, 12h, 1D, 3D, 1W) or valid custom tokens like 7m, 90m, 2D. Use for "5m chart karo", "15m pe switch karo", "timeframe change karo".',
+            '- set_custom_timeframe: create/save/apply a custom timeframe from amount + unit (m minute, h hour, d day, w week, M month, Y year) or token (7m, 90m, 2D, 2W, 3M, 1Y). It validates server limits, saves it to saved custom timeframes and applies immediately. Use for "custom timeframe 7m banao/set karo".',
+            '- set_instrument: switch chart to another accessible instrument by key ("symbol:123") or code/name search (XAUUSD, BTCUSDT, NIFTY, dataset name). It searches all accessible instruments; not found or market access denied returns an error — report honestly.',
+            '- configure_indicator: control live chart overlays for indicator "levels", "fvg" or "blocks". Global enabled true/false = master ON/OFF. Per-type styles via types: levels types STH, STL, ITH, ITL, LTH, LTL each {mark:boolean, line:boolean, color:"#rrggbb", label:"text"}; fvg types FVG_BULL, FVG_BEAR, IFVG_BULL, IFVG_BEAR, VOL_IMB each {visible:boolean, color, label}; blocks types OB_BULL, OB_BEAR, BREAKER_BULL, BREAKER_BEAR, REJECT_BULL, REJECT_BEAR each {visible, color, label}. Global options: levels greyUsed, showUsed, usedColor, usedLabel, opacity (20-100); fvg/blocks midline, unmitigatedOnly, greyUsed, showUsed, usedColor, usedLabel, fillOpacity (4-60). For "levels on karo", "FVG band karo", "blocks dikhao", color/label/filter changes use configure_indicator. Use scan_* tools for finding/plotting drawings; configure_indicator only controls live overlays. If blocked for account the tool returns error — tell the user honestly.',
+            '- control_replay: action start|play|pause|step|set_speed|exit|status. "start" accepts at (ISO UTC like 2026-12-24T12:00:00Z) or at_epoch unix seconds; omit both for latest available candle minus one candle; optional speed 0.25-2 (1 = 1 candle/sec, 2 = 2 candles/sec) and auto_play true to play immediately. step advances one candle; set_speed changes speed; exit returns to live chart. Replay uses current instrument+timeframe; if the user asks replay on another timeframe/instrument, call set_timeframe/set_instrument first, then start replay. Feature blocked returns error.',
+            '- set_chart_view: mode "auto" or "free" (price scale/latest follow), jump_to_latest true, show_volume true/false, show_ohlc_legend true/false. Use for auto/free mode, "latest candle pe le jao", volume or OHLC legend show/hide.',
+            '- focus_drawing: id or target "latest"/"latest_ai" to select, highlight and center a drawing on the chart.',
+            '- drawing_history: action "undo" or "redo" for the latest drawing edit.',
             '- After chart actions succeed, summarize what was plotted/changed/removed with key prices or zone edges, and invite the next adjustment. Never claim an action succeeded unless the tool result says ok:true.',
         ]);
     }

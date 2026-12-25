@@ -758,8 +758,8 @@ class AiChatService
             '- Base every market observation strictly on the live chart snapshot below. Never invent prices, indicators, patterns or news that are not in the snapshot.',
             '- When the user asks to mark or scan something (FVG, order blocks, STH/STL, candle patterns, support/resistance), give exact price zones and candle timestamps from the snapshot.',
             $toolsEnabled
-                ? '- Chart drawing tools ARE connected. Use the provided tools to actually plot, modify or delete drawings whenever the user asks — never claim an action succeeded unless the tool result says ok:true.'
-                : '- No chart drawing tools are available for this turn. Answer from the snapshot only; do not claim to create, modify or delete drawings.',
+                ? '- Chart tools ARE connected (drawings, timeframe, instrument/custom timeframe, indicators, replay, chart view). Use the provided tools to actually perform chart actions whenever the user asks — never claim an action succeeded unless the tool result says ok:true.'
+                : '- No chart tools are available for this turn. Answer from the snapshot only; do not claim to create, modify or change anything.',
             '- If reference images are attached, analyze them together with the chart snapshot and say clearly what you can and cannot see.',
             '- If snapshot data is missing (for example no candles), say so instead of guessing.',
             '- This is educational market analysis only. No guaranteed returns or financial advice; mention risk only when relevant.',
@@ -834,6 +834,62 @@ class AiChatService
         $lines[] = '- Instrument: '.$this->cleanText($symbol, 80).(is_string($name) && $name !== '' ? ' — '.$this->cleanText($name, 120) : '');
         $lines[] = '- Timeframe: '.$this->cleanText($timeframe, 24);
         $lines[] = '- Loaded candles: '.max(0, (int) ($context['candleCount'] ?? count($candles)));
+
+        $availableTimeframes = is_array($context['availableTimeframes'] ?? null) ? array_values($context['availableTimeframes']) : [];
+
+        if ($availableTimeframes !== []) {
+            $lines[] = '- Available timeframes: '.$this->cleanText(implode(', ', array_map('strval', $availableTimeframes)), 220);
+        }
+
+        $customTimeframes = is_array($context['customTimeframes'] ?? null) ? $context['customTimeframes'] : null;
+
+        if ($customTimeframes !== null && array_key_exists('saved', $customTimeframes)) {
+            $savedCustom = is_array($customTimeframes['saved']) ? array_values(array_map('strval', $customTimeframes['saved'])) : [];
+            $customNote = ($customTimeframes['enabled'] ?? true) === false ? ' — custom timeframes disabled' : '';
+            $lines[] = '- Saved custom timeframes: '.($savedCustom === [] ? '(none)' : $this->cleanText(implode(', ', $savedCustom), 180)).$customNote;
+        }
+
+        $indicatorContext = is_array($context['indicators'] ?? null) ? $context['indicators'] : [];
+
+        if ($indicatorContext !== []) {
+            $indicatorParts = [];
+
+            foreach (['levels' => 'Levels', 'fvg' => 'FVG', 'blocks' => 'Blocks'] as $indicatorKey => $indicatorLabel) {
+                if (! is_array($indicatorContext[$indicatorKey] ?? null)) {
+                    continue;
+                }
+
+                $allowed = ($indicatorContext[$indicatorKey]['allowed'] ?? true) !== false;
+                $settings = is_array($indicatorContext[$indicatorKey]['settings'] ?? null) ? $indicatorContext[$indicatorKey]['settings'] : [];
+                $enabled = ($settings['enabled'] ?? false) === true;
+                $indicatorParts[] = $indicatorLabel.': '.($allowed ? ($enabled ? 'ON' : 'OFF') : 'blocked for this account');
+            }
+
+            if ($indicatorParts !== []) {
+                $lines[] = '- Chart indicators: '.implode(' | ', $indicatorParts);
+            }
+        }
+
+        $replayContext = is_array($context['replay'] ?? null) ? $context['replay'] : null;
+
+        if ($replayContext !== null) {
+            if (($replayContext['allowed'] ?? true) === false) {
+                $lines[] = '- Replay: blocked for this account';
+            } elseif (! empty($replayContext['active'])) {
+                $lines[] = '- Replay: '.((! empty($replayContext['playing'])) ? 'playing' : 'active/paused')
+                    .' at '.$this->cleanText((string) ($replayContext['cursor_utc'] ?? 'n/a'), 40)
+                    .' · speed '.$this->cleanText((string) ($replayContext['speed'] ?? 1), 10).'x'
+                    .(! empty($replayContext['at_end']) ? ' · at history end' : '');
+            } else {
+                $lines[] = '- Replay: off';
+            }
+        }
+
+        if (array_key_exists('viewMode', $context)) {
+            $lines[] = '- Chart view: '.$this->cleanText((string) ($context['viewMode'] ?? 'auto'), 12).' mode'
+                .' · volume '.((($context['volumeVisible'] ?? true)) ? 'on' : 'off')
+                .' · OHLC legend '.((($context['legendVisible'] ?? true)) ? 'on' : 'off');
+        }
 
         $latest = is_array($context['latestCandle'] ?? null) ? $context['latestCandle'] : null;
 

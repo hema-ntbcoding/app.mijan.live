@@ -72,7 +72,7 @@ function tokenSuffix(unit) {
 }
 
 export class TimeframePicker {
-    constructor({ root, initial, limits, onSelect }) {
+    constructor({ root, initial, limits, standards = [], enabled = true, onSelect }) {
         this.popupEl = root.querySelector('[data-chart-timeframe-popup]');
         this.triggerEl = root.querySelector('[data-chart-timeframe-trigger]');
         this.labelEl = root.querySelector('[data-chart-timeframe-label]');
@@ -88,12 +88,16 @@ export class TimeframePicker {
 
         this.onSelect = onSelect;
         this.limits = { m: 9999, h: 8760, d: 365, w: 52, M: 120, Y: 20, ...(limits || {}) };
+        this.enabled = enabled !== false;
+        this.standards = new Set(Array.isArray(standards) ? standards.map(String) : []);
         this.selected = initial || '1m';
         this.isOpen = false;
         this.popupName = POPUP_NAME;
         this.saved = this.loadSaved();
-        this.presetMinutes = this.presetEls
-            .map((btn) => btn.dataset.chartTfPreset || '')
+        this.presetMinutes = Array.from(new Set([
+            ...this.presetEls.map((btn) => btn.dataset.chartTfPreset || ''),
+            ...this.standards,
+        ]))
             .filter((token) => ['m', 'h', 'd', 'w'].includes(tokenUnit(token)))
             .map((token) => ({ token, minutes: tokenMinutes(token) }));
 
@@ -274,6 +278,88 @@ export class TimeframePicker {
         return preset ? preset.token : `${amount}${tokenSuffix(normalized)}`;
     }
 
+    normalizeTokenUnit(unit) {
+        const raw = String(unit ?? '').trim();
+
+        if (raw === 'M') {
+            return 'M';
+        }
+
+        const lower = raw.toLowerCase();
+
+        if (['m', 'min', 'mins', 'minute', 'minutes'].includes(lower)) {
+            return 'm';
+        }
+
+        if (['h', 'hr', 'hrs', 'hour', 'hours'].includes(lower)) {
+            return 'h';
+        }
+
+        if (['d', 'day', 'days'].includes(lower)) {
+            return 'd';
+        }
+
+        if (['w', 'wk', 'wks', 'week', 'weeks'].includes(lower)) {
+            return 'w';
+        }
+
+        if (['month', 'months'].includes(lower)) {
+            return 'M';
+        }
+
+        if (['y', 'yr', 'yrs', 'year', 'years'].includes(lower)) {
+            return 'Y';
+        }
+
+        return null;
+    }
+
+    resolveToken(value, unit = null) {
+        let amount;
+        let normalizedUnit;
+
+        if (unit !== null && unit !== undefined && String(unit).trim() !== '') {
+            const rawAmount = String(value ?? '').trim();
+            amount = Number(rawAmount);
+            normalizedUnit = this.normalizeTokenUnit(unit);
+
+            if (!/^\d+$/.test(rawAmount) || !Number.isInteger(amount) || amount < 1) {
+                throw new Error('Custom timeframe amount must be a whole number of 1 or more.');
+            }
+        } else {
+            const raw = String(value ?? '').trim();
+            const match = /^(\d{1,4})\s*([mMhHdDwWyY])$/.exec(raw);
+
+            if (!match) {
+                throw new Error(`Invalid timeframe "${raw || '(empty)'}". Use tokens like 1m, 5m, 15m, 1h, 4h, 1D, 1W or custom like 7m, 90m, 2D, 2M, 1Y.`);
+            }
+
+            amount = parseInt(match[1], 10);
+            normalizedUnit = match[2] === 'M' ? 'M' : this.normalizeTokenUnit(match[2]);
+        }
+
+        if (!['m', 'h', 'd', 'w', 'M', 'Y'].includes(normalizedUnit)) {
+            throw new Error('Timeframe unit must be one of m, h, d, w, M, Y.');
+        }
+
+        const token = this.canonicalToken(amount, normalizedUnit);
+
+        if (!this.standards.has(token)) {
+            if (!this.enabled) {
+                throw new Error('Custom timeframes are disabled.');
+            }
+
+            const max = Math.max(1, Number(this.limits[normalizedUnit] ?? 9999));
+            const label = UNIT_LABELS[normalizedUnit] || 'unit';
+
+            if (amount < 1 || amount > max) {
+                throw new Error(`Custom timeframe ${amount}${tokenSuffix(normalizedUnit)} is outside the allowed range (max ${max} ${label}${max === 1 ? '' : 's'}).`);
+            }
+        }
+
+        return token;
+    }
+
     toggle() {
         if (this.isOpen) {
             this.close();
@@ -351,6 +437,12 @@ export class TimeframePicker {
 
     applyCustom() {
         if (!this.amountEl || !this.unitEl) {
+            return;
+        }
+
+        if (!this.enabled) {
+            this.showError('Custom timeframes are disabled.');
+
             return;
         }
 
