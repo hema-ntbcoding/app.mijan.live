@@ -538,7 +538,7 @@ export class DrawingEngine {
                 tool: 'price_range',
                 points: [this.measureDrag.origin, this.measureDrag.current],
                 settings: defaultSettings('price_range'),
-            }, env, { draft: !this.measureDrag.pinned, hideChip: true });
+            }, env, { draft: !this.measureDrag.pinned, hideChip: !this.measureDrag.hasEndpoint });
         }
     }
 
