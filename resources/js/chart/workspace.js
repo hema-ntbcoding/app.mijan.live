@@ -45,6 +45,12 @@ const BLOCKS_POPUP = 'chart-blocks';
 const DRAWINGS_POPUP = 'chart-drawings-list';
 const REPLAY_POPUP = 'chart-replay';
 const REPLAY_BASE_STEP_SECONDS = 60;
+const REPLAY_WIDGET_STORAGE_KEY = 'mijan:chart:replay-widget';
+const REPLAY_WIDGET_BASE_WIDTH = 380;
+const REPLAY_WIDGET_MIN_WIDTH = 264;
+const REPLAY_WIDGET_MAX_WIDTH = 560;
+const REPLAY_WIDGET_MIN_HEIGHT = 76;
+const REPLAY_WIDGET_MAX_HEIGHT = 240;
 const DRAWING_LIST_TOOL_LABELS = {
     trend_line: 'Trend line',
     horizontal_line: 'Horizontal line',
@@ -196,6 +202,16 @@ export class ChartWorkspace {
         this.blockZones = [];
         this.replayToggleBtn = root.querySelector('[data-chart-replay-toggle]');
         this.replayBarEl = root.querySelector('[data-chart-replay-bar]');
+        this.replayDragHandle = root.querySelector('[data-chart-replay-drag]');
+        this.replayResizeHandle = root.querySelector('[data-chart-replay-resize]');
+        this.replayPlayLabelEl = root.querySelector('[data-chart-replay-play-label]');
+        this.replayWidgetDrag = null;
+        this.replayWidgetResize = null;
+        this.replayWidgetResizeObserver = null;
+        this.onReplayWidgetDragMove = null;
+        this.onReplayWidgetDragEnd = null;
+        this.onReplayWidgetResizeMove = null;
+        this.onReplayWidgetResizeEnd = null;
         this.replayAtInput = root.querySelector('[data-chart-replay-at]');
         this.replayRangeEl = root.querySelector('[data-chart-replay-range]');
         this.replayErrorEl = root.querySelector('[data-chart-replay-error]');
@@ -2042,6 +2058,22 @@ export class ChartWorkspace {
         this.replayQuickBtns.forEach((button) => {
             button.addEventListener('click', () => this.applyReplayQuick(button.dataset.chartReplayQuick));
         });
+        this.replayDragHandle?.addEventListener('pointerdown', (event) => this.startReplayWidgetDrag(event));
+        this.replayDragHandle?.addEventListener('dblclick', (event) => {
+            if (event.target.closest?.('button, select, input, a')) {
+                return;
+            }
+
+            this.resetReplayWidgetLayout(true);
+        });
+        this.replayResizeHandle?.addEventListener('pointerdown', (event) => this.startReplayWidgetResize(event));
+
+        if (typeof ResizeObserver !== 'undefined' && this.replayBarEl?.parentElement) {
+            this.replayWidgetResizeObserver = new ResizeObserver(() => this.handleReplayWidgetContainerResize());
+            this.replayWidgetResizeObserver.observe(this.replayBarEl.parentElement);
+        }
+
+        this.restoreReplayWidgetLayout();
         this.onReplayPopupClosed = (event) => {
             if (event.detail === REPLAY_POPUP) {
                 this.replayToggleBtn?.setAttribute('aria-expanded', 'false');
@@ -2482,6 +2514,7 @@ export class ChartWorkspace {
         const nextCursor = Number(this.replayState.cursor) + REPLAY_BASE_STEP_SECONDS;
         const lastBefore = this.candles.length ? this.candles[this.candles.length - 1].time : null;
         this.replayState.busy = true;
+        this.syncReplayUi();
 
         try {
             const payload = await fetchReplay(this.replayUrl, {
@@ -2544,6 +2577,7 @@ export class ChartWorkspace {
             }
         } finally {
             this.replayState.busy = false;
+            this.syncReplayUi();
 
             if (this.replayState.active && this.replayState.playing && seq === this.requestSeq) {
                 this.scheduleReplayTick();
@@ -2611,12 +2645,15 @@ export class ChartWorkspace {
 
         if (this.replayBarEl) {
             this.replayBarEl.classList.toggle('hidden', !active);
-            this.replayBarEl.classList.toggle('flex', active);
         }
 
         if (this.replayPlayBtn) {
-            this.replayPlayBtn.textContent = this.replayState.playing ? 'Pause' : 'Play';
+            this.replayPlayBtn.classList.toggle('is-playing', !!this.replayState.playing);
             this.replayPlayBtn.setAttribute('aria-label', this.replayState.playing ? 'Pause replay' : 'Play replay');
+
+            if (this.replayPlayLabelEl) {
+                this.replayPlayLabelEl.textContent = this.replayState.playing ? 'Pause' : 'Play';
+            }
         }
 
         if (this.replayStepBtn) {
@@ -2633,9 +2670,397 @@ export class ChartWorkspace {
 
         if (active) {
             this.updateReplayCountdown();
+            window.requestAnimationFrame(() => {
+                if (this.replayState.active) {
+                    this.handleReplayWidgetContainerResize();
+                }
+            });
         } else if (this.replayCountdownEl) {
             this.replayCountdownEl.textContent = '—';
         }
+    }
+
+    readReplayWidgetGeometry() {
+        try {
+            const raw = JSON.parse(window.localStorage.getItem(REPLAY_WIDGET_STORAGE_KEY) || 'null');
+
+            if (raw && [raw.left, raw.top, raw.width, raw.height].every((value) => Number.isFinite(Number(value)))) {
+                return {
+                    left: Number(raw.left),
+                    top: Number(raw.top),
+                    width: Number(raw.width),
+                    height: Number(raw.height),
+                };
+            }
+        } catch (error) {
+            // Storage unavailable or malformed — fall back to default position.
+        }
+
+        return null;
+    }
+
+    writeReplayWidgetGeometry(geometry) {
+        if (!geometry) {
+            return;
+        }
+
+        try {
+            window.localStorage.setItem(REPLAY_WIDGET_STORAGE_KEY, JSON.stringify(geometry));
+        } catch (error) {
+            // Storage unavailable — geometry remains session-only.
+        }
+    }
+
+    clearReplayWidgetGeometry() {
+        try {
+            window.localStorage.removeItem(REPLAY_WIDGET_STORAGE_KEY);
+        } catch (error) {
+            // Storage unavailable.
+        }
+    }
+
+    getReplayWidgetContainer() {
+        return this.replayBarEl?.parentElement || null;
+    }
+
+    replayWidgetLimits() {
+        const container = this.getReplayWidgetContainer();
+        const rect = container?.getBoundingClientRect();
+        const width = rect?.width || 380;
+        const height = rect?.height || 300;
+        const maxWidth = Math.max(200, Math.min(REPLAY_WIDGET_MAX_WIDTH, Math.floor(width - 8)));
+        const maxHeight = Math.max(70, Math.min(REPLAY_WIDGET_MAX_HEIGHT, Math.floor(height - 8)));
+
+        return {
+            containerWidth: width,
+            containerHeight: height,
+            maxWidth,
+            maxHeight,
+            minWidth: Math.min(REPLAY_WIDGET_MIN_WIDTH, maxWidth),
+            minHeight: Math.min(REPLAY_WIDGET_MIN_HEIGHT, maxHeight),
+        };
+    }
+
+    captureReplayWidgetGeometry() {
+        const el = this.replayBarEl;
+        const container = this.getReplayWidgetContainer();
+
+        if (!el || !container) {
+            return null;
+        }
+
+        const elRect = el.getBoundingClientRect();
+        const containerRect = container.getBoundingClientRect();
+
+        return {
+            left: elRect.left - containerRect.left,
+            top: elRect.top - containerRect.top,
+            width: elRect.width,
+            height: elRect.height,
+        };
+    }
+
+    applyReplayWidgetGeometry(geometry, { persist = false } = {}) {
+        const el = this.replayBarEl;
+
+        if (!el || !geometry) {
+            return;
+        }
+
+        const limits = this.replayWidgetLimits();
+        const width = clamp(Number(geometry.width), limits.minWidth, limits.maxWidth);
+        const height = clamp(Number(geometry.height), limits.minHeight, limits.maxHeight);
+        const left = clamp(Number(geometry.left), 6, Math.max(6, limits.containerWidth - width - 6));
+        const top = clamp(Number(geometry.top), 6, Math.max(6, limits.containerHeight - height - 6));
+        const next = {
+            left: Math.round(left * 100) / 100,
+            top: Math.round(top * 100) / 100,
+            width: Math.round(width * 100) / 100,
+            height: Math.round(height * 100) / 100,
+        };
+
+        el.style.left = `${next.left}px`;
+        el.style.top = `${next.top}px`;
+        el.style.right = 'auto';
+        el.style.bottom = 'auto';
+        el.style.width = `${next.width}px`;
+        el.style.height = `${next.height}px`;
+        el.style.maxWidth = 'none';
+        el.style.maxHeight = 'none';
+        el.style.transform = 'none';
+        this.updateReplayWidgetScale();
+
+        if (persist) {
+            this.writeReplayWidgetGeometry(next);
+        }
+
+        return next;
+    }
+
+    restoreReplayWidgetLayout() {
+        if (!this.replayBarEl) {
+            return;
+        }
+
+        const saved = this.readReplayWidgetGeometry();
+
+        if (saved) {
+            this.applyReplayWidgetGeometry(saved);
+        } else {
+            this.resetReplayWidgetLayout(false);
+        }
+    }
+
+    resetReplayWidgetLayout(persist = true) {
+        const el = this.replayBarEl;
+
+        if (!el) {
+            return;
+        }
+
+        el.style.left = '';
+        el.style.top = '';
+        el.style.right = '';
+        el.style.bottom = '';
+        el.style.width = '';
+        el.style.height = '';
+        el.style.maxWidth = '';
+        el.style.maxHeight = '';
+        el.style.transform = '';
+        el.style.removeProperty('--rw-scale');
+
+        if (persist) {
+            this.clearReplayWidgetGeometry();
+        }
+
+        window.requestAnimationFrame(() => this.updateReplayWidgetScale());
+    }
+
+    updateReplayWidgetScale() {
+        const el = this.replayBarEl;
+
+        if (!el || el.classList.contains('hidden')) {
+            return;
+        }
+
+        const width = el.offsetWidth;
+
+        if (!width) {
+            return;
+        }
+
+        const scale = clamp(width / REPLAY_WIDGET_BASE_WIDTH, 0.82, 1.25);
+        el.style.setProperty('--rw-scale', String(Math.round(scale * 1000) / 1000));
+    }
+
+    handleReplayWidgetContainerResize() {
+        const el = this.replayBarEl;
+
+        if (!el || el.classList.contains('hidden')) {
+            return;
+        }
+
+        if (el.style.left || el.style.top) {
+            const current = this.captureReplayWidgetGeometry();
+
+            if (current) {
+                this.applyReplayWidgetGeometry(current);
+            }
+
+            return;
+        }
+
+        this.updateReplayWidgetScale();
+    }
+
+    startReplayWidgetDrag(event) {
+        const el = this.replayBarEl;
+
+        if (!el || (event.pointerType === 'mouse' && event.button !== 0)) {
+            return;
+        }
+
+        if (event.target.closest?.('button, select, input, a, label')) {
+            return;
+        }
+
+        const geometry = this.captureReplayWidgetGeometry();
+
+        if (!geometry) {
+            return;
+        }
+
+        event.preventDefault();
+        event.stopPropagation();
+
+        const applied = this.applyReplayWidgetGeometry(geometry) || geometry;
+        this.replayWidgetDrag = {
+            pointerId: event.pointerId,
+            startX: event.clientX,
+            startY: event.clientY,
+            startLeft: applied.left,
+            startTop: applied.top,
+            width: applied.width,
+            height: applied.height,
+            last: null,
+        };
+        el.classList.add('is-dragging');
+        this.onReplayWidgetDragMove = (moveEvent) => this.handleReplayWidgetDragMove(moveEvent);
+        this.onReplayWidgetDragEnd = (endEvent) => this.handleReplayWidgetDragEnd(endEvent);
+        window.addEventListener('pointermove', this.onReplayWidgetDragMove, true);
+        window.addEventListener('pointerup', this.onReplayWidgetDragEnd, true);
+        window.addEventListener('pointercancel', this.onReplayWidgetDragEnd, true);
+    }
+
+    handleReplayWidgetDragMove(event) {
+        const drag = this.replayWidgetDrag;
+        const el = this.replayBarEl;
+
+        if (!drag || !el || event.pointerId !== drag.pointerId) {
+            return;
+        }
+
+        event.preventDefault();
+
+        const limits = this.replayWidgetLimits();
+        const left = clamp(
+            drag.startLeft + (event.clientX - drag.startX),
+            6,
+            Math.max(6, limits.containerWidth - drag.width - 6),
+        );
+        const top = clamp(
+            drag.startTop + (event.clientY - drag.startY),
+            6,
+            Math.max(6, limits.containerHeight - drag.height - 6),
+        );
+
+        el.style.left = `${left}px`;
+        el.style.top = `${top}px`;
+        drag.last = { left, top };
+    }
+
+    handleReplayWidgetDragEnd(event) {
+        const drag = this.replayWidgetDrag;
+
+        if (drag && event.pointerId !== drag.pointerId) {
+            return;
+        }
+
+        if (this.onReplayWidgetDragMove) {
+            window.removeEventListener('pointermove', this.onReplayWidgetDragMove, true);
+            this.onReplayWidgetDragMove = null;
+        }
+
+        if (this.onReplayWidgetDragEnd) {
+            window.removeEventListener('pointerup', this.onReplayWidgetDragEnd, true);
+            window.removeEventListener('pointercancel', this.onReplayWidgetDragEnd, true);
+            this.onReplayWidgetDragEnd = null;
+        }
+
+        this.replayBarEl?.classList.remove('is-dragging');
+
+        if (drag?.last) {
+            this.writeReplayWidgetGeometry({
+                left: Math.round(drag.last.left * 100) / 100,
+                top: Math.round(drag.last.top * 100) / 100,
+                width: drag.width,
+                height: drag.height,
+            });
+        }
+
+        this.replayWidgetDrag = null;
+    }
+
+    startReplayWidgetResize(event) {
+        const el = this.replayBarEl;
+
+        if (!el || (event.pointerType === 'mouse' && event.button !== 0)) {
+            return;
+        }
+
+        const geometry = this.captureReplayWidgetGeometry();
+
+        if (!geometry) {
+            return;
+        }
+
+        event.preventDefault();
+        event.stopPropagation();
+
+        const applied = this.applyReplayWidgetGeometry(geometry) || geometry;
+        this.replayWidgetResize = {
+            pointerId: event.pointerId,
+            startX: event.clientX,
+            startY: event.clientY,
+            startLeft: applied.left,
+            startTop: applied.top,
+            startWidth: applied.width,
+            startHeight: applied.height,
+            last: null,
+        };
+        el.classList.add('is-resizing');
+        this.onReplayWidgetResizeMove = (moveEvent) => this.handleReplayWidgetResizeMove(moveEvent);
+        this.onReplayWidgetResizeEnd = (endEvent) => this.handleReplayWidgetResizeEnd(endEvent);
+        window.addEventListener('pointermove', this.onReplayWidgetResizeMove, true);
+        window.addEventListener('pointerup', this.onReplayWidgetResizeEnd, true);
+        window.addEventListener('pointercancel', this.onReplayWidgetResizeEnd, true);
+    }
+
+    handleReplayWidgetResizeMove(event) {
+        const resize = this.replayWidgetResize;
+        const el = this.replayBarEl;
+
+        if (!resize || !el || event.pointerId !== resize.pointerId) {
+            return;
+        }
+
+        event.preventDefault();
+
+        const limits = this.replayWidgetLimits();
+        const maxWidth = Math.max(200, Math.min(REPLAY_WIDGET_MAX_WIDTH, limits.containerWidth - resize.startLeft - 6));
+        const maxHeight = Math.max(70, Math.min(REPLAY_WIDGET_MAX_HEIGHT, limits.containerHeight - resize.startTop - 6));
+        const minWidth = Math.min(REPLAY_WIDGET_MIN_WIDTH, maxWidth);
+        const minHeight = Math.min(REPLAY_WIDGET_MIN_HEIGHT, maxHeight);
+        const width = clamp(resize.startWidth + (event.clientX - resize.startX), minWidth, maxWidth);
+        const height = clamp(resize.startHeight + (event.clientY - resize.startY), minHeight, maxHeight);
+
+        el.style.width = `${width}px`;
+        el.style.height = `${height}px`;
+        this.updateReplayWidgetScale();
+        resize.last = { width, height };
+    }
+
+    handleReplayWidgetResizeEnd(event) {
+        const resize = this.replayWidgetResize;
+
+        if (resize && event.pointerId !== resize.pointerId) {
+            return;
+        }
+
+        if (this.onReplayWidgetResizeMove) {
+            window.removeEventListener('pointermove', this.onReplayWidgetResizeMove, true);
+            this.onReplayWidgetResizeMove = null;
+        }
+
+        if (this.onReplayWidgetResizeEnd) {
+            window.removeEventListener('pointerup', this.onReplayWidgetResizeEnd, true);
+            window.removeEventListener('pointercancel', this.onReplayWidgetResizeEnd, true);
+            this.onReplayWidgetResizeEnd = null;
+        }
+
+        this.replayBarEl?.classList.remove('is-resizing');
+
+        if (resize?.last) {
+            this.writeReplayWidgetGeometry({
+                left: Math.round(resize.startLeft * 100) / 100,
+                top: Math.round(resize.startTop * 100) / 100,
+                width: Math.round(resize.last.width * 100) / 100,
+                height: Math.round(resize.last.height * 100) / 100,
+            });
+        }
+
+        this.replayWidgetResize = null;
+        this.updateReplayWidgetScale();
     }
 
     exitReplay() {
@@ -6193,6 +6618,33 @@ export class ChartWorkspace {
         this.stopReplayTimers();
         this.replayState.abort?.abort?.();
         this.replayState.abort = null;
+        this.replayWidgetResizeObserver?.disconnect();
+        this.replayWidgetResizeObserver = null;
+
+        if (this.onReplayWidgetDragMove) {
+            window.removeEventListener('pointermove', this.onReplayWidgetDragMove, true);
+            this.onReplayWidgetDragMove = null;
+        }
+
+        if (this.onReplayWidgetDragEnd) {
+            window.removeEventListener('pointerup', this.onReplayWidgetDragEnd, true);
+            window.removeEventListener('pointercancel', this.onReplayWidgetDragEnd, true);
+            this.onReplayWidgetDragEnd = null;
+        }
+
+        if (this.onReplayWidgetResizeMove) {
+            window.removeEventListener('pointermove', this.onReplayWidgetResizeMove, true);
+            this.onReplayWidgetResizeMove = null;
+        }
+
+        if (this.onReplayWidgetResizeEnd) {
+            window.removeEventListener('pointerup', this.onReplayWidgetResizeEnd, true);
+            window.removeEventListener('pointercancel', this.onReplayWidgetResizeEnd, true);
+            this.onReplayWidgetResizeEnd = null;
+        }
+
+        this.replayWidgetDrag = null;
+        this.replayWidgetResize = null;
 
         if (window.Alpine?.store?.('popup')?.isOpen?.(REPLAY_POPUP)) {
             window.Alpine.store('popup').close(REPLAY_POPUP);

@@ -127,22 +127,56 @@
 
                 <div data-chart-range-hint class="pointer-events-none absolute top-2 left-1/2 z-20 hidden -translate-x-1/2 rounded-full border border-blue-200/80 bg-white/95 px-2.5 py-1 text-[10px] font-bold whitespace-nowrap text-blue-700 shadow-sm backdrop-blur-sm dark:border-blue-500/30 dark:bg-slate-900/95 dark:text-blue-300">Range mode · drag on chart to measure</div>
 
-                {{-- Replay control bar: visible while replay mode is active --}}
-                <div data-chart-replay-bar class="absolute top-2 left-1/2 z-30 hidden max-w-[calc(100%-1rem)] -translate-x-1/2 flex-wrap items-center justify-center gap-1.5 rounded-xl border border-amber-300/80 bg-white/95 px-2 py-1.5 text-[10px] leading-none font-bold text-slate-700 shadow-lg backdrop-blur-sm dark:border-amber-500/30 dark:bg-slate-900/95 dark:text-slate-100" role="group" aria-label="Replay controls">
-                    <span class="rounded-md bg-amber-500/15 px-1.5 py-1 text-[9px] font-black tracking-wide text-amber-700 uppercase dark:text-amber-300">Replay</span>
-                    <button type="button" data-chart-replay-play class="h-6 rounded-lg border border-slate-200 bg-slate-50 px-2 text-[10px] font-black text-slate-700 transition hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100" aria-label="Play replay">Play</button>
-                    <button type="button" data-chart-replay-step class="h-6 rounded-lg border border-slate-200 bg-slate-50 px-2 text-[10px] font-black text-slate-700 transition hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100" aria-label="Step one minute">Step</button>
-                    <select data-chart-replay-speed class="h-6 rounded-lg border border-slate-200 bg-slate-50 px-1 text-[10px] font-bold text-slate-700 outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100" aria-label="Replay speed">
-                        <option value="1">1x</option>
-                        <option value="2">2x</option>
-                        <option value="5">5x</option>
-                        <option value="10">10x</option>
-                        <option value="30">30x</option>
-                        <option value="60">60x</option>
-                    </select>
-                    <span data-chart-replay-time class="px-1 font-mono text-[10px] font-bold whitespace-nowrap text-slate-600 dark:text-slate-300">—</span>
-                    <span data-chart-replay-countdown class="rounded-md bg-slate-100 px-1.5 py-1 font-mono text-[10px] font-bold whitespace-nowrap text-slate-500 dark:bg-slate-800 dark:text-slate-400">—</span>
-                    <button type="button" data-chart-replay-exit class="h-6 rounded-lg border border-rose-200 bg-rose-50 px-2 text-[10px] font-black text-rose-600 transition hover:bg-rose-100 dark:border-rose-500/30 dark:bg-rose-500/10 dark:text-rose-300" aria-label="Exit replay">Exit</button>
+                {{-- Replay control widget: draggable + resizable, default bottom-center near thumb --}}
+                <div data-chart-replay-bar class="chart-replay-widget hidden" role="group" aria-label="Replay controls">
+                    <div data-chart-replay-drag class="chart-replay-widget__top" title="Drag to move · double-click to reset position">
+                        <span class="chart-replay-widget__grip" aria-hidden="true">
+                            <svg viewBox="0 0 10 16" fill="currentColor"><circle cx="2.5" cy="2.5" r="1.2"/><circle cx="7.5" cy="2.5" r="1.2"/><circle cx="2.5" cy="8" r="1.2"/><circle cx="7.5" cy="8" r="1.2"/><circle cx="2.5" cy="13.5" r="1.2"/><circle cx="7.5" cy="13.5" r="1.2"/></svg>
+                        </span>
+                        <span class="chart-replay-widget__badge"><span class="chart-replay-widget__dot" aria-hidden="true"></span>Replay</span>
+                        <span data-chart-replay-time class="chart-replay-widget__time">—</span>
+                        <button type="button" data-chart-replay-exit class="chart-replay-widget__icon-btn" aria-label="Exit replay" title="Exit replay">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" /></svg>
+                        </button>
+                    </div>
+
+                    <div class="chart-replay-widget__body">
+                        <div class="chart-replay-widget__controls">
+                            <button type="button" data-chart-replay-play class="chart-replay-widget__play" aria-label="Play replay">
+                                <span class="chart-replay-widget__icon-play" aria-hidden="true">
+                                    <svg viewBox="0 0 24 24" fill="currentColor"><path d="M7 5.2v13.6L19 12 7 5.2Z" /></svg>
+                                </span>
+                                <span class="chart-replay-widget__icon-pause" aria-hidden="true">
+                                    <svg viewBox="0 0 24 24" fill="currentColor"><rect x="6.5" y="5" width="4" height="14" rx="1" /><rect x="13.5" y="5" width="4" height="14" rx="1" /></svg>
+                                </span>
+                                <span data-chart-replay-play-label>Play</span>
+                            </button>
+
+                            <button type="button" data-chart-replay-step class="chart-replay-widget__step" aria-label="Step one minute">
+                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 5l8 7-8 7V5Z" /><path d="M19 5v14" /></svg>
+                                <span>Step</span>
+                            </button>
+
+                            <label class="chart-replay-widget__speed">
+                                <span class="sr-only">Replay speed</span>
+                                <select data-chart-replay-speed aria-label="Replay speed">
+                                    <option value="1">1x</option>
+                                    <option value="2">2x</option>
+                                    <option value="5">5x</option>
+                                    <option value="10">10x</option>
+                                    <option value="30">30x</option>
+                                    <option value="60">60x</option>
+                                </select>
+                                <svg class="chart-replay-widget__chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6" /></svg>
+                            </label>
+
+                            <span data-chart-replay-countdown class="chart-replay-widget__countdown">—</span>
+                        </div>
+                    </div>
+
+                    <button type="button" data-chart-replay-resize class="chart-replay-widget__resize" aria-label="Resize replay controls" title="Drag to resize">
+                        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" aria-hidden="true"><path d="M13.5 8.5 8.5 13.5M13.5 12.5l-1 1M10.5 13.5l-1 1" /></svg>
+                    </button>
                 </div>
 
                 {{-- Drawing tools dock (left side) — toggleable, scrolls when it overflows --}}
