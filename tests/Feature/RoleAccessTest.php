@@ -41,16 +41,17 @@ class RoleAccessTest extends TestCase
         $this->actingAs($trader)->get(route('admin.ai-prompts'))->assertRedirect(route('trader.dashboard'));
     }
 
-    public function test_trader_dashboard_has_direct_chart_access_widget(): void
+    public function test_trader_dashboard_hero_has_chart_access_button(): void
     {
         $trader = User::factory()->create();
 
         $this->actingAs($trader)->get(route('trader.dashboard'))
             ->assertOk()
-            ->assertSee('data-trader-chart-widget', false)
-            ->assertSee('Open Trading Chart')
-            ->assertSee('Launch Chart')
-            ->assertSee('href="'.route('trader.chart').'"', false);
+            ->assertSee('data-trader-chart-action', false)
+            ->assertSee('Open Chart')
+            ->assertSee('Manage Profile')
+            ->assertSee('href="'.route('trader.chart').'"', false)
+            ->assertDontSee('data-trader-chart-widget', false);
     }
 
     public function test_inactive_user_session_is_logged_out(): void
