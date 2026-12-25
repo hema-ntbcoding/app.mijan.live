@@ -73,28 +73,69 @@ export const FVG_BY_TYPE = Object.fromEntries(FVG_TYPES.map((item) => [item.key,
 
 export const FVG_TYPE_KEYS = FVG_TYPES.map((item) => item.key);
 
+const HEX_COLOR = /^#[0-9a-f]{6}$/i;
+const MAX_LABEL_LENGTH = 24;
+
+function cleanColor(value, fallback) {
+    return typeof value === 'string' && HEX_COLOR.test(value) ? value.toLowerCase() : fallback;
+}
+
+function cleanLabel(value, fallback) {
+    return typeof value === 'string' ? value.slice(0, MAX_LABEL_LENGTH) : fallback;
+}
+
 export const DEFAULT_FVG_SETTINGS = {
     enabled: true,
-    FVG_BULL: true,
-    FVG_BEAR: true,
-    IFVG_BULL: true,
-    IFVG_BEAR: true,
-    // Volume Imbalance triggers on almost every adjacent body gap — opt-in to keep the default view clean.
-    VOL_IMB: false,
     midline: false,
     unmitigatedOnly: false,
+    greyUsed: true,
+    showUsed: true,
+    usedColor: '#64748b',
+    usedLabel: 'Used',
+    fillOpacity: 14,
+    types: {
+        FVG_BULL: { visible: true, color: '#089981', label: 'FVG [Buy]' },
+        FVG_BEAR: { visible: true, color: '#dc3232', label: 'FVG [Sell]' },
+        IFVG_BULL: { visible: true, color: '#00bfff', label: 'IFVG [Support]' },
+        IFVG_BEAR: { visible: true, color: '#ff4500', label: 'IFVG [Resist]' },
+        // Volume Imbalance triggers on almost every adjacent body gap — opt-in to keep the default view clean.
+        VOL_IMB: { visible: false, color: '#708090', label: 'VI' },
+    },
 };
 
 export function normalizeFvgSettings(raw) {
     const source = raw && typeof raw === 'object' ? raw : {};
+    const sourceTypes = source.types && typeof source.types === 'object' ? source.types : source;
+    const opacity = source.fillOpacity === null || source.fillOpacity === undefined || source.fillOpacity === ''
+        ? Number.NaN
+        : Number(source.fillOpacity);
     const normalized = {
         enabled: source.enabled !== false,
         midline: source.midline === true,
         unmitigatedOnly: source.unmitigatedOnly === true,
+        greyUsed: source.greyUsed !== false,
+        showUsed: source.showUsed !== false,
+        usedColor: cleanColor(source.usedColor, DEFAULT_FVG_SETTINGS.usedColor),
+        usedLabel: cleanLabel(source.usedLabel, DEFAULT_FVG_SETTINGS.usedLabel),
+        fillOpacity: Number.isFinite(opacity)
+            ? Math.min(60, Math.max(4, Math.round(opacity)))
+            : DEFAULT_FVG_SETTINGS.fillOpacity,
+        types: {},
     };
 
     for (const key of FVG_TYPE_KEYS) {
-        normalized[key] = typeof source[key] === 'boolean' ? source[key] : DEFAULT_FVG_SETTINGS[key];
+        const defaults = DEFAULT_FVG_SETTINGS.types[key];
+        const rawItem = sourceTypes?.[key];
+        const item = rawItem && typeof rawItem === 'object' ? rawItem : {};
+        const legacyVisible = typeof rawItem === 'boolean' ? rawItem : undefined;
+
+        normalized.types[key] = {
+            visible: typeof item.visible === 'boolean'
+                ? item.visible
+                : (legacyVisible !== undefined ? legacyVisible : defaults.visible),
+            color: cleanColor(item.color, defaults.color),
+            label: cleanLabel(item.label, defaults.label),
+        };
     }
 
     return normalized;
@@ -260,6 +301,25 @@ function clamp(value, min, max) {
  * Soft watermark boxes + accent borders + optional 50% C.E. dotted midlines
  * + compact right-edge tags, mirroring SMC_Engine/Renderers/ImbalanceRenderer.mqh.
  */
+function resolveTypeConfig(settings, meta) {
+    const raw = settings?.types?.[meta.key];
+
+    return {
+        visible: raw && typeof raw === 'object' ? raw.visible !== false : true,
+        color: cleanColor(raw && typeof raw === 'object' ? raw.color : null, meta.accent),
+        label: raw && typeof raw === 'object' && typeof raw.label === 'string'
+            ? raw.label.slice(0, MAX_LABEL_LENGTH)
+            : meta.tag,
+    };
+}
+
+/**
+ * Canvas painter for the engine overlay layer (media coordinate space).
+ * Soft watermark boxes + accent borders + optional 50% C.E. dotted midlines
+ * + compact tags anchored inside the box at the right-center, mirroring
+ * SMC_Engine/Renderers/ImbalanceRenderer.mqh with customizable per-type
+ * colors/labels and a grey "Used" style for mitigated standard FVGs.
+ */
 export function paintFvgZones(ctx, zones, env, settings) {
     if (!settings || settings.enabled === false || !Array.isArray(zones) || zones.length === 0 || !env?.mapper) {
         return;
@@ -273,12 +333,30 @@ export function paintFvgZones(ctx, zones, env, settings) {
         return;
     }
 
+    const rawOpacity = Number(settings.fillOpacity);
+    const fillAlpha = (Number.isFinite(rawOpacity) ? Math.min(60, Math.max(4, rawOpacity)) : DEFAULT_FVG_SETTINGS.fillOpacity) / 100;
+    const usedColor = cleanColor(settings.usedColor, DEFAULT_FVG_SETTINGS.usedColor);
+    const usedSuffix = typeof settings.usedLabel === 'string' ? settings.usedLabel.slice(0, MAX_LABEL_LENGTH) : DEFAULT_FVG_SETTINGS.usedLabel;
     const visible = [];
 
     for (const zone of zones) {
         const meta = FVG_BY_TYPE[zone.type];
 
-        if (!meta || settings[meta.key] === false) {
+        if (!meta) {
+            continue;
+        }
+
+        const config = resolveTypeConfig(settings, meta);
+
+        if (!config.visible) {
+            continue;
+        }
+
+        // Standard FVG → used once mitigated. Inverted IFVG is an active flipped zone and keeps its type color.
+        const isInversion = meta.key === 'IFVG_BULL' || meta.key === 'IFVG_BEAR';
+        const isUsed = zone.mitigated === true && !isInversion;
+
+        if (isUsed && settings.showUsed === false) {
             continue;
         }
 
@@ -290,7 +368,9 @@ export function paintFvgZones(ctx, zones, env, settings) {
         const mitigationTime = Number(zone.mitigationTime ?? zone.mitigation_time);
         const top = Number(zone.top);
         const bottom = Number(zone.bottom);
-        const mid = Number.isFinite(Number(zone.midPrice ?? zone.mid_price)) ? Number(zone.midPrice ?? zone.mid_price) : (top + bottom) / 2;
+        const mid = Number.isFinite(Number(zone.midPrice ?? zone.mid_price))
+            ? Number(zone.midPrice ?? zone.mid_price)
+            : (top + bottom) / 2;
 
         if (![startTime, mitigationTime, top, bottom, mid].every(Number.isFinite)) {
             continue;
@@ -298,15 +378,12 @@ export function paintFvgZones(ctx, zones, env, settings) {
 
         const x1 = mapper.timeToX(startTime);
         const x2 = mapper.timeToX(mitigationTime);
-        const rawTopY = mapper.priceToY(Math.max(top, bottom));
-        const rawBottomY = mapper.priceToY(Math.min(top, bottom));
+        const topY = mapper.priceToY(Math.max(top, bottom));
+        const bottomY = mapper.priceToY(Math.min(top, bottom));
 
-        if (![x1, x2, rawTopY, rawBottomY].every(Number.isFinite)) {
+        if (![x1, x2, topY, bottomY].every(Number.isFinite)) {
             continue;
         }
-
-        const topY = rawTopY;
-        const bottomY = rawBottomY;
 
         if (x2 <= x1 || x2 < 0 || x1 > width || bottomY < 0 || topY > height) {
             continue;
@@ -319,18 +396,33 @@ export function paintFvgZones(ctx, zones, env, settings) {
             continue;
         }
 
-        const midY = mapper.priceToY(mid);
+        let accent = config.color;
+        let label = config.label;
+
+        if (isUsed) {
+            if (settings.greyUsed !== false) {
+                accent = usedColor;
+            }
+
+            if (usedSuffix !== '') {
+                label = label !== '' ? `${label} · ${usedSuffix}` : usedSuffix;
+            }
+        }
 
         visible.push({
             zone,
             meta,
+            accent,
+            label,
+            isUsed,
+            isInversion,
             x1,
             x2,
             drawX1,
             drawX2,
             topY,
             bottomY,
-            midY,
+            midY: mapper.priceToY(mid),
             heightPx: bottomY - topY,
         });
     }
@@ -346,28 +438,28 @@ export function paintFvgZones(ctx, zones, env, settings) {
 
     // 1) Soft watermark box + accent border per zone (oldest → newest).
     for (const item of visible) {
-        const { meta, x1, x2, drawX1, drawX2, topY, bottomY } = item;
+        const { accent, drawX1, drawX2, topY, bottomY, midY } = item;
         const boxHeight = Math.max(1, bottomY - topY);
-        const fillAlpha = env.dark ? 0.14 : 0.5;
+        const bgAlpha = env.dark ? Math.min(0.8, fillAlpha * 1.15) : fillAlpha;
 
-        ctx.fillStyle = hexToRgba(meta.soft, fillAlpha);
+        ctx.fillStyle = hexToRgba(accent, bgAlpha);
         ctx.fillRect(drawX1, topY, drawX2 - drawX1, boxHeight);
 
         ctx.save();
         ctx.lineWidth = 1;
-        ctx.strokeStyle = hexToRgba(meta.accent, env.dark ? 0.82 : 0.72);
+        ctx.strokeStyle = hexToRgba(accent, env.dark ? 0.9 : 0.82);
         ctx.beginPath();
         ctx.moveTo(drawX1, topY + 0.5);
         ctx.lineTo(drawX2, topY + 0.5);
         ctx.moveTo(drawX1, bottomY - 0.5);
         ctx.lineTo(drawX2, bottomY - 0.5);
 
-        if (x1 >= 0) {
+        if (item.x1 >= 0) {
             ctx.moveTo(drawX1 + 0.5, topY);
             ctx.lineTo(drawX1 + 0.5, bottomY);
         }
 
-        if (x2 <= width) {
+        if (item.x2 <= width) {
             ctx.moveTo(drawX2 - 0.5, topY);
             ctx.lineTo(drawX2 - 0.5, bottomY);
         }
@@ -376,28 +468,29 @@ export function paintFvgZones(ctx, zones, env, settings) {
         ctx.restore();
 
         // 2) 50% Consequent Encroachment (C.E.) dotted midline.
-        if (settings.midline && Number.isFinite(item.midY) && item.midY >= 0 && item.midY <= height) {
+        if (settings.midline && Number.isFinite(midY) && midY >= 0 && midY <= height) {
             ctx.save();
             ctx.setLineDash([3, 3]);
             ctx.lineWidth = 1;
-            ctx.strokeStyle = hexToRgba(meta.accent, env.dark ? 0.9 : 0.8);
+            ctx.strokeStyle = hexToRgba(accent, env.dark ? 0.95 : 0.85);
             ctx.beginPath();
-            ctx.moveTo(drawX1, item.midY + 0.5);
-            ctx.lineTo(drawX2, item.midY + 0.5);
+            ctx.moveTo(drawX1, midY + 0.5);
+            ctx.lineTo(drawX2, midY + 0.5);
             ctx.stroke();
             ctx.restore();
         }
     }
 
-    // 3) Compact tags — right of mitigation candle when there is room, else inside the visible zone.
-    //    Tags are placed by priority (open zones → IFVG → taller/newer zones) with overlap skipping so
-    //    dense 1m charts stay readable; the watermark box itself is still painted for every visible zone.
+    // 3) Tags — anchored inside the visible box at right-center, with collision skipping so
+    //    dense 1m charts stay readable while every visible box itself is still painted.
     const tagCandidates = visible
-        .filter((item) => item.heightPx >= 4)
+        .filter((item) => item.heightPx >= 3 && item.label.trim() !== '')
         .map((item) => {
             const isOpen = !item.zone.mitigated;
-            const isInversion = String(item.meta.key).startsWith('IFVG');
-            const priority = (isOpen ? 4 : 0) + (isInversion ? 2 : 0) + Math.min(1.5, item.heightPx / 20);
+            const priority = (isOpen ? 4 : 0)
+                + (item.isInversion ? 2 : 0)
+                + (item.isUsed ? 1 : 0)
+                + Math.min(1.5, item.heightPx / 20);
 
             return { item, priority, barIndex: Number(item.zone.barIndex ?? item.zone.bar_index ?? 0) };
         })
@@ -407,28 +500,21 @@ export function paintFvgZones(ctx, zones, env, settings) {
 
     for (const candidate of tagCandidates) {
         const { item } = candidate;
-        const { meta, x2, drawX1, drawX2, topY, bottomY, midY } = item;
+        const { meta, accent, label, drawX2, topY, bottomY } = item;
         const fontSize = meta.fontSize;
         const chipHeight = fontSize + 5;
 
         ctx.save();
         ctx.font = `800 ${fontSize}px "Instrument Sans", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif`;
-        const textWidth = Math.ceil(ctx.measureText(meta.tag).width) + 8;
+        const textWidth = Math.ceil(ctx.measureText(label).width) + 8;
         ctx.restore();
 
-        let chipX = x2 + 3;
-
-        if (chipX + textWidth > width - 2) {
-            chipX = drawX2 - textWidth - 2;
-        }
-
-        if (chipX < drawX1 + 2) {
-            chipX = drawX1 + 2;
-        }
-
+        // Anchor the tag's right edge inside the visible box; narrow 2-bar gaps overflow left if needed.
+        let chipX = drawX2 - textWidth - 4;
         chipX = clamp(chipX, 2, Math.max(2, width - textWidth - 2));
 
-        let chipY = (Number.isFinite(midY) ? midY : (topY + bottomY) / 2) - chipHeight / 2;
+        const boxCenterY = (topY + bottomY) / 2;
+        let chipY = boxCenterY - chipHeight / 2;
         chipY = clamp(chipY, 2, Math.max(2, height - chipHeight - 2));
 
         const overlaps = placedTags.some((rect) => (
@@ -445,19 +531,19 @@ export function paintFvgZones(ctx, zones, env, settings) {
         placedTags.push({ x: chipX, y: chipY, w: textWidth, h: chipHeight });
 
         ctx.save();
-        ctx.fillStyle = env.dark ? 'rgba(15, 23, 42, 0.82)' : 'rgba(255, 255, 255, 0.88)';
+        ctx.fillStyle = env.dark ? 'rgba(15, 23, 42, 0.86)' : 'rgba(255, 255, 255, 0.92)';
         ctx.beginPath();
         ctx.roundRect(chipX, chipY, textWidth, chipHeight, 3);
         ctx.fill();
         ctx.lineWidth = 1;
-        ctx.strokeStyle = hexToRgba(meta.accent, env.dark ? 0.72 : 0.55);
+        ctx.strokeStyle = hexToRgba(accent, env.dark ? 0.82 : 0.6);
         ctx.stroke();
 
         ctx.font = `800 ${fontSize}px "Instrument Sans", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif`;
         ctx.textAlign = 'left';
         ctx.textBaseline = 'middle';
-        ctx.fillStyle = meta.accent;
-        ctx.fillText(meta.tag, chipX + 4, chipY + chipHeight / 2 + 0.5);
+        ctx.fillStyle = accent;
+        ctx.fillText(label, chipX + 4, chipY + chipHeight / 2 + 0.5);
         ctx.restore();
     }
 

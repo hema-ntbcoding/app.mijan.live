@@ -3180,3 +3180,189 @@ html.chart-fullscreen-lock body {
 .chart-fvg-panel {
     padding-bottom: 0.25rem;
 }
+
+.chart-fvg-row {
+    display: flex;
+    flex-direction: column;
+    gap: 0.4rem;
+    border-radius: 0.9rem;
+    border: 1px solid #e2e8f0;
+    background: linear-gradient(180deg, #ffffff 0%, #f8fafc 100%);
+    padding: 0.45rem 0.55rem;
+    transition: border-color 0.16s ease, box-shadow 0.16s ease;
+}
+
+.chart-fvg-row:hover {
+    border-color: rgb(245 158 11 / 0.42);
+    box-shadow: 0 4px 14px rgb(15 23 42 / 0.06);
+}
+
+.dark .chart-fvg-row {
+    border-color: #334155;
+    background: linear-gradient(180deg, rgb(30 41 59 / 0.9) 0%, rgb(15 23 42 / 0.9) 100%);
+}
+
+.dark .chart-fvg-row:hover {
+    border-color: rgb(251 191 36 / 0.4);
+    box-shadow: 0 4px 14px rgb(0 0 0 / 0.25);
+}
+
+.chart-fvg-row-top {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+}
+
+.chart-fvg-color-input {
+    -webkit-appearance: none;
+    appearance: none;
+    width: 1.4rem;
+    height: 1.4rem;
+    flex-shrink: 0;
+    cursor: pointer;
+    overflow: hidden;
+    border: 2px solid #ffffff;
+    border-radius: 999px;
+    padding: 0;
+    background: transparent;
+    box-shadow: 0 0 0 1px rgb(15 23 42 / 0.16);
+    transition: transform 0.15s ease, box-shadow 0.15s ease;
+}
+
+.chart-fvg-color-input:hover {
+    transform: scale(1.08);
+    box-shadow: 0 0 0 2px rgb(245 158 11 / 0.55);
+}
+
+.dark .chart-fvg-color-input {
+    border-color: #1e293b;
+    box-shadow: 0 0 0 1px rgb(255 255 255 / 0.18);
+}
+
+.chart-fvg-color-input::-webkit-color-swatch-wrapper {
+    padding: 0;
+}
+
+.chart-fvg-color-input::-webkit-color-swatch {
+    border: none;
+    border-radius: 999px;
+}
+
+.chart-fvg-color-input::-moz-color-swatch {
+    border: none;
+    border-radius: 999px;
+}
+
+.chart-fvg-label-row {
+    display: flex;
+    align-items: center;
+    gap: 0.45rem;
+}
+
+.chart-fvg-label-caption,
+.chart-fvg-field-caption {
+    flex-shrink: 0;
+    font-size: 8px;
+    font-weight: 800;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: #94a3b8;
+}
+
+.dark .chart-fvg-label-caption,
+.dark .chart-fvg-field-caption {
+    color: #64748b;
+}
+
+.chart-fvg-label-caption {
+    min-width: 2rem;
+}
+
+.chart-fvg-label-input {
+    width: 100%;
+    min-width: 0;
+    height: 1.7rem;
+    border-radius: 0.6rem;
+    border: 1px solid #e2e8f0;
+    background-color: #ffffff;
+    padding: 0 0.5rem;
+    font-size: 10px;
+    font-weight: 700;
+    line-height: 1.2;
+    color: #334155;
+    outline: none;
+    transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.chart-fvg-label-input::placeholder {
+    color: #94a3b8;
+    font-weight: 600;
+}
+
+.chart-fvg-label-input:focus {
+    border-color: rgb(245 158 11 / 0.65);
+    box-shadow: 0 0 0 2px rgb(245 158 11 / 0.14);
+}
+
+.dark .chart-fvg-label-input {
+    border-color: #334155;
+    background-color: #0f172a;
+    color: #e2e8f0;
+}
+
+.dark .chart-fvg-label-input::placeholder {
+    color: #64748b;
+}
+
+.chart-fvg-used-grid {
+    display: flex;
+    align-items: flex-end;
+    gap: 0.5rem;
+    border-radius: 0.9rem;
+    border: 1px solid #e2e8f0;
+    background: linear-gradient(180deg, #ffffff 0%, #f8fafc 100%);
+    padding: 0.5rem 0.55rem;
+}
+
+.dark .chart-fvg-used-grid {
+    border-color: #334155;
+    background: linear-gradient(180deg, rgb(30 41 59 / 0.9) 0%, rgb(15 23 42 / 0.9) 100%);
+}
+
+.chart-fvg-field {
+    display: flex;
+    min-width: 0;
+    flex-direction: column;
+    gap: 0.25rem;
+}
+
+.chart-fvg-used-color {
+    width: 1.9rem;
+    height: 1.7rem;
+    border-radius: 0.55rem;
+    border-color: #cbd5e1;
+}
+
+.chart-fvg-used-color::-webkit-color-swatch {
+    border-radius: 0.4rem;
+}
+
+.chart-fvg-opacity {
+    border-radius: 0.9rem;
+    border: 1px solid #e2e8f0;
+    background: linear-gradient(180deg, #ffffff 0%, #f8fafc 100%);
+    padding: 0.5rem 0.65rem 0.35rem;
+}
+
+.dark .chart-fvg-opacity {
+    border-color: #334155;
+    background: linear-gradient(180deg, rgb(30 41 59 / 0.9) 0%, rgb(15 23 42 / 0.9) 100%);
+}
+
+.chart-fvg-range {
+    width: 100%;
+    height: 1.1rem;
+    margin-top: 0.15rem;
+    cursor: pointer;
+    accent-color: #f59e0b;
+}

@@ -769,24 +769,69 @@
                                 </div>
                                 <div class="mt-1.5 space-y-1.5">
                                     @foreach ($group['types'] as $type)
-                                        <div class="chart-level-row chart-fvg-row" data-chart-fvg-row="{{ $type['key'] }}">
-                                            <span class="chart-level-swatch" style="background-color: {{ $type['color'] }}"></span>
-                                            <div class="min-w-0 flex-1">
-                                                <div class="flex items-center gap-1.5">
-                                                    <span class="text-[11px] font-black tracking-wide text-slate-800 dark:text-slate-100">{{ $type['code'] }}</span>
-                                                    <span class="chart-level-count" data-chart-fvg-count="{{ $type['key'] }}">0</span>
+                                        <div class="chart-fvg-row" data-chart-fvg-row="{{ $type['key'] }}">
+                                            <div class="chart-fvg-row-top">
+                                                <input type="color" class="chart-fvg-color-input" data-chart-fvg-color="{{ $type['key'] }}" value="{{ $type['color'] }}" title="Change {{ $type['name'] }} color" aria-label="{{ $type['name'] }} color" />
+                                                <div class="min-w-0 flex-1">
+                                                    <div class="flex items-center gap-1.5">
+                                                        <span class="text-[11px] font-black tracking-wide text-slate-800 dark:text-slate-100">{{ $type['code'] }}</span>
+                                                        <span class="chart-level-count" data-chart-fvg-count="{{ $type['key'] }}">0</span>
+                                                        <span class="truncate text-[10px] font-medium text-slate-400 dark:text-slate-500">{{ $type['name'] }}</span>
+                                                    </div>
                                                 </div>
-                                                <p class="truncate text-[10px] font-medium text-slate-400 dark:text-slate-500">{{ $type['name'] }} · {{ $type['tag'] }}</p>
+                                                <label class="chart-level-toggle" title="Show {{ $type['tag'] }}">
+                                                    <span>Show</span>
+                                                    <input type="checkbox" class="chart-prop-switch" data-chart-fvg-type="{{ $type['key'] }}" aria-label="Show {{ $type['tag'] }}" @checked($type['checked']) />
+                                                </label>
                                             </div>
-                                            <label class="chart-level-toggle" title="{{ $type['tag'] }}">
-                                                <span>Show</span>
-                                                <input type="checkbox" class="chart-prop-switch" data-chart-fvg-type="{{ $type['key'] }}" aria-label="Show {{ $type['tag'] }}" @checked($type['checked']) />
-                                            </label>
+                                            <div class="chart-fvg-label-row">
+                                                <span class="chart-fvg-label-caption">Label</span>
+                                                <input type="text" class="chart-fvg-label-input" data-chart-fvg-label="{{ $type['key'] }}" value="{{ $type['tag'] }}" maxlength="24" placeholder="Text on chart" aria-label="{{ $type['name'] }} label text" autocomplete="off" spellcheck="false" />
+                                            </div>
                                         </div>
                                     @endforeach
                                 </div>
                             </section>
                         @endforeach
+
+                        <section data-chart-fvg-used>
+                            <div class="flex items-center justify-between gap-2">
+                                <span class="chart-prop-label">Used zones</span>
+                                <span class="text-[9px] font-bold tracking-wide text-slate-400 uppercase dark:text-slate-500">Mitigated · grey style</span>
+                            </div>
+                            <div class="mt-1.5 space-y-1.5">
+                                <label class="chart-canvas-toggle">
+                                    <span class="chart-canvas-toggle-icon bg-slate-500/10 text-slate-600 dark:bg-slate-500/15 dark:text-slate-300">
+                                        <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12.5 9.5 18 20 6.5" /></svg>
+                                    </span>
+                                    <span class="min-w-0 flex-1">
+                                        <span class="block text-[11px] font-bold text-slate-700 dark:text-slate-200">Grey out used zones</span>
+                                        <span class="block text-[10px] font-medium text-slate-400 dark:text-slate-500">Mitigated standard FVG turns grey; inverted IFVG keeps its type color</span>
+                                    </span>
+                                    <input type="checkbox" data-chart-fvg-grey-used class="chart-prop-switch" aria-label="Grey out used zones" checked />
+                                </label>
+                                <label class="chart-canvas-toggle">
+                                    <span class="chart-canvas-toggle-icon bg-slate-500/10 text-slate-600 dark:bg-slate-500/15 dark:text-slate-300">
+                                        <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 12s3.5-6.5 9.5-6.5S21.5 12 21.5 12s-3.5 6.5-9.5 6.5S2.5 12 2.5 12Z" /><circle cx="12" cy="12" r="2.5" /></svg>
+                                    </span>
+                                    <span class="min-w-0 flex-1">
+                                        <span class="block text-[11px] font-bold text-slate-700 dark:text-slate-200">Show used zones</span>
+                                        <span class="block text-[10px] font-medium text-slate-400 dark:text-slate-500">Show or hide mitigated standard FVGs</span>
+                                    </span>
+                                    <input type="checkbox" data-chart-fvg-show-used class="chart-prop-switch" aria-label="Show used zones" checked />
+                                </label>
+                                <div class="chart-fvg-used-grid">
+                                    <label class="chart-fvg-field">
+                                        <span class="chart-fvg-field-caption">Used color</span>
+                                        <input type="color" class="chart-fvg-color-input chart-fvg-used-color" data-chart-fvg-used-color value="#64748b" aria-label="Used zone color" title="Used zone color" />
+                                    </label>
+                                    <label class="chart-fvg-field flex-1">
+                                        <span class="chart-fvg-field-caption">Used label text</span>
+                                        <input type="text" class="chart-fvg-label-input" data-chart-fvg-used-label value="Used" maxlength="24" placeholder="Used" aria-label="Used zone label text" autocomplete="off" spellcheck="false" />
+                                    </label>
+                                </div>
+                            </div>
+                        </section>
 
                         <section>
                             <div class="flex items-center justify-between gap-2">
@@ -794,6 +839,13 @@
                                 <span class="text-[9px] font-bold tracking-wide text-slate-400 uppercase dark:text-slate-500">MQL overlays</span>
                             </div>
                             <div class="mt-1.5 space-y-1.5">
+                                <div class="chart-fvg-opacity">
+                                    <div class="flex items-center justify-between gap-2">
+                                        <span class="chart-prop-label">Fill opacity</span>
+                                        <span data-chart-fvg-fill-opacity-value class="text-[10px] font-black tabular-nums text-amber-600 dark:text-amber-400">14%</span>
+                                    </div>
+                                    <input type="range" class="chart-fvg-range" data-chart-fvg-fill-opacity min="4" max="60" step="1" value="14" aria-label="FVG fill opacity" />
+                                </div>
                                 <label class="chart-canvas-toggle">
                                     <span class="chart-canvas-toggle-icon bg-amber-500/10 text-amber-600 dark:bg-amber-500/15 dark:text-amber-400">
                                         <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12h18" stroke-dasharray="3 3" /><path d="M6 7v10M18 7v10" /></svg>
