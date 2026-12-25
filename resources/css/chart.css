@@ -3164,3 +3164,19 @@ html.chart-fullscreen-lock body {
 .chart-levels-panel .chart-level-row .chart-prop-switch:checked::after {
     transform: translateX(0.875rem);
 }
+
+.chart-fvg-toggle.is-active {
+    border-color: rgb(245 158 11 / 0.5);
+    background-color: rgb(245 158 11 / 0.14);
+    color: #b45309;
+}
+
+.dark .chart-fvg-toggle.is-active {
+    border-color: rgb(251 191 36 / 0.4);
+    background-color: rgb(251 191 36 / 0.16);
+    color: #fcd34d;
+}
+
+.chart-fvg-panel {
+    padding-bottom: 0.25rem;
+}

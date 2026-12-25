@@ -92,6 +92,12 @@
                     <span>Levels</span>
                 </button>
 
+                <button type="button" data-chart-fvg-toggle data-chart-toolbar-item aria-haspopup="dialog" aria-expanded="false" aria-controls="chart-fvg-popup" aria-pressed="true" aria-label="FVG indicator" title="FVG — Fair Value Gaps & imbalances (BISI, SIBI, IFVG, VI)"
+                        class="chart-fvg-toggle is-active flex h-7 shrink-0 cursor-pointer items-center justify-center gap-1 rounded-lg border border-slate-200 px-1.5 text-[10px] leading-none font-black tracking-wide text-slate-500 transition hover:bg-slate-100 hover:text-slate-800 dark:border-slate-700 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-100">
+                    <svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="5" width="5.5" height="14" rx="1.4" /><rect x="15" y="5" width="5.5" height="14" rx="1.4" /><path d="M9 9h6M9 15h6" /></svg>
+                    <span>FVG</span>
+                </button>
+
                 <button type="button" data-chart-toolbar-next aria-label="Next toolbar item" title="Next"
                         class="hidden h-7 w-6 shrink-0 cursor-pointer items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-500 transition hover:bg-slate-100 hover:text-slate-800 disabled:cursor-not-allowed disabled:opacity-40 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-100">
                     <svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9.5 6l6 6-6 6" /></svg>
@@ -691,6 +697,135 @@
                             </button>
                             <button type="button" @click="$store.popup.close('chart-levels')"
                                     class="flex h-8 flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-xl bg-gradient-to-r from-sky-500 to-indigo-600 text-[11px] font-black text-white shadow-md shadow-sky-500/20 transition hover:brightness-105">
+                                Done
+                            </button>
+                        </div>
+                    </x-slot:footer>
+                </x-popup>
+            </div>
+
+            {{-- FVG & imbalances: ported from the MT5 SMC Visual Engine (Imbalance.mqh / ImbalanceRenderer.mqh) --}}
+            <div data-chart-fvg-panel>
+                <x-popup name="chart-fvg" :drawer="true" :mobile-sheet="true" size="sm" :title="false" :closable="false">
+                    <x-slot:header>
+                        <div class="flex items-center gap-2.5 border-b border-slate-100 bg-white px-3.5 pb-2.5 pt-7 sm:pt-2.5 dark:border-slate-800 dark:bg-slate-900">
+                            <span class="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-amber-500 to-orange-600 text-white shadow-md shadow-amber-500/25">
+                                <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="5" width="5.5" height="14" rx="1.4" /><rect x="15" y="5" width="5.5" height="14" rx="1.4" /><path d="M9 9h6M9 15h6" /></svg>
+                            </span>
+                            <div class="min-w-0 flex-1">
+                                <h3 id="chart-fvg-title" class="truncate text-sm font-black tracking-tight text-slate-800 dark:text-white">FVG &amp; imbalances</h3>
+                                <p class="mt-0.5 truncate text-[10px] font-bold tracking-wide text-slate-400 uppercase dark:text-slate-500">BISI · SIBI · IFVG · VI</p>
+                            </div>
+                            <button type="button" @click="$store.popup.close('chart-fvg')" aria-label="Close FVG settings"
+                                    class="flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-full text-slate-400 transition hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200">
+                                <x-heroicon-o-x-mark class="h-4 w-4" />
+                            </button>
+                        </div>
+                    </x-slot:header>
+
+                    <div class="chart-props chart-fvg-panel space-y-3.5">
+                        <div class="flex items-start gap-2.5 rounded-2xl border border-amber-500/15 bg-amber-50/70 px-3 py-2.5 dark:border-amber-500/20 dark:bg-amber-500/10">
+                            <span class="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-white text-amber-600 shadow-sm ring-1 ring-amber-500/15 dark:bg-slate-900 dark:text-amber-400 dark:ring-amber-500/20">
+                                <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="5" width="5.5" height="14" rx="1.4" /><rect x="15" y="5" width="5.5" height="14" rx="1.4" /><path d="M9 9h6M9 15h6" /></svg>
+                            </span>
+                            <div class="min-w-0 flex-1">
+                                <p data-chart-fvg-summary class="text-[11px] font-bold text-slate-700 dark:text-slate-200">0 zones · 0 loaded candles</p>
+                                <p class="mt-0.5 text-[10px] font-medium text-slate-400 dark:text-slate-500">Auto-detects on every loaded candle and follows live updates. Soft boxes mark each gap; toggles pick which types stay visible.</p>
+                            </div>
+                        </div>
+
+                        <label class="chart-canvas-toggle">
+                            <span class="chart-canvas-toggle-icon bg-amber-500/10 text-amber-600 dark:bg-amber-500/15 dark:text-amber-400">
+                                <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 12s3.5-6.5 9.5-6.5S21.5 12 21.5 12s-3.5 6.5-9.5 6.5S2.5 12 2.5 12Z" /><circle cx="12" cy="12" r="2.5" /></svg>
+                            </span>
+                            <span class="min-w-0 flex-1">
+                                <span class="block text-[11px] font-bold text-slate-700 dark:text-slate-200">Show FVG zones on chart</span>
+                                <span class="block text-[10px] font-medium text-slate-400 dark:text-slate-500">Master switch for all fair value gaps &amp; imbalances</span>
+                            </span>
+                            <input type="checkbox" data-chart-fvg-enabled class="chart-prop-switch" aria-label="Show FVG zones on chart" checked />
+                        </label>
+
+                        @php
+                            $fvgGroups = [
+                                ['title' => 'Standard FVG', 'hint' => '3-candle gaps · BISI / SIBI', 'types' => [
+                                    ['key' => 'FVG_BULL', 'code' => 'BISI', 'name' => 'Bullish FVG', 'tag' => 'FVG [Buy]', 'color' => '#089981', 'checked' => true],
+                                    ['key' => 'FVG_BEAR', 'code' => 'SIBI', 'name' => 'Bearish FVG', 'tag' => 'FVG [Sell]', 'color' => '#dc3232', 'checked' => true],
+                                ]],
+                                ['title' => 'Inversion FVG', 'hint' => 'Flip zones · IFVG', 'types' => [
+                                    ['key' => 'IFVG_BULL', 'code' => 'IFVG-B', 'name' => 'IFVG Support', 'tag' => 'IFVG [Support]', 'color' => '#00bfff', 'checked' => true],
+                                    ['key' => 'IFVG_BEAR', 'code' => 'IFVG-S', 'name' => 'IFVG Resistance', 'tag' => 'IFVG [Resist]', 'color' => '#ff4500', 'checked' => true],
+                                ]],
+                                ['title' => 'Volume Imbalance', 'hint' => 'Body gap · wicks overlap', 'types' => [
+                                    ['key' => 'VOL_IMB', 'code' => 'VI', 'name' => 'Volume Imbalance', 'tag' => 'VI', 'color' => '#708090', 'checked' => false],
+                                ]],
+                            ];
+                        @endphp
+
+                        @foreach ($fvgGroups as $group)
+                            <section data-chart-fvg-group="{{ $group['title'] }}">
+                                <div class="flex items-center justify-between gap-2">
+                                    <span class="chart-prop-label">{{ $group['title'] }}</span>
+                                    <span class="text-[9px] font-bold tracking-wide text-slate-400 uppercase dark:text-slate-500">{{ $group['hint'] }}</span>
+                                </div>
+                                <div class="mt-1.5 space-y-1.5">
+                                    @foreach ($group['types'] as $type)
+                                        <div class="chart-level-row chart-fvg-row" data-chart-fvg-row="{{ $type['key'] }}">
+                                            <span class="chart-level-swatch" style="background-color: {{ $type['color'] }}"></span>
+                                            <div class="min-w-0 flex-1">
+                                                <div class="flex items-center gap-1.5">
+                                                    <span class="text-[11px] font-black tracking-wide text-slate-800 dark:text-slate-100">{{ $type['code'] }}</span>
+                                                    <span class="chart-level-count" data-chart-fvg-count="{{ $type['key'] }}">0</span>
+                                                </div>
+                                                <p class="truncate text-[10px] font-medium text-slate-400 dark:text-slate-500">{{ $type['name'] }} · {{ $type['tag'] }}</p>
+                                            </div>
+                                            <label class="chart-level-toggle" title="{{ $type['tag'] }}">
+                                                <span>Show</span>
+                                                <input type="checkbox" class="chart-prop-switch" data-chart-fvg-type="{{ $type['key'] }}" aria-label="Show {{ $type['tag'] }}" @checked($type['checked']) />
+                                            </label>
+                                        </div>
+                                    @endforeach
+                                </div>
+                            </section>
+                        @endforeach
+
+                        <section>
+                            <div class="flex items-center justify-between gap-2">
+                                <span class="chart-prop-label">Display</span>
+                                <span class="text-[9px] font-bold tracking-wide text-slate-400 uppercase dark:text-slate-500">MQL overlays</span>
+                            </div>
+                            <div class="mt-1.5 space-y-1.5">
+                                <label class="chart-canvas-toggle">
+                                    <span class="chart-canvas-toggle-icon bg-amber-500/10 text-amber-600 dark:bg-amber-500/15 dark:text-amber-400">
+                                        <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12h18" stroke-dasharray="3 3" /><path d="M6 7v10M18 7v10" /></svg>
+                                    </span>
+                                    <span class="min-w-0 flex-1">
+                                        <span class="block text-[11px] font-bold text-slate-700 dark:text-slate-200">50% C.E. midline</span>
+                                        <span class="block text-[10px] font-medium text-slate-400 dark:text-slate-500">Consequent Encroachment dotted line at zone midpoint</span>
+                                    </span>
+                                    <input type="checkbox" data-chart-fvg-midline class="chart-prop-switch" aria-label="Show 50% C.E. midline" />
+                                </label>
+                                <label class="chart-canvas-toggle">
+                                    <span class="chart-canvas-toggle-icon bg-amber-500/10 text-amber-600 dark:bg-amber-500/15 dark:text-amber-400">
+                                        <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5h16l-6 7v6l-4 2v-8L4 5Z" /></svg>
+                                    </span>
+                                    <span class="min-w-0 flex-1">
+                                        <span class="block text-[11px] font-bold text-slate-700 dark:text-slate-200">Unmitigated only</span>
+                                        <span class="block text-[10px] font-medium text-slate-400 dark:text-slate-500">Hide filled zones · IFVG zones are mitigated by definition</span>
+                                    </span>
+                                    <input type="checkbox" data-chart-fvg-unmitigated class="chart-prop-switch" aria-label="Show unmitigated zones only" />
+                                </label>
+                            </div>
+                        </section>
+                    </div>
+
+                    <x-slot:footer>
+                        <div class="flex w-full items-center gap-2">
+                            <button type="button" data-chart-fvg-reset
+                                    class="flex h-8 flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white text-[11px] font-bold text-slate-600 transition hover:bg-slate-50 hover:text-slate-800 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-white">
+                                Reset defaults
+                            </button>
+                            <button type="button" @click="$store.popup.close('chart-fvg')"
+                                    class="flex h-8 flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-xl bg-gradient-to-r from-amber-500 to-orange-600 text-[11px] font-black text-white shadow-md shadow-amber-500/20 transition hover:brightness-105">
                                 Done
                             </button>
                         </div>

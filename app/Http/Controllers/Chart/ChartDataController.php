@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Chart;
 
 use App\Http\Controllers\Controller;
 use App\Services\Chart\ChartDataService;
+use App\Services\Chart\FvgZonesService;
 use App\Services\Chart\SwingLevelsService;
 use App\Services\MarketData\Exceptions\UnsupportedTimeframeException;
 use App\Services\MarketData\MarketOnDemandService;
@@ -101,6 +102,39 @@ class ChartDataController extends Controller
             'instrument' => $payload['instrument'] ?? null,
             'timeframe' => $payload['timeframe'] ?? $data['timeframe'],
             ...$levels,
+        ]);
+    }
+
+    public function fvg(Request $request, ChartDataService $service, FvgZonesService $fvgZones): JsonResponse
+    {
+        $data = $request->validate([
+            'instrument' => ['required', 'string', 'max:40'],
+            'timeframe' => ['required', 'string', 'max:8'],
+            'limit' => ['sometimes', 'nullable', 'integer', 'min:1'],
+            'before' => ['sometimes', 'nullable'],
+            'after' => ['sometimes', 'nullable'],
+        ]);
+
+        try {
+            $payload = $service->candles(
+                $data['instrument'],
+                $data['timeframe'],
+                (int) ($data['limit'] ?? config('market.candles.default_limit', 300)),
+                $this->parseTimestamp($data['before'] ?? null),
+                $request->user(),
+                true,
+                $this->parseTimestamp($data['after'] ?? null),
+            );
+        } catch (UnsupportedTimeframeException|InvalidArgumentException $e) {
+            throw ValidationException::withMessages(['timeframe' => $e->getMessage()]);
+        }
+
+        $zones = $fvgZones->payload($payload['candles'] ?? []);
+
+        return response()->json([
+            'instrument' => $payload['instrument'] ?? null,
+            'timeframe' => $payload['timeframe'] ?? $data['timeframe'],
+            ...$zones,
         ]);
     }
 

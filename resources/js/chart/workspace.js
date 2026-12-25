@@ -11,6 +11,7 @@ import { DrawingEngine } from './drawings/engine';
 import { drawingColor } from './drawings/painter';
 import { distanceFromValue, formatMoney, normalizePositionSettings, positionMetrics, stopPriceFor, targetPriceFor, valueFromDistance } from './drawings/position';
 import { COLOR_PALETTE, DEFAULT_FONT_SIZE, FIB_LEVEL_LIMIT, FIB_MAX_LEVELS, FIB_MIN_LEVELS, clamp, coordinateRows, fibLevelsFor, isPositionTool, styleCapabilities, toolDef } from './drawings/tools';
+import { DEFAULT_FVG_SETTINGS, FVG_TYPES, computeFvgZones, normalizeFvgSettings, summarizeFvgZones } from './indicators/fvg-zones';
 import { DEFAULT_SWING_LEVEL_SETTINGS, SWING_LEVEL_TYPES, computeSwingLevels, normalizeSwingLevelSettings, summarizeSwingLevels } from './indicators/swing-levels';
 import { InstrumentPicker } from './instrument-picker';
 import { MagicPromptBox } from './magic-prompt';
@@ -36,6 +37,8 @@ const CANVAS_SETTINGS_STORAGE_KEY = 'mijan:chart:canvas-settings';
 const CANVAS_SETTINGS_POPUP = 'chart-canvas-settings';
 const LEVELS_STORAGE_KEY = 'mijan:chart:levels';
 const LEVELS_POPUP = 'chart-levels';
+const FVG_STORAGE_KEY = 'mijan:chart:fvg';
+const FVG_POPUP = 'chart-fvg';
 const DRAWINGS_POPUP = 'chart-drawings-list';
 const DRAWING_LIST_TOOL_LABELS = {
     trend_line: 'Trend line',
@@ -140,6 +143,16 @@ export class ChartWorkspace {
         this.levelsResetBtn = root.querySelector('[data-chart-levels-reset]');
         this.levelsState = normalizeSwingLevelSettings(null);
         this.swingLevels = [];
+        this.fvgToggleBtn = root.querySelector('[data-chart-fvg-toggle]');
+        this.fvgEnabledEl = root.querySelector('[data-chart-fvg-enabled]');
+        this.fvgTypeInputs = Array.from(root.querySelectorAll('[data-chart-fvg-type]'));
+        this.fvgCountEls = Array.from(root.querySelectorAll('[data-chart-fvg-count]'));
+        this.fvgMidlineEl = root.querySelector('[data-chart-fvg-midline]');
+        this.fvgUnmitigatedEl = root.querySelector('[data-chart-fvg-unmitigated]');
+        this.fvgSummaryEl = root.querySelector('[data-chart-fvg-summary]');
+        this.fvgResetBtn = root.querySelector('[data-chart-fvg-reset]');
+        this.fvgState = normalizeFvgSettings(null);
+        this.fvgZones = [];
         this.fsExpandIcon = root.querySelector('[data-chart-fs-expand]');
         this.fsCollapseIcon = root.querySelector('[data-chart-fs-collapse]');
         this.volumeToggleBtn = root.querySelector('[data-chart-volume-toggle]');
@@ -330,6 +343,7 @@ export class ChartWorkspace {
         this.setVolumeVisible(this.volumeVisible);
         this.initDrawingEngine();
         this.initLevels();
+        this.initFvg();
         this.initDrawingProperties();
         this.initCanvasSettings();
         this.initInstrumentPicker();
@@ -986,6 +1000,7 @@ export class ChartWorkspace {
             this.updateQuoteLines(payload.quote);
             this.applySeriesData();
             this.refreshSwingLevels();
+            this.refreshFvgZones();
             this.focusRecent();
             this.setScrolledBack(false);
             this.renderLastLegend();
@@ -1039,6 +1054,7 @@ export class ChartWorkspace {
             this.liveEnabled = false;
             this.applySeriesData();
             this.refreshSwingLevels();
+            this.refreshFvgZones();
             this.setScrolledBack(false);
             this.updateQuoteLines(null);
             this.renderLastLegend();
@@ -1263,6 +1279,7 @@ export class ChartWorkspace {
 
                 this.engine?.onCandlesChanged();
                 this.refreshSwingLevels();
+                this.refreshFvgZones();
             } else {
                 this.hasMore = false;
             }
@@ -1334,6 +1351,7 @@ export class ChartWorkspace {
 
                 this.engine?.onCandlesChanged();
                 this.refreshSwingLevels();
+                this.refreshFvgZones();
 
                 if (!this.trimmedNewer) {
                     this.updateCountdown();
@@ -1506,6 +1524,7 @@ export class ChartWorkspace {
         }
 
         this.refreshSwingLevels();
+        this.refreshFvgZones();
         this.engine?.onCandlesChanged();
     }
 
@@ -2033,6 +2052,159 @@ export class ChartWorkspace {
     refreshSwingLevels() {
         this.swingLevels = this.levelsState?.enabled !== false ? computeSwingLevels(this.candles, 5000) : [];
         this.applyLevelsToChart();
+    }
+
+    initFvg() {
+        this.fvgState = this.loadFvgSettings();
+
+        this.fvgToggleBtn?.addEventListener('click', () => this.openFvgPopup());
+
+        this.fvgEnabledEl?.addEventListener('change', () => {
+            this.updateFvgState({ enabled: !!this.fvgEnabledEl.checked });
+        });
+
+        this.fvgTypeInputs.forEach((input) => {
+            input.addEventListener('change', () => {
+                const type = input.dataset.chartFvgType;
+
+                if (type) {
+                    this.updateFvgState({ [type]: !!input.checked });
+                }
+            });
+        });
+
+        this.fvgMidlineEl?.addEventListener('change', () => {
+            this.updateFvgState({ midline: !!this.fvgMidlineEl.checked });
+        });
+
+        this.fvgUnmitigatedEl?.addEventListener('change', () => {
+            this.updateFvgState({ unmitigatedOnly: !!this.fvgUnmitigatedEl.checked });
+        });
+
+        this.fvgResetBtn?.addEventListener('click', () => {
+            this.fvgState = normalizeFvgSettings(DEFAULT_FVG_SETTINGS);
+            this.saveFvgSettings();
+            this.syncFvgPanel();
+            this.refreshFvgZones();
+        });
+
+        this.onFvgPopupClosed = (event) => {
+            if (event.detail === FVG_POPUP) {
+                this.fvgToggleBtn?.setAttribute('aria-expanded', 'false');
+            }
+        };
+
+        window.addEventListener('popup-closed', this.onFvgPopupClosed);
+        this.syncFvgPanel();
+        this.applyFvgToChart();
+    }
+
+    loadFvgSettings() {
+        try {
+            const raw = JSON.parse(window.localStorage.getItem(FVG_STORAGE_KEY) || 'null');
+
+            return normalizeFvgSettings(raw);
+        } catch {
+            return normalizeFvgSettings(null);
+        }
+    }
+
+    saveFvgSettings() {
+        try {
+            window.localStorage.setItem(FVG_STORAGE_KEY, JSON.stringify(this.fvgState));
+        } catch {
+            // Storage unavailable — FVG settings stay for this session.
+        }
+    }
+
+    openFvgPopup() {
+        const store = window.Alpine?.store?.('popup');
+
+        if (!store) {
+            return;
+        }
+
+        this.syncFvgPanel();
+        this.fvgToggleBtn?.setAttribute('aria-expanded', 'true');
+        store.open(FVG_POPUP);
+    }
+
+    updateFvgState(patch) {
+        const next = { ...this.fvgState };
+
+        for (const key of ['enabled', 'midline', 'unmitigatedOnly']) {
+            if (Object.prototype.hasOwnProperty.call(patch, key)) {
+                next[key] = !!patch[key];
+            }
+        }
+
+        for (const meta of FVG_TYPES) {
+            if (Object.prototype.hasOwnProperty.call(patch, meta.key)) {
+                next[meta.key] = !!patch[meta.key];
+            }
+        }
+
+        this.fvgState = normalizeFvgSettings(next);
+        this.saveFvgSettings();
+        this.syncFvgPanel();
+        this.refreshFvgZones();
+    }
+
+    syncFvgPanel() {
+        if (this.fvgEnabledEl) {
+            this.fvgEnabledEl.checked = this.fvgState.enabled !== false;
+        }
+
+        for (const input of this.fvgTypeInputs) {
+            const type = input.dataset.chartFvgType;
+
+            if (type && Object.prototype.hasOwnProperty.call(this.fvgState, type)) {
+                input.checked = this.fvgState[type] !== false;
+            }
+        }
+
+        if (this.fvgMidlineEl) {
+            this.fvgMidlineEl.checked = !!this.fvgState.midline;
+        }
+
+        if (this.fvgUnmitigatedEl) {
+            this.fvgUnmitigatedEl.checked = !!this.fvgState.unmitigatedOnly;
+        }
+
+        this.syncFvgSummary();
+    }
+
+    syncFvgSummary() {
+        const enabled = this.fvgState.enabled !== false;
+        const counts = summarizeFvgZones(this.fvgZones);
+
+        for (const el of this.fvgCountEls) {
+            const type = el.dataset.chartFvgCount;
+
+            if (type && Object.prototype.hasOwnProperty.call(counts, type)) {
+                el.textContent = String(counts[type]);
+            }
+        }
+
+        if (this.fvgSummaryEl) {
+            this.fvgSummaryEl.textContent = enabled
+                ? `${this.fvgZones.length} zones · ${this.candles.length} loaded candles`
+                : `FVG hidden · ${this.candles.length} loaded candles`;
+        }
+    }
+
+    applyFvgToChart() {
+        const enabled = this.fvgState?.enabled !== false;
+
+        this.fvgToggleBtn?.classList.toggle('is-active', enabled);
+        this.fvgToggleBtn?.setAttribute('aria-pressed', enabled ? 'true' : 'false');
+        this.engine?.setFvgZones(enabled ? this.fvgZones : [], this.fvgState);
+        this.syncFvgSummary();
+    }
+
+    refreshFvgZones() {
+        this.fvgZones = this.fvgState?.enabled !== false ? computeFvgZones(this.candles, 1000) : [];
+        this.applyFvgToChart();
     }
 
     syncRangeMode(active, pinned = false) {
@@ -4794,6 +4966,11 @@ export class ChartWorkspace {
         if (this.onLevelsPopupClosed) {
             window.removeEventListener('popup-closed', this.onLevelsPopupClosed);
             this.onLevelsPopupClosed = null;
+        }
+
+        if (this.onFvgPopupClosed) {
+            window.removeEventListener('popup-closed', this.onFvgPopupClosed);
+            this.onFvgPopupClosed = null;
         }
 
         if (this.onDrawingsPopupClosed) {

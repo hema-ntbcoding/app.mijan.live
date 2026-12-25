@@ -338,6 +338,7 @@ class AiChatTest extends TestCase
                 && str_contains($system, 'H 805.25')
                 && str_contains($system, 'Resistance')
                 && str_contains($system, 'SMC swing levels (MQL5 SMC Visual Engine): 0 active')
+                && str_contains($system, 'FVG / imbalance zones (MQL5 SMC Imbalance Engine): 0 zones')
                 && str_contains($system, 'time_epoch 1792900000')
                 && str_contains($system, '1792899700,')
                 && str_contains($system, '798.2,801,797.5,800.5,9000')
@@ -919,5 +920,45 @@ class AiChatTest extends TestCase
         $this->assertStringContainsString('SMC swing levels (MQL5 SMC Visual Engine): 14 active — STH 4 | STL 4 | ITH 2 | ITL 2 | LTH 1 | LTL 1', $text);
         $this->assertStringContainsString('- LTH @ 130 | time_epoch '.($base + 13 * 60).' → mitigation_epoch '.($base + 29 * 60).' | unmitigated', $text);
         $this->assertStringContainsString('- STH @ 110 | time_epoch '.($base + 60).' → mitigation_epoch '.($base + 5 * 60).' | swept', $text);
+    }
+
+    public function test_chart_context_includes_detected_fvg_and_imbalance_zones(): void
+    {
+        $base = 1700000000;
+        $bars = [
+            [99, 100, 98, 99],
+            [99, 100, 99, 99.5],
+            [105, 110, 104, 109],
+            [109, 116, 105, 115],
+            [115, 118, 106, 117],
+            [117, 120, 107, 119],
+            [119, 121, 108, 120],
+            [120, 122, 109, 121],
+        ];
+        $candles = [];
+
+        foreach ($bars as $i => $bar) {
+            $candles[] = [
+                'time' => $base + $i * 60,
+                'open' => $bar[0],
+                'high' => $bar[1],
+                'low' => $bar[2],
+                'close' => $bar[3],
+                'volume' => 1,
+            ];
+        }
+
+        $service = app(AiChatService::class);
+        $method = new \ReflectionMethod($service, 'formatContext');
+        $method->setAccessible(true);
+        $text = $method->invoke($service, [
+            'instrument' => 'symbol:1',
+            'instrumentMeta' => ['code' => 'TEST'],
+            'timeframe' => '1m',
+            'digits' => 2,
+        ], $candles);
+
+        $this->assertStringContainsString('FVG / imbalance zones (MQL5 SMC Imbalance Engine): 1 zones — FVG [Buy] 1 | FVG [Sell] 0 | IFVG [Support] 0 | IFVG [Resist] 0 | VI 0', $text);
+        $this->assertStringContainsString('- FVG [Buy] @ 105–100 | CE 102.5 | time_epoch '.($base + 2 * 60).' → mitigation_epoch '.($base + 7 * 60).' | unmitigated (open)', $text);
     }
 }

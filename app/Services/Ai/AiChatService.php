@@ -6,6 +6,7 @@ use App\Models\AiConversation;
 use App\Models\AiMessage;
 use App\Models\User;
 use App\Services\Ai\Data\AiConfig;
+use App\Services\Chart\FvgZonesService;
 use App\Services\Chart\SwingLevelsService;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
@@ -16,6 +17,7 @@ class AiChatService
         private readonly DeepSeekProvider $provider,
         private readonly AiSettingsService $settings,
         private readonly SwingLevelsService $swingLevels,
+        private readonly FvgZonesService $fvgZones,
     ) {}
 
     public function resolveConversation(User $user, ?int $conversationId = null): AiConversation
@@ -644,6 +646,39 @@ class AiChatService
                     (string) (int) $level['time'],
                     (string) (int) $level['mitigation_time'],
                     $level['broken'] ? 'swept' : 'unmitigated (extends to latest candle)',
+                );
+            }
+        }
+
+        $fvgZones = $this->fvgZones->compute($candles);
+        $fvgCounts = $this->fvgZones->summarize($fvgZones);
+        $lines[] = '- FVG / imbalance zones (MQL5 SMC Imbalance Engine): '.count($fvgZones).' zones'
+            .' — FVG [Buy] '.$fvgCounts['FVG_BULL'].' | FVG [Sell] '.$fvgCounts['FVG_BEAR']
+            .' | IFVG [Support] '.$fvgCounts['IFVG_BULL'].' | IFVG [Resist] '.$fvgCounts['IFVG_BEAR']
+            .' | VI '.$fvgCounts['VOL_IMB'];
+
+        if ($fvgZones !== []) {
+            $fvgLabels = [
+                'FVG_BULL' => 'FVG [Buy]',
+                'FVG_BEAR' => 'FVG [Sell]',
+                'IFVG_BULL' => 'IFVG [Support]',
+                'IFVG_BEAR' => 'IFVG [Resist]',
+                'VOL_IMB' => 'VI',
+            ];
+            $maxZones = max(1, (int) config('ai.chat.max_fvg_zones_in_context', 18));
+            $sampledZones = array_values(array_filter($fvgZones, fn (array $zone) => $zone['type'] !== 'VOL_IMB'));
+            $lines[] = '  FVG zones (standard + inversion sample — VI counted above; oldest → newest; type @ top–bottom | CE = 50% midpoint | time_epoch = center candle | mitigation_epoch = first sweep, or latest candle if open | status):';
+
+            foreach (array_slice($sampledZones, -$maxZones) as $zone) {
+                $lines[] = sprintf(
+                    '  - %s @ %s–%s | CE %s | time_epoch %s → mitigation_epoch %s | %s',
+                    $fvgLabels[$zone['type']] ?? (string) $zone['type'],
+                    $this->formatPrice($zone['top'], $digits),
+                    $this->formatPrice($zone['bottom'], $digits),
+                    $this->formatPrice($zone['mid'], $digits),
+                    (string) (int) $zone['time'],
+                    (string) (int) $zone['mitigation_time'],
+                    $zone['mitigated'] ? 'mitigated' : 'unmitigated (open)',
                 );
             }
         }
