@@ -4909,6 +4909,7 @@ export class ChartWorkspace {
     applyDrawDock() {
         const open = this.drawDockOpen;
 
+        document.documentElement.toggleAttribute('data-draw-dock-collapsed', !open);
         this.root.classList.toggle('is-draw-dock-open', open);
         this.drawDockEl?.classList.toggle('is-collapsed', !open);
         this.drawDockScrollEl?.classList.toggle('hidden', !open);

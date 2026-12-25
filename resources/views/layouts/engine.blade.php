@@ -25,6 +25,19 @@
         }
         restoreTheme();
         document.addEventListener('livewire:navigated', restoreTheme);
+
+        // Apply the saved drawing-dock state before first paint so a minimized dock never flashes open on refresh.
+        function restoreDrawDockState() {
+            try {
+                if (localStorage.getItem('mijan:chart:draw-dock') === '0') {
+                    document.documentElement.setAttribute('data-draw-dock-collapsed', '1');
+                } else {
+                    document.documentElement.removeAttribute('data-draw-dock-collapsed');
+                }
+            } catch (e) {}
+        }
+        restoreDrawDockState();
+        document.addEventListener('livewire:navigated', restoreDrawDockState);
     </script>
 
     @php

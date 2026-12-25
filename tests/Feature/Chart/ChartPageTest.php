@@ -44,6 +44,26 @@ class ChartPageTest extends TestCase
         $this->assertStringContainsString('html:not([data-theme="light"]):not([data-theme="dark"]) .theme-toggle__icon--system', $css);
     }
 
+    public function test_minimized_drawing_dock_state_is_applied_before_first_paint(): void
+    {
+        $trader = User::factory()->create(['role' => 'trader']);
+        $response = $this->actingAs($trader)->get('/trader/chart');
+
+        $response->assertOk()
+            ->assertSee('restoreDrawDockState', false)
+            ->assertSee('mijan:chart:draw-dock', false)
+            ->assertSee('data-draw-dock-collapsed', false);
+
+        $css = file_get_contents(resource_path('css/chart.css'));
+        $this->assertStringContainsString('html[data-draw-dock-collapsed] .chart-draw-dock', $css);
+        $this->assertStringContainsString('html[data-draw-dock-collapsed] .chart-dock-scroll', $css);
+        $this->assertStringContainsString('html[data-draw-dock-collapsed] [data-chart-dock-collapse-icon]', $css);
+        $this->assertStringContainsString('html[data-draw-dock-collapsed] [data-chart-dock-expand-icon]', $css);
+
+        $js = file_get_contents(resource_path('js/chart/workspace.js'));
+        $this->assertStringContainsString("toggleAttribute('data-draw-dock-collapsed', !open)", $js);
+    }
+
     public function test_trader_can_open_the_chart_page_with_embedded_config(): void
     {
         $trader = User::factory()->create(['role' => 'trader']);

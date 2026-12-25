@@ -374,11 +374,25 @@ html.chart-fullscreen-lock body {
 /* Collapsed dock: single toggle button parked bottom-left (above the time axis,
    mirroring the Auto / Free view controls on the right) so it never covers the
    middle of the chart. */
-.chart-draw-dock.is-collapsed {
+.chart-draw-dock.is-collapsed,
+html[data-draw-dock-collapsed] .chart-draw-dock {
     top: auto;
     bottom: 2.125rem;
     translate: none;
     transform: none;
+}
+
+/* Pre-paint collapsed state from localStorage (set in <head>) — prevents the dock flashing open before JS boots. */
+html[data-draw-dock-collapsed] .chart-dock-scroll {
+    display: none;
+}
+
+html[data-draw-dock-collapsed] [data-chart-dock-collapse-icon] {
+    display: none !important;
+}
+
+html[data-draw-dock-collapsed] [data-chart-dock-expand-icon] {
+    display: flex !important;
 }
 
 .chart-dock-toggle {
