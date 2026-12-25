@@ -3366,3 +3366,13 @@ html.chart-fullscreen-lock body {
     cursor: pointer;
     accent-color: #f59e0b;
 }
+
+.chart-level-card:hover {
+    border-color: rgb(14 165 233 / 0.42);
+    box-shadow: 0 4px 14px rgb(15 23 42 / 0.06);
+}
+
+.dark .chart-level-card:hover {
+    border-color: rgb(56 189 248 / 0.4);
+    box-shadow: 0 4px 14px rgb(0 0 0 / 0.25);
+}

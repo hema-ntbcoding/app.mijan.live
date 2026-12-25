@@ -642,16 +642,16 @@
                         @php
                             $levelGroups = [
                                 ['title' => 'Short-Term', 'hint' => 'Minor swings · dots + level lines', 'types' => [
-                                    ['key' => 'STH', 'name' => 'Short-Term High', 'color' => '#f08080'],
-                                    ['key' => 'STL', 'name' => 'Short-Term Low', 'color' => '#3cb371'],
+                                    ['key' => 'STH', 'name' => 'Short-Term High', 'color' => '#f08080', 'label' => '', 'placeholder' => 'Optional tag'],
+                                    ['key' => 'STL', 'name' => 'Short-Term Low', 'color' => '#3cb371', 'label' => '', 'placeholder' => 'Optional tag'],
                                 ]],
                                 ['title' => 'Intermediate-Term', 'hint' => 'Structure tags · ITH / ITL', 'types' => [
-                                    ['key' => 'ITH', 'name' => 'Intermediate High', 'color' => '#1e90ff'],
-                                    ['key' => 'ITL', 'name' => 'Intermediate Low', 'color' => '#ff7f50'],
+                                    ['key' => 'ITH', 'name' => 'Intermediate High', 'color' => '#1e90ff', 'label' => 'ITH', 'placeholder' => 'Tag text'],
+                                    ['key' => 'ITL', 'name' => 'Intermediate Low', 'color' => '#ff7f50', 'label' => 'ITL', 'placeholder' => 'Tag text'],
                                 ]],
                                 ['title' => 'Long-Term', 'hint' => 'Major structure tags · LTH / LTL', 'types' => [
-                                    ['key' => 'LTH', 'name' => 'Long-Term High', 'color' => '#dc143c'],
-                                    ['key' => 'LTL', 'name' => 'Long-Term Low', 'color' => '#228b22'],
+                                    ['key' => 'LTH', 'name' => 'Long-Term High', 'color' => '#dc143c', 'label' => 'LTH', 'placeholder' => 'Tag text'],
+                                    ['key' => 'LTL', 'name' => 'Long-Term Low', 'color' => '#228b22', 'label' => 'LTL', 'placeholder' => 'Tag text'],
                                 ]],
                             ];
                         @endphp
@@ -664,28 +664,89 @@
                                 </div>
                                 <div class="mt-1.5 space-y-1.5">
                                     @foreach ($group['types'] as $type)
-                                        <div class="chart-level-row" data-chart-level-row="{{ $type['key'] }}">
-                                            <span class="chart-level-swatch" style="background-color: {{ $type['color'] }}"></span>
-                                            <div class="min-w-0 flex-1">
-                                                <div class="flex items-center gap-1.5">
-                                                    <span class="text-[11px] font-black tracking-wide text-slate-800 dark:text-slate-100">{{ $type['key'] }}</span>
-                                                    <span class="chart-level-count" data-chart-levels-count="{{ $type['key'] }}">0</span>
+                                        <div class="chart-fvg-row chart-level-card" data-chart-level-row="{{ $type['key'] }}">
+                                            <div class="chart-fvg-row-top">
+                                                <input type="color" class="chart-fvg-color-input" data-chart-levels-color="{{ $type['key'] }}" value="{{ $type['color'] }}" title="Change {{ $type['name'] }} color" aria-label="{{ $type['name'] }} color" />
+                                                <div class="min-w-0 flex-1">
+                                                    <div class="flex items-center gap-1.5">
+                                                        <span class="text-[11px] font-black tracking-wide text-slate-800 dark:text-slate-100">{{ $type['key'] }}</span>
+                                                        <span class="chart-level-count" data-chart-levels-count="{{ $type['key'] }}">0</span>
+                                                        <span class="truncate text-[10px] font-medium text-slate-400 dark:text-slate-500">{{ $type['name'] }}</span>
+                                                    </div>
                                                 </div>
-                                                <p class="truncate text-[10px] font-medium text-slate-400 dark:text-slate-500">{{ $type['name'] }}</p>
+                                                <label class="chart-level-toggle" title="{{ $type['key'] }} marker">
+                                                    <span>Mark</span>
+                                                    <input type="checkbox" class="chart-prop-switch" data-chart-levels-mark="{{ $type['key'] }}" aria-label="Show {{ $type['key'] }} marker" checked />
+                                                </label>
+                                                <label class="chart-level-toggle" title="{{ $type['key'] }} line">
+                                                    <span>Line</span>
+                                                    <input type="checkbox" class="chart-prop-switch" data-chart-levels-line="{{ $type['key'] }}" aria-label="Show {{ $type['key'] }} line" checked />
+                                                </label>
                                             </div>
-                                            <label class="chart-level-toggle" title="{{ $type['key'] }} marker">
-                                                <span>Mark</span>
-                                                <input type="checkbox" class="chart-prop-switch" data-chart-levels-mark="{{ $type['key'] }}" aria-label="Show {{ $type['key'] }} marker" checked />
-                                            </label>
-                                            <label class="chart-level-toggle" title="{{ $type['key'] }} line">
-                                                <span>Line</span>
-                                                <input type="checkbox" class="chart-prop-switch" data-chart-levels-line="{{ $type['key'] }}" aria-label="Show {{ $type['key'] }} line" checked />
-                                            </label>
+                                            <div class="chart-fvg-label-row">
+                                                <span class="chart-fvg-label-caption">Label</span>
+                                                <input type="text" class="chart-fvg-label-input" data-chart-levels-label="{{ $type['key'] }}" value="{{ $type['label'] }}" maxlength="24" placeholder="{{ $type['placeholder'] }}" aria-label="{{ $type['name'] }} label text" autocomplete="off" spellcheck="false" />
+                                            </div>
                                         </div>
                                     @endforeach
                                 </div>
                             </section>
                         @endforeach
+
+                        <section data-chart-levels-used>
+                            <div class="flex items-center justify-between gap-2">
+                                <span class="chart-prop-label">Used levels</span>
+                                <span class="text-[9px] font-bold tracking-wide text-slate-400 uppercase dark:text-slate-500">Swept · grey style</span>
+                            </div>
+                            <div class="mt-1.5 space-y-1.5">
+                                <label class="chart-canvas-toggle">
+                                    <span class="chart-canvas-toggle-icon bg-slate-500/10 text-slate-600 dark:bg-slate-500/15 dark:text-slate-300">
+                                        <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12.5 9.5 18 20 6.5" /></svg>
+                                    </span>
+                                    <span class="min-w-0 flex-1">
+                                        <span class="block text-[11px] font-bold text-slate-700 dark:text-slate-200">Grey out used levels</span>
+                                        <span class="block text-[10px] font-medium text-slate-400 dark:text-slate-500">Broken / swept levels turn grey; active levels keep their type color</span>
+                                    </span>
+                                    <input type="checkbox" data-chart-levels-grey-used class="chart-prop-switch" aria-label="Grey out used levels" checked />
+                                </label>
+                                <label class="chart-canvas-toggle">
+                                    <span class="chart-canvas-toggle-icon bg-slate-500/10 text-slate-600 dark:bg-slate-500/15 dark:text-slate-300">
+                                        <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 12s3.5-6.5 9.5-6.5S21.5 12 21.5 12s-3.5 6.5-9.5 6.5S2.5 12 2.5 12Z" /><circle cx="12" cy="12" r="2.5" /></svg>
+                                    </span>
+                                    <span class="min-w-0 flex-1">
+                                        <span class="block text-[11px] font-bold text-slate-700 dark:text-slate-200">Show used levels</span>
+                                        <span class="block text-[10px] font-medium text-slate-400 dark:text-slate-500">Show or hide broken (swept) swing levels</span>
+                                    </span>
+                                    <input type="checkbox" data-chart-levels-show-used class="chart-prop-switch" aria-label="Show used levels" checked />
+                                </label>
+                                <div class="chart-fvg-used-grid">
+                                    <label class="chart-fvg-field">
+                                        <span class="chart-fvg-field-caption">Used color</span>
+                                        <input type="color" class="chart-fvg-color-input chart-fvg-used-color" data-chart-levels-used-color value="#64748b" aria-label="Used level color" title="Used level color" />
+                                    </label>
+                                    <label class="chart-fvg-field flex-1">
+                                        <span class="chart-fvg-field-caption">Used label text</span>
+                                        <input type="text" class="chart-fvg-label-input" data-chart-levels-used-label value="Used" maxlength="24" placeholder="Used" aria-label="Used level label text" autocomplete="off" spellcheck="false" />
+                                    </label>
+                                </div>
+                            </div>
+                        </section>
+
+                        <section>
+                            <div class="flex items-center justify-between gap-2">
+                                <span class="chart-prop-label">Display</span>
+                                <span class="text-[9px] font-bold tracking-wide text-slate-400 uppercase dark:text-slate-500">Overlay style</span>
+                            </div>
+                            <div class="mt-1.5 space-y-1.5">
+                                <div class="chart-fvg-opacity">
+                                    <div class="flex items-center justify-between gap-2">
+                                        <span class="chart-prop-label">Line &amp; marker opacity</span>
+                                        <span data-chart-levels-opacity-value class="text-[10px] font-black tabular-nums text-sky-600 dark:text-sky-400">100%</span>
+                                    </div>
+                                    <input type="range" class="chart-fvg-range" data-chart-levels-opacity min="20" max="100" step="1" value="100" aria-label="Levels line and marker opacity" />
+                                </div>
+                            </div>
+                        </section>
 
                     </div>
 

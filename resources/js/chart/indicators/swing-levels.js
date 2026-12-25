@@ -20,26 +20,63 @@ const SWING_LEVEL_KEYS = SWING_LEVEL_TYPES.map((item) => item.key);
 
 const HIGH_TYPES = new Set(['STH', 'ITH', 'LTH']);
 
+const HEX_COLOR = /^#[0-9a-f]{6}$/i;
+const MAX_LABEL_LENGTH = 24;
+
+function cleanColor(value, fallback) {
+    return typeof value === 'string' && HEX_COLOR.test(value) ? value.toLowerCase() : fallback;
+}
+
+function cleanLabel(value, fallback) {
+    return typeof value === 'string' ? value.slice(0, MAX_LABEL_LENGTH) : fallback;
+}
+
 export const DEFAULT_SWING_LEVEL_SETTINGS = {
     enabled: true,
-    STH: { mark: true, line: true },
-    STL: { mark: true, line: true },
-    ITH: { mark: true, line: true },
-    ITL: { mark: true, line: true },
-    LTH: { mark: true, line: true },
-    LTL: { mark: true, line: true },
+    greyUsed: true,
+    showUsed: true,
+    usedColor: '#64748b',
+    usedLabel: 'Used',
+    opacity: 100,
+    types: {
+        // STH/STL use MQL dots by default; their label is optional custom text displayed beside the dot.
+        STH: { mark: true, line: true, color: '#f08080', label: '' },
+        STL: { mark: true, line: true, color: '#3cb371', label: '' },
+        ITH: { mark: true, line: true, color: '#1e90ff', label: 'ITH' },
+        ITL: { mark: true, line: true, color: '#ff7f50', label: 'ITL' },
+        LTH: { mark: true, line: true, color: '#dc143c', label: 'LTH' },
+        LTL: { mark: true, line: true, color: '#228b22', label: 'LTL' },
+    },
 };
 
 export function normalizeSwingLevelSettings(raw) {
     const source = raw && typeof raw === 'object' ? raw : {};
-    const normalized = { enabled: source.enabled !== false };
+    const sourceTypes = source.types && typeof source.types === 'object' ? source.types : source;
+    const opacityRaw = source.opacity === null || source.opacity === undefined || source.opacity === ''
+        ? Number.NaN
+        : Number(source.opacity);
+    const normalized = {
+        enabled: source.enabled !== false,
+        greyUsed: source.greyUsed !== false,
+        showUsed: source.showUsed !== false,
+        usedColor: cleanColor(source.usedColor, DEFAULT_SWING_LEVEL_SETTINGS.usedColor),
+        usedLabel: cleanLabel(source.usedLabel, DEFAULT_SWING_LEVEL_SETTINGS.usedLabel),
+        opacity: Number.isFinite(opacityRaw)
+            ? Math.min(100, Math.max(20, Math.round(opacityRaw)))
+            : DEFAULT_SWING_LEVEL_SETTINGS.opacity,
+        types: {},
+    };
 
-    for (const key of SWING_LEVEL_KEYS) {
-        const item = source[key] && typeof source[key] === 'object' ? source[key] : {};
+    for (const meta of SWING_LEVEL_TYPES) {
+        const defaults = DEFAULT_SWING_LEVEL_SETTINGS.types[meta.key];
+        const rawItem = sourceTypes?.[meta.key];
+        const item = rawItem && typeof rawItem === 'object' ? rawItem : {};
 
-        normalized[key] = {
+        normalized.types[meta.key] = {
             mark: item.mark !== false,
             line: item.line !== false,
+            color: cleanColor(item.color, defaults.color),
+            label: cleanLabel(item.label, defaults.label),
         };
     }
 
@@ -274,6 +311,30 @@ function hexToRgba(hex, alpha) {
 /**
  * Canvas painter for the engine overlay layer (media coordinate space).
  */
+function resolveLevelConfig(settings, meta) {
+    const raw = settings?.types?.[meta.key];
+    const defaults = DEFAULT_SWING_LEVEL_SETTINGS.types[meta.key];
+
+    return {
+        mark: raw && typeof raw === 'object' ? raw.mark !== false : true,
+        line: raw && typeof raw === 'object' ? raw.line !== false : true,
+        color: cleanColor(raw && typeof raw === 'object' ? raw.color : null, defaults.color),
+        label: raw && typeof raw === 'object' && typeof raw.label === 'string'
+            ? raw.label.slice(0, MAX_LABEL_LENGTH)
+            : defaults.label,
+    };
+}
+
+function clamp(value, min, max) {
+    return Math.min(max, Math.max(min, value));
+}
+
+/**
+ * Canvas painter for the engine overlay layer (media coordinate space).
+ * Per-type colors and label text, grey "Used" styling for swept/broken levels,
+ * dotted mitigation lines and collision-aware tags. STH/STL default to MQL dots
+ * with optional custom tag text beside the dot.
+ */
 export function paintSwingLevels(ctx, levels, env, settings) {
     if (!settings || settings.enabled === false || !Array.isArray(levels) || levels.length === 0 || !env?.mapper) {
         return;
@@ -287,6 +348,12 @@ export function paintSwingLevels(ctx, levels, env, settings) {
         return;
     }
 
+    const usedColor = cleanColor(settings.usedColor, DEFAULT_SWING_LEVEL_SETTINGS.usedColor);
+    const usedSuffix = typeof settings.usedLabel === 'string'
+        ? settings.usedLabel.slice(0, MAX_LABEL_LENGTH)
+        : DEFAULT_SWING_LEVEL_SETTINGS.usedLabel;
+    const opacityRaw = Number(settings.opacity);
+    const opacity = (Number.isFinite(opacityRaw) ? Math.min(100, Math.max(20, opacityRaw)) : 100) / 100;
     const visible = [];
 
     for (const level of levels) {
@@ -296,9 +363,15 @@ export function paintSwingLevels(ctx, levels, env, settings) {
             continue;
         }
 
-        const config = settings[level.type];
+        const config = resolveLevelConfig(settings, meta);
 
-        if (!config || (config.mark === false && config.line === false)) {
+        if (!config.mark && !config.line) {
+            continue;
+        }
+
+        const isUsed = level.broken === true;
+
+        if (isUsed && settings.showUsed === false) {
             continue;
         }
 
@@ -309,7 +382,24 @@ export function paintSwingLevels(ctx, levels, env, settings) {
             continue;
         }
 
-        visible.push({ level, meta, config, x, y });
+        let accent = config.color;
+        let label = config.label;
+
+        if (isUsed) {
+            if (settings.greyUsed !== false) {
+                accent = usedColor;
+            }
+
+            if (usedSuffix !== '') {
+                if (label.trim() !== '') {
+                    label = `${label} · ${usedSuffix}`;
+                } else if (meta.marker === 'text') {
+                    label = usedSuffix;
+                }
+            }
+        }
+
+        visible.push({ level, meta, config, accent, label, isUsed, x, y });
     }
 
     if (visible.length === 0) {
@@ -321,8 +411,8 @@ export function paintSwingLevels(ctx, levels, env, settings) {
     ctx.rect(0, 0, width, height);
     ctx.clip();
 
-    // Lines first — dotted level segments from swing candle to mitigation candle.
-    for (const { level, meta, config, x, y } of visible) {
+    // 1) Dotted level lines from swing candle to mitigation candle.
+    for (const { level, config, accent, x, y } of visible) {
         if (!config.line || y < -2 || y > height + 2) {
             continue;
         }
@@ -346,7 +436,8 @@ export function paintSwingLevels(ctx, levels, env, settings) {
         ctx.save();
         ctx.setLineDash([2, 3]);
         ctx.lineWidth = 1;
-        ctx.strokeStyle = hexToRgba(meta.color, env.dark ? 0.82 : 0.78);
+        ctx.globalAlpha = opacity;
+        ctx.strokeStyle = hexToRgba(accent, env.dark ? 0.82 : 0.78);
         ctx.beginPath();
         ctx.moveTo(x1, y);
         ctx.lineTo(x2, y);
@@ -354,39 +445,97 @@ export function paintSwingLevels(ctx, levels, env, settings) {
         ctx.restore();
     }
 
-    // Tags / dots second so they stay readable above the lines.
-    for (const { meta, config, x, y } of visible) {
-        if (!config.mark || x < -24 || x > width + 24 || y < -24 || y > height + 24) {
+    // 2) STH/STL dots.
+    for (const { meta, config, accent, x, y } of visible) {
+        if (meta.marker !== 'dot' || !config.mark || x < -24 || x > width + 24 || y < -24 || y > height + 24) {
             continue;
         }
-
-        if (meta.marker === 'dot') {
-            ctx.save();
-            ctx.beginPath();
-            ctx.arc(x, y, 2.8, 0, Math.PI * 2);
-            ctx.fillStyle = meta.color;
-            ctx.fill();
-            ctx.lineWidth = 1.2;
-            ctx.strokeStyle = env.dark ? 'rgba(15, 23, 42, 0.85)' : 'rgba(255, 255, 255, 0.92)';
-            ctx.stroke();
-            ctx.restore();
-            continue;
-        }
-
-        const above = meta.side === 'high';
-        const fontSize = meta.fontSize;
-        const labelY = above ? y - 5 : y + 5;
 
         ctx.save();
-        ctx.font = `800 ${fontSize}px "Instrument Sans", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif`;
-        ctx.textAlign = 'center';
-        ctx.textBaseline = above ? 'bottom' : 'top';
+        ctx.beginPath();
+        ctx.arc(x, y, 2.8, 0, Math.PI * 2);
+        ctx.fillStyle = accent;
+        ctx.globalAlpha = opacity;
+        ctx.fill();
+        ctx.globalAlpha = 1;
+        ctx.lineWidth = 1.2;
+        ctx.strokeStyle = env.dark ? 'rgba(15, 23, 42, 0.85)' : 'rgba(255, 255, 255, 0.92)';
+        ctx.stroke();
+        ctx.restore();
+    }
+
+    // 3) Text tags — ITH/ITL/LTH/LTL type tags and optional custom STH/STL text beside the dot.
+    const tagCandidates = visible
+        .filter((item) => item.config.mark && item.label.trim() !== '' && item.x >= -24 && item.x <= width + 24 && item.y >= -24 && item.y <= height + 24)
+        .map((item) => {
+            const priority = (item.isUsed ? 0 : 4)
+                + (item.meta.marker === 'text' ? 2 : 0)
+                + (item.meta.fontSize >= 10 ? 1 : 0);
+
+            return { item, priority, barIndex: Number(item.level.barIndex ?? item.level.bar_index ?? 0) };
+        })
+        .sort((a, b) => (b.priority - a.priority) || (b.barIndex - a.barIndex));
+
+    const placedTags = [];
+
+    for (const candidate of tagCandidates) {
+        const { item } = candidate;
+        const { meta, accent, label, x, y } = item;
+        const above = meta.side === 'high';
+        const fontSize = meta.fontSize;
+        const isDotLabel = meta.marker === 'dot';
+        const font = `800 ${fontSize}px "Instrument Sans", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif`;
+
+        ctx.save();
+        ctx.font = font;
+        const textWidth = Math.ceil(ctx.measureText(label).width);
+        ctx.restore();
+
+        let textX = x;
+        let textY = above ? y - 5 : y + 5;
+        let align = 'center';
+        let baseline = above ? 'bottom' : 'top';
+
+        if (isDotLabel) {
+            align = 'left';
+            baseline = 'middle';
+            textX = x + 6;
+            textY = clamp(y, fontSize / 2 + 2, Math.max(fontSize / 2 + 2, height - fontSize / 2 - 2));
+        }
+
+        const rect = isDotLabel
+            ? { x1: textX - 2, x2: textX + textWidth + 2, y1: textY - fontSize / 2 - 1, y2: textY + fontSize / 2 + 1 }
+            : {
+                x1: textX - textWidth / 2 - 2,
+                x2: textX + textWidth / 2 + 2,
+                y1: above ? textY - fontSize - 1 : textY - 1,
+                y2: above ? textY + 1 : textY + fontSize + 1,
+            };
+
+        const overlaps = placedTags.some((other) => (
+            rect.x1 < other.x2 + 2
+            && rect.x2 + 2 > other.x1
+            && rect.y1 < other.y2 + 1
+            && rect.y2 + 1 > other.y1
+        ));
+
+        if (overlaps) {
+            continue;
+        }
+
+        placedTags.push(rect);
+
+        ctx.save();
+        ctx.font = font;
+        ctx.textAlign = align;
+        ctx.textBaseline = baseline;
         ctx.lineJoin = 'round';
         ctx.lineWidth = 2.6;
         ctx.strokeStyle = env.dark ? 'rgba(15, 23, 42, 0.9)' : 'rgba(255, 255, 255, 0.94)';
-        ctx.strokeText(meta.label, x, labelY);
-        ctx.fillStyle = meta.color;
-        ctx.fillText(meta.label, x, labelY);
+        ctx.strokeText(label, textX, textY);
+        ctx.fillStyle = accent;
+        ctx.globalAlpha = opacity;
+        ctx.fillText(label, textX, textY);
         ctx.restore();
     }
 

@@ -138,7 +138,15 @@ export class ChartWorkspace {
         this.levelsEnabledEl = root.querySelector('[data-chart-levels-enabled]');
         this.levelsMarkInputs = Array.from(root.querySelectorAll('[data-chart-levels-mark]'));
         this.levelsLineInputs = Array.from(root.querySelectorAll('[data-chart-levels-line]'));
+        this.levelsColorInputs = Array.from(root.querySelectorAll('[data-chart-levels-color]'));
+        this.levelsLabelInputs = Array.from(root.querySelectorAll('[data-chart-levels-label]'));
         this.levelsCountEls = Array.from(root.querySelectorAll('[data-chart-levels-count]'));
+        this.levelsGreyUsedEl = root.querySelector('[data-chart-levels-grey-used]');
+        this.levelsShowUsedEl = root.querySelector('[data-chart-levels-show-used]');
+        this.levelsUsedColorEl = root.querySelector('[data-chart-levels-used-color]');
+        this.levelsUsedLabelEl = root.querySelector('[data-chart-levels-used-label]');
+        this.levelsOpacityEl = root.querySelector('[data-chart-levels-opacity]');
+        this.levelsOpacityValueEl = root.querySelector('[data-chart-levels-opacity-value]');
         this.levelsSummaryEl = root.querySelector('[data-chart-levels-summary]');
         this.levelsResetBtn = root.querySelector('[data-chart-levels-reset]');
         this.levelsState = normalizeSwingLevelSettings(null);
@@ -1923,7 +1931,7 @@ export class ChartWorkspace {
                 const type = input.dataset.chartLevelsMark;
 
                 if (type) {
-                    this.updateLevelsState({ [type]: { mark: !!input.checked } });
+                    this.updateLevelsState({ types: { [type]: { mark: !!input.checked } } });
                 }
             });
         });
@@ -1933,9 +1941,49 @@ export class ChartWorkspace {
                 const type = input.dataset.chartLevelsLine;
 
                 if (type) {
-                    this.updateLevelsState({ [type]: { line: !!input.checked } });
+                    this.updateLevelsState({ types: { [type]: { line: !!input.checked } } });
                 }
             });
+        });
+
+        this.levelsColorInputs.forEach((input) => {
+            input.addEventListener('input', () => {
+                const type = input.dataset.chartLevelsColor;
+
+                if (type) {
+                    this.updateLevelsState({ types: { [type]: { color: input.value } } });
+                }
+            });
+        });
+
+        this.levelsLabelInputs.forEach((input) => {
+            input.addEventListener('input', () => {
+                const type = input.dataset.chartLevelsLabel;
+
+                if (type) {
+                    this.updateLevelsState({ types: { [type]: { label: input.value } } });
+                }
+            });
+        });
+
+        this.levelsGreyUsedEl?.addEventListener('change', () => {
+            this.updateLevelsState({ greyUsed: !!this.levelsGreyUsedEl.checked });
+        });
+
+        this.levelsShowUsedEl?.addEventListener('change', () => {
+            this.updateLevelsState({ showUsed: !!this.levelsShowUsedEl.checked });
+        });
+
+        this.levelsUsedColorEl?.addEventListener('input', () => {
+            this.updateLevelsState({ usedColor: this.levelsUsedColorEl.value });
+        });
+
+        this.levelsUsedLabelEl?.addEventListener('input', () => {
+            this.updateLevelsState({ usedLabel: this.levelsUsedLabelEl.value });
+        });
+
+        this.levelsOpacityEl?.addEventListener('input', () => {
+            this.updateLevelsState({ opacity: Number(this.levelsOpacityEl.value) });
         });
 
         this.levelsResetBtn?.addEventListener('click', () => {
@@ -1987,25 +2035,39 @@ export class ChartWorkspace {
     }
 
     updateLevelsState(patch) {
-        const next = { ...this.levelsState };
+        const wasEnabled = this.levelsState.enabled !== false;
+        const next = normalizeSwingLevelSettings(this.levelsState);
 
-        if (Object.prototype.hasOwnProperty.call(patch, 'enabled')) {
-            next.enabled = !!patch.enabled;
+        for (const key of ['enabled', 'greyUsed', 'showUsed', 'usedColor', 'usedLabel', 'opacity']) {
+            if (Object.prototype.hasOwnProperty.call(patch, key)) {
+                next[key] = patch[key];
+            }
         }
 
-        for (const item of SWING_LEVEL_TYPES) {
-            if (patch[item.key]) {
-                next[item.key] = { ...(next[item.key] || {}), ...patch[item.key] };
+        if (patch.types && typeof patch.types === 'object') {
+            for (const meta of SWING_LEVEL_TYPES) {
+                const item = patch.types[meta.key];
+
+                if (item && typeof item === 'object') {
+                    next.types[meta.key] = { ...next.types[meta.key], ...item };
+                }
             }
         }
 
         this.levelsState = normalizeSwingLevelSettings(next);
         this.saveLevelsSettings();
         this.syncLevelsPanel();
-        this.refreshSwingLevels();
+
+        if (wasEnabled !== (this.levelsState.enabled !== false)) {
+            this.refreshSwingLevels();
+        } else {
+            this.applyLevelsToChart();
+        }
     }
 
     syncLevelsPanel() {
+        const types = this.levelsState.types || {};
+
         if (this.levelsEnabledEl) {
             this.levelsEnabledEl.checked = this.levelsState.enabled !== false;
         }
@@ -2013,17 +2075,61 @@ export class ChartWorkspace {
         for (const input of this.levelsMarkInputs) {
             const type = input.dataset.chartLevelsMark;
 
-            if (type && this.levelsState[type]) {
-                input.checked = this.levelsState[type].mark !== false;
+            if (type && types[type]) {
+                input.checked = types[type].mark !== false;
             }
         }
 
         for (const input of this.levelsLineInputs) {
             const type = input.dataset.chartLevelsLine;
 
-            if (type && this.levelsState[type]) {
-                input.checked = this.levelsState[type].line !== false;
+            if (type && types[type]) {
+                input.checked = types[type].line !== false;
             }
+        }
+
+        for (const input of this.levelsColorInputs) {
+            const type = input.dataset.chartLevelsColor;
+
+            if (type && types[type] && input.value !== types[type].color) {
+                input.value = types[type].color;
+            }
+        }
+
+        for (const input of this.levelsLabelInputs) {
+            const type = input.dataset.chartLevelsLabel;
+
+            if (type && types[type] && input.value !== types[type].label) {
+                input.value = types[type].label;
+            }
+        }
+
+        if (this.levelsGreyUsedEl) {
+            this.levelsGreyUsedEl.checked = this.levelsState.greyUsed !== false;
+        }
+
+        if (this.levelsShowUsedEl) {
+            this.levelsShowUsedEl.checked = this.levelsState.showUsed !== false;
+        }
+
+        if (this.levelsUsedColorEl && this.levelsUsedColorEl.value !== this.levelsState.usedColor) {
+            this.levelsUsedColorEl.value = this.levelsState.usedColor;
+        }
+
+        if (this.levelsUsedLabelEl && this.levelsUsedLabelEl.value !== this.levelsState.usedLabel) {
+            this.levelsUsedLabelEl.value = this.levelsState.usedLabel;
+        }
+
+        if (this.levelsOpacityEl) {
+            const value = String(this.levelsState.opacity);
+
+            if (this.levelsOpacityEl.value !== value) {
+                this.levelsOpacityEl.value = value;
+            }
+        }
+
+        if (this.levelsOpacityValueEl) {
+            this.levelsOpacityValueEl.textContent = `${this.levelsState.opacity}%`;
         }
 
         this.syncLevelsSummary();
@@ -2061,7 +2167,6 @@ export class ChartWorkspace {
         this.swingLevels = this.levelsState?.enabled !== false ? computeSwingLevels(this.candles, 5000) : [];
         this.applyLevelsToChart();
     }
-
     initFvg() {
         this.fvgState = this.loadFvgSettings();
 
