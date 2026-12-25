@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\Account\HardResetController;
 use App\Http\Controllers\Ai\AiChatController;
 use App\Http\Controllers\Chart\ChartDataController;
 use App\Http\Controllers\Chart\ChartDrawingController;
@@ -13,6 +14,9 @@ Route::get('/', function () {
 
     return redirect()->route('auth.login');
 })->name('home');
+
+// Personal hard reset: clears the signed-in user's drawings, AI history, private datasets and preferences.
+Route::middleware('auth')->post('/app/hard-reset', HardResetController::class)->name('app.hard-reset');
 
 // Chart data API (session auth — consumed by the chart engine on panel pages)
 Route::middleware('auth')->prefix('chart/data')->name('chart.data.')->group(function () {

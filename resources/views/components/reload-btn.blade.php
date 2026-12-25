@@ -65,6 +65,24 @@
             if (this.purging) return;
             this.purging = true;
 
+            // 0. Server-side user data: drawings, AI chat history, private datasets, preferences
+            try {
+                const token = document.querySelector('meta[name=csrf-token]')?.getAttribute('content') || '';
+                const response = await fetch('{{ route('app.hard-reset') }}', {
+                    method: 'POST',
+                    credentials: 'same-origin',
+                    headers: {
+                        'Accept': 'application/json',
+                        'X-Requested-With': 'XMLHttpRequest',
+                        'X-CSRF-TOKEN': token,
+                    },
+                });
+
+                if (!response.ok && response.status !== 401) {
+                    console.warn('Hard reset: server cleanup failed', response.status);
+                }
+            } catch (e) {}
+
             // 1. Client-side storages
             try { localStorage.clear(); } catch (e) {}
             try { sessionStorage.clear(); } catch (e) {}
