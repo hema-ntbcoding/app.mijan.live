@@ -1303,8 +1303,8 @@ export class DrawingEngine {
                 return;
             }
 
-            // Vertical drags in Auto mode become a live crosshair ruler; horizontal drags keep panning.
-            if (Math.abs(dy) <= Math.abs(dx) || this.host.isAutoMode?.() === false) {
+            // Vertical-ish drags become a live crosshair ruler in both Auto and Free modes; horizontal drags keep panning.
+            if (Math.abs(dy) < Math.abs(dx) * 0.65) {
                 this.clearPendingMeasure();
 
                 return;

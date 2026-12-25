@@ -1839,7 +1839,6 @@ export class ChartWorkspace {
             getPaneInsetLeft: () => this.paneInsetLeft(),
             setAxisLabels: (labels) => this.queueDrawingAxisLabels(labels),
             isDark: () => isDark(),
-            isAutoMode: () => this.autoScroll,
             getTimeframe: () => this.timeframeToken,
             getTimeframeMinutes: () => this.timeframeMinutes(),
             getFallbackStep: () => this.timeframeMinutes() * 60,
@@ -2424,7 +2423,7 @@ export class ChartWorkspace {
             this.modeToggleBtn.setAttribute('aria-checked', free ? 'false' : 'true');
             this.modeToggleBtn.setAttribute('aria-label', free ? 'Chart mode: Free — click for Auto' : 'Chart mode: Auto — price scale auto-fit + latest candle follow');
             this.modeToggleBtn.title = free
-                ? 'Free mode — price scale manual, chart ko upar/niche drag karo · click for Auto'
+                ? 'Free mode — price scale manual, right price axis drag karke scale karo · click for Auto'
                 : 'Auto mode — price scale auto-fit + latest candle pe aligned';
         }
 
