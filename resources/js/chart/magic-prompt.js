@@ -1311,6 +1311,16 @@ export class MagicPromptBox {
         }
     }
 
+    compactAiLabel(value, maxLength = 24) {
+        const text = typeof value === 'string' ? value.trim().replace(/\s+/g, ' ') : '';
+
+        if (!text) {
+            return '';
+        }
+
+        return text.length > maxLength ? `${text.slice(0, maxLength - 1).trim()}…` : text;
+    }
+
     compactDrawingForTool(drawing) {
         if (!drawing || typeof drawing !== 'object') {
             return drawing;
@@ -1515,11 +1525,27 @@ export class MagicPromptBox {
                     const prepared = { tool, points };
 
                     if (typeof item.label === 'string' && item.label.trim() !== '') {
-                        prepared.label = item.label.trim().slice(0, 120);
+                        prepared.label = this.compactAiLabel(item.label, 24);
                     }
 
-                    if (item.settings && typeof item.settings === 'object' && !Array.isArray(item.settings)) {
-                        prepared.settings = item.settings;
+                    const rawSettings = item.settings && typeof item.settings === 'object' && !Array.isArray(item.settings)
+                        ? { ...item.settings }
+                        : {};
+
+                    if (['horizontal_line', 'rectangle', 'fvg_zone'].includes(tool)) {
+                        rawSettings.extendRight = true;
+                    }
+
+                    if (['horizontal_line', 'vertical_line', 'text', 'pin_point'].includes(tool) && typeof rawSettings.text === 'string') {
+                        rawSettings.text = this.compactAiLabel(rawSettings.text, 24);
+                    }
+
+                    if (['fvg_zone', 'candle_marker', 'rectangle', 'trend_line'].includes(tool) && typeof rawSettings.label === 'string') {
+                        rawSettings.label = this.compactAiLabel(rawSettings.label, 24);
+                    }
+
+                    if (Object.keys(rawSettings).length > 0) {
+                        prepared.settings = rawSettings;
                     }
 
                     const timeframe = item.timeframe ?? args.timeframe;
@@ -1593,11 +1619,24 @@ export class MagicPromptBox {
                 }
 
                 if (patch.settings && typeof patch.settings === 'object' && !Array.isArray(patch.settings)) {
-                    cleanPatch.settings = patch.settings;
+                    cleanPatch.settings = { ...patch.settings };
+                    const tool = String(existing.tool || '');
+
+                    if (['horizontal_line', 'rectangle', 'fvg_zone'].includes(tool)) {
+                        cleanPatch.settings.extendRight = true;
+                    }
+
+                    if (typeof cleanPatch.settings.text === 'string') {
+                        cleanPatch.settings.text = this.compactAiLabel(cleanPatch.settings.text, 24);
+                    }
+
+                    if (typeof cleanPatch.settings.label === 'string') {
+                        cleanPatch.settings.label = this.compactAiLabel(cleanPatch.settings.label, 24);
+                    }
                 }
 
                 if (typeof patch.label === 'string') {
-                    cleanPatch.label = patch.label.trim().slice(0, 120);
+                    cleanPatch.label = this.compactAiLabel(patch.label, 24);
                 }
 
                 if (typeof patch.timeframe === 'string') {
@@ -1719,8 +1758,7 @@ export class MagicPromptBox {
                         continue;
                     }
 
-                    const dirLabel = candidate.fvgDirection === 'bullish' ? 'Bullish' : 'Bearish';
-                    const label = `${dirLabel} FVG ${this.formatAiPrice(candidate.top)}-${this.formatAiPrice(candidate.bottom)}${timeframeSuffix}`;
+                    const label = `${sourceTimeframe} ${this.formatAiPrice(candidate.top)}-${this.formatAiPrice(candidate.bottom)}`;
                     const drawing = {
                         tool: 'fvg_zone',
                         points: candidate.points,
@@ -1729,6 +1767,7 @@ export class MagicPromptBox {
                             width: 1,
                             fill: true,
                             direction: candidate.fvgDirection,
+                            extendRight: true,
                             label,
                         },
                     };
@@ -1800,7 +1839,8 @@ export class MagicPromptBox {
                 const drawings = [];
 
                 for (const pick of picks) {
-                    const text = `${pick.label} ${this.formatAiPrice(pick.price)} (${this.formatAiUtcTime(pick.time)})${timeframeSuffix}`;
+                    const compactSuffix = crossTimeframe ? ` ${sourceTimeframe}` : '';
+                    const text = `${pick.label} ${this.formatAiPrice(pick.price)}${compactSuffix}`;
                     const drawing = {
                         tool: 'horizontal_line',
                         points: [{ time: latestTime, price: pick.price }],
@@ -1893,7 +1933,9 @@ export class MagicPromptBox {
                 const support = [];
 
                 for (const level of levels) {
-                    const text = `${level.label} ${this.formatAiPrice(level.price)}${timeframeSuffix}`;
+                    const compactSuffix = crossTimeframe ? ` ${sourceTimeframe}` : '';
+                    const compactPrefix = level.type === 'resistance' ? 'R' : 'S';
+                    const text = `${compactPrefix} ${this.formatAiPrice(level.price)}${compactSuffix}`;
                     const drawing = {
                         tool: 'horizontal_line',
                         points: [{ time: latestTime, price: level.price }],
@@ -1990,6 +2032,14 @@ export class MagicPromptBox {
                     doji: ['Doji', 'neutral'],
                 };
                 const [patternLabel, patternDirection] = labels[pattern];
+                const compactPatternLabels = {
+                    bullish_engulfing: 'Bull Engulf',
+                    bearish_engulfing: 'Bear Engulf',
+                    hammer: 'Hammer',
+                    shooting_star: 'Shoot Star',
+                    doji: 'Doji',
+                };
+                const compactSuffix = crossTimeframe ? ` ${sourceTimeframe}` : '';
                 const color = patternDirection === 'bullish' ? '#10b981' : patternDirection === 'bearish' ? '#ef4444' : '#f59e0b';
                 const picks = matches.slice(-count).reverse();
                 const results = [];
@@ -2002,7 +2052,7 @@ export class MagicPromptBox {
                         : patternDirection === 'bearish'
                             ? Number(candle.high)
                             : Number(candle.close);
-                    const text = `${patternLabel} (${this.formatAiUtcTime(candle.time)})${timeframeSuffix}`;
+                    const text = `${compactPatternLabels[pattern] || patternLabel}${compactSuffix}`;
                     const drawing = {
                         tool: 'candle_marker',
                         points: [{ time: Math.round(Number(candle.time)), price }],

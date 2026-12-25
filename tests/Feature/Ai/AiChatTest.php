@@ -1067,6 +1067,8 @@ class AiChatTest extends TestCase
         $guide = AiToolCatalog::systemGuide();
         $this->assertStringContainsString('1H candle ka STH/STL mark karo aur 15m ki FVG mark karo 1m chart pe', $guide);
         $this->assertStringContainsString('configure_indicator indicator:"all", enabled:false', $guide);
+        $this->assertStringContainsString('short and compact', $guide);
+        $this->assertStringContainsString('settings.extendRight:true', $guide);
     }
 
     public function test_format_context_includes_indicator_replay_and_custom_timeframe_state(): void

@@ -1062,7 +1062,7 @@ function paintPinPoint(ctx, drawing, point, color, env) {
 
 // ------------------------------------------------------------------ AI-friendly markings
 
-function compactLabel(value, maxLength = 26) {
+function compactLabel(value, maxLength = 24) {
     const text = typeof value === 'string' ? value.trim() : '';
 
     return text.length > maxLength ? `${text.slice(0, maxLength - 1)}…` : text;
@@ -1092,7 +1092,7 @@ export function fvgLabelText(drawing) {
     const direction = settings.direction === 'bearish' ? 'Bearish FVG' : 'Bullish FVG';
     const label = compactLabel(settings.label);
 
-    return `${arrow} ${direction}${label ? ` · ${label}` : ''}`;
+    return `${arrow} ${label || direction}`;
 }
 
 export function fvgLabelLayout(ctx, drawing, points, env) {
@@ -1116,7 +1116,7 @@ export function fvgLabelLayout(ctx, drawing, points, env) {
 function paintFvgZone(ctx, drawing, points, env, lineWidth, fill, state) {
     const color = aiMarkerColor(drawing);
     const left = Math.min(points[0].x, points[1].x);
-    const right = Math.max(points[0].x, points[1].x);
+    const right = drawing.settings?.extendRight !== false ? env.paneWidth : Math.max(points[0].x, points[1].x);
     const top = Math.min(points[0].y, points[1].y);
     const bottom = Math.max(points[0].y, points[1].y);
     const width = Math.max(0, right - left);
@@ -1167,11 +1167,7 @@ export function candleMarkerText(drawing) {
     const arrow = settings.direction === 'bullish' ? '▲' : settings.direction === 'bearish' ? '▼' : '◆';
     const label = compactLabel(settings.label);
     const pattern = compactLabel(settings.pattern, 18);
-    let text = label || pattern || 'Pattern';
-
-    if (label && pattern && label.toLowerCase() !== pattern.toLowerCase()) {
-        text += ` · ${pattern}`;
-    }
+    const text = label || pattern || 'Pattern';
 
     return `${arrow} ${text}`;
 }

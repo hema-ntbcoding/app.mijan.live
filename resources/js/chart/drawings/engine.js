@@ -844,8 +844,12 @@ export class DrawingEngine {
                 }
 
                 const label = fvgLabelLayout(this.measureCtx, drawing, points, this.pinLabelEnv());
+                const left = Math.min(points[0].x, points[1].x);
+                const right = drawing.settings?.extendRight !== false ? this.paneSize.width : Math.max(points[0].x, points[1].x);
+                const top = Math.min(points[0].y, points[1].y);
+                const bottom = Math.max(points[0].y, points[1].y);
 
-                return pointInRect(x, y, points[0].x, points[0].y, points[1].x, points[1].y, tol) || pointInRectBox(x, y, label, 2);
+                return pointInRect(x, y, left, top, right, bottom, tol) || pointInRectBox(x, y, label, 2);
             }
             case 'candle_marker': {
                 const box = candleMarkerLayout(this.measureCtx, drawing, points[0], this.pinLabelEnv());

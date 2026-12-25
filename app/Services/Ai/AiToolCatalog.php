@@ -28,7 +28,7 @@ class AiToolCatalog
                 'type' => 'function',
                 'function' => [
                     'name' => 'create_drawings',
-                    'description' => 'Plot one or more markings on the user chart as a single undoable group. Use built-in tools first. Common tools: fvg_zone (2 anchors = opposite corners of the exact imbalance gap: bearish [{time:candle1.time, price:candle1.low}, {time:candle3.time, price:candle3.high}], bullish [{time:candle1.time, price:candle1.high}, {time:candle3.time, price:candle3.low}]; settings.direction bullish|bearish, settings.label), candle_marker (1 anchor at candle time + price; settings.direction bullish|bearish|neutral, settings.pattern, settings.label), horizontal_line (1 anchor; settings.text optional label), trend_line (2 anchors), rectangle (2 anchors; settings.fill, extendLeft, extendRight), long_position and short_position (3 anchors: entry, target, stop), fib_retracement (2 anchors), pin_point or text (1 anchor), circle (2 anchors), vertical_line (1 anchor), brush (2+ anchors). Anchor times MUST be unix timestamps in seconds from the snapshot candles (time_epoch). Anchor prices MUST be realistic numeric prices from the snapshot near the requested levels. Optional style settings: color "#rrggbb", width 1-4, fill true|false.',
+                    'description' => 'Plot one or more markings on the user chart as a single undoable group. Use built-in tools first. Common tools: fvg_zone (2 anchors = opposite corners of the exact imbalance gap: bearish [{time:candle1.time, price:candle1.low}, {time:candle3.time, price:candle3.high}], bullish [{time:candle1.time, price:candle1.high}, {time:candle3.time, price:candle3.low}]; settings.direction bullish|bearish, settings.label), candle_marker (1 anchor at candle time + price; settings.direction bullish|bearish|neutral, settings.pattern, settings.label), horizontal_line (1 anchor; settings.text optional label), trend_line (2 anchors), rectangle (2 anchors; settings.fill, extendLeft, extendRight), long_position and short_position (3 anchors: entry, target, stop), fib_retracement (2 anchors), pin_point or text (1 anchor), circle (2 anchors), vertical_line (1 anchor), brush (2+ anchors). Anchor times MUST be unix timestamps in seconds from the snapshot candles (time_epoch). Anchor prices MUST be realistic numeric prices from the snapshot near the requested levels. Optional style settings: color "#rrggbb", width 1-4, fill true|false. ALWAYS keep AI labels/text very short and compact (max ~22 chars, e.g. "STH 3662.637", "FVG 15m 3635.745-3633.524", "Bull Engulf") — never write long sentences, dates/times or repeated words in drawing labels. ALWAYS set settings.extendRight:true for horizontal_line, rectangle and fvg_zone so every AI marking extends to the right edge of the chart.',
                     'parameters' => [
                         'type' => 'object',
                         'properties' => [
@@ -72,10 +72,10 @@ class AiToolCatalog
                                                 'additionalProperties' => false,
                                             ],
                                         ],
-                                        'label' => ['type' => 'string', 'description' => 'Optional short label (max 80 characters).'],
+                                        'label' => ['type' => 'string', 'description' => 'Optional short compact label (keep max ~22 characters, e.g. "STH 3662.637" or "Bull Engulf").'],
                                         'settings' => [
                                             'type' => 'object',
-                                            'description' => 'Tool style/options object. Examples: color "#10b981", width 2, fill true, direction "bullish", pattern "bullish_engulfing", label "Bullish FVG", text "Resistance 3650", extendRight true, showPriceLabels true.',
+                                            'description' => 'Tool style/options object. Examples: color "#10b981", width 2, fill true, direction "bullish", pattern "bullish_engulfing", label "15m 3635.745-3633.524", text "R 3639.907", extendRight true, showPriceLabels true. Always set extendRight true on horizontal_line, rectangle and fvg_zone, and keep label/text compact (<=22 chars).',
                                             'additionalProperties' => true,
                                         ],
                                         'timeframe' => ['type' => 'string', 'description' => 'Optional timeframe token (e.g. 1m, 5m, 1h). Omit to show on all timeframes.'],
@@ -95,7 +95,7 @@ class AiToolCatalog
                 'type' => 'function',
                 'function' => [
                     'name' => 'update_drawing',
-                    'description' => 'Modify an existing drawing: move or resize anchors (patch.points), change colors/styles/options (patch.settings, merged with existing settings), rename its label (patch.label) or timeframe. Identify it with id from get_drawings or the snapshot, or omit id and use target "latest" (newest drawing) or "latest_ai" (newest AI-created drawing).',
+                    'description' => 'Modify an existing drawing: move or resize anchors (patch.points), change colors/styles/options (patch.settings, merged with existing settings), rename its label (patch.label) or timeframe. Identify it with id from get_drawings or the snapshot, or omit id and use target "latest" (newest drawing) or "latest_ai" (newest AI-created drawing). Keep labels/text short and compact (max ~22 chars); keep settings.extendRight:true on horizontal_line, rectangle and fvg_zone.',
                     'parameters' => [
                         'type' => 'object',
                         'properties' => [
@@ -116,8 +116,8 @@ class AiToolCatalog
                                         ],
                                         'description' => 'Complete replacement anchor list. Count must match the tool point count (1, 2 or 3). Only include when moving or resizing.',
                                     ],
-                                    'settings' => ['type' => 'object', 'description' => 'Settings to merge into the existing style/options (color hex, width, fill, label, direction, pattern, text, etc).', 'additionalProperties' => true],
-                                    'label' => ['type' => 'string', 'description' => 'New label text (max 80 characters). Empty string clears it.'],
+                                    'settings' => ['type' => 'object', 'description' => 'Settings to merge into the existing style/options (color hex, width, fill, label, direction, pattern, text, extendRight, etc). Keep extendRight true for horizontal_line, rectangle and fvg_zone; keep label/text compact (<=22 chars).', 'additionalProperties' => true],
+                                    'label' => ['type' => 'string', 'description' => 'New compact label text (max ~22 characters recommended). Empty string clears it.'],
                                     'timeframe' => ['type' => 'string', 'description' => 'New timeframe token, or "all" to show on all timeframes.'],
                                 ],
                                 'additionalProperties' => false,
@@ -517,6 +517,8 @@ class AiToolCatalog
             '- Clean-chart multi-timeframe marking: when the user asks to mark levels/zones using drawings while keeping the chart clean, ensure Levels/FVG/Blocks overlays are OFF (call configure_indicator indicator:"all", enabled:false if any overlay is currently ON; if all are already OFF, skip the call). Never enable overlays as part of a multi-timeframe marking request. Keep chart timeframe unchanged; plot only drawings via scan_* plot:true.',
             '- To remove or modify a drawing: if its id is already in the snapshot drawings, use it directly; otherwise call get_drawings first. For relative requests ("last wali hatao", "usko red karo", "label change karo", "neeche shift karo"), use the id or delete_drawings scope "latest" / update_drawing target "latest"; never create a duplicate. Use delete_drawings scope "all" only when the user explicitly asks to clear/remove ALL drawings, and scope "ai" only when they ask to remove all AI/bot drawings.',
             '- update_drawing.patch.points must be the complete replacement anchor list for that tool. patch.settings is merged with existing settings.',
+            '- AI marking labels/text MUST always be short and compact (max ~22 characters): e.g. "STH 3662.637", "STL 3582.574 1h", "15m 3635.745-3633.524", "R 3639.907", "Bull Engulf". NEVER write long sentences, dates/times, repeated words or "Bullish FVG · Bullish FVG ..." style labels on drawings. Scanners already generate compact labels — keep manual create_drawings/update_drawing labels/text equally compact.',
+            '- Right-edge extension: ALL AI line/zone markings must extend to the right edge — ALWAYS set settings.extendRight:true on horizontal_line, rectangle and fvg_zone (scanner tools already do this automatically; never set extendRight:false on AI markings).',
             '- If a tool result has ok:false or an error, read the error, fix the arguments and retry once when possible; otherwise explain briefly in Hinglish what failed.',
             '- Workspace tools — use them whenever the user asks to change the chart, never just describe:',
             '- get_chart_state: read current instrument, timeframe, available/saved custom timeframes, Levels/FVG/Blocks indicator settings and feature access, replay state, view mode and initial accessible instruments. Use it for state questions like "kya levels on hai", "current timeframe kya hai", "available timeframes batao".',
