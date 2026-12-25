@@ -132,27 +132,36 @@
                         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l1.7 5.3L19 10l-5.3 1.7L12 17l-1.7-5.3L5 10l5.3-1.7L12 3z" /></svg>
                         Quick prompts
                     </div>
-                    <button type="button" class="ai-prompt-item" data-ai-suggestion="Mera chart 15m timeframe pe set karo aur Levels + FVG overlays on kar do" data-ai-suggestion-template="{chart} ko 15m timeframe pe set karo aur Levels + FVG overlays on kar do">
-                        <span class="ai-prompt-item__icon ai-prompt-item__icon--violet" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M4 12h16M4 17h16" /><circle cx="8" cy="7" r="1.6" fill="currentColor" stroke="none" /><circle cx="15" cy="12" r="1.6" fill="currentColor" stroke="none" /><circle cx="10" cy="17" r="1.6" fill="currentColor" stroke="none" /></svg></span>
+                    <button type="button" class="ai-prompt-item" data-ai-level="simple" data-ai-suggestion="Mera chart 15m timeframe pe set karo" data-ai-suggestion-template="{chart} ko 15m timeframe pe set karo">
+                        <span class="ai-prompt-item__icon ai-prompt-item__icon--emerald" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2 4.5 13.5H11l-1 8.5 9-12h-6.5L13 2z" /></svg></span>
                         <span class="ai-prompt-item__copy">
-                            <span class="ai-prompt-item__text">Chart Setup Ready Karo</span>
-                            <span class="ai-prompt-item__sub" data-ai-suggestion-sub="15m + Levels + FVG · ek click me">15m + Levels + FVG · ek click me</span>
+                            <span class="ai-prompt-item__head">
+                                <span class="ai-prompt-item__level ai-prompt-item__level--simple">Simple</span>
+                                <span class="ai-prompt-item__text">Chart 15m Karo</span>
+                            </span>
+                            <span class="ai-prompt-item__sub" data-ai-suggestion-sub="Quick timeframe switch · ek tap me">Quick timeframe switch · ek tap me</span>
                         </span>
                         <svg class="ai-prompt-item__arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6" /></svg>
                     </button>
-                    <button type="button" class="ai-prompt-item" data-ai-suggestion="Latest 3 STH aur 3 STL mark karo aur short-term trend simple Hinglish me batao" data-ai-suggestion-template="{chart} pe latest 3 STH aur 3 STL mark karo aur short-term trend simple Hinglish me batao">
-                        <span class="ai-prompt-item__icon ai-prompt-item__icon--emerald" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 18l5-5 3.5 3.5L20 8" /><path d="M15 8h5v5" /></svg></span>
+                    <button type="button" class="ai-prompt-item" data-ai-level="medium" data-ai-suggestion="Latest 3 STH aur 3 STL mark karo aur short-term trend simple Hinglish me batao" data-ai-suggestion-template="{chart} pe latest 3 STH aur 3 STL mark karo aur short-term trend simple Hinglish me batao">
+                        <span class="ai-prompt-item__icon ai-prompt-item__icon--sky" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 18l5-5 3.5 3.5L20 8" /><path d="M15 8h5v5" /></svg></span>
                         <span class="ai-prompt-item__copy">
-                            <span class="ai-prompt-item__text">STH/STL Mark + Trend</span>
-                            <span class="ai-prompt-item__sub" data-ai-suggestion-sub="3 swing highs + 3 swing lows with quick trend">3 swing highs + 3 swing lows with quick trend</span>
+                            <span class="ai-prompt-item__head">
+                                <span class="ai-prompt-item__level ai-prompt-item__level--medium">Medium</span>
+                                <span class="ai-prompt-item__text">Swing Levels + Trend</span>
+                            </span>
+                            <span class="ai-prompt-item__sub" data-ai-suggestion-sub="3 STH + 3 STL mark karke trend batao">3 STH + 3 STL mark karke trend batao</span>
                         </span>
                         <svg class="ai-prompt-item__arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6" /></svg>
                     </button>
-                    <button type="button" class="ai-prompt-item" data-ai-suggestion="Current setup ke liye entry, stop loss aur target risk-reward ke saath simple Hinglish me batao" data-ai-suggestion-template="{chart} par current setup ke liye entry, stop loss aur target risk-reward ke saath simple Hinglish me batao">
-                        <span class="ai-prompt-item__icon ai-prompt-item__icon--amber" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="7" /><circle cx="12" cy="12" r="2.4" /><path d="M12 2.8v2.7M12 18.5v2.7M2.8 12h2.7M18.5 12h2.7" /></svg></span>
+                    <button type="button" class="ai-prompt-item" data-ai-level="advanced" data-ai-suggestion="1H candle ka STH/STL aur 15m ki FVG mark karo, overlays OFF rakho" data-ai-suggestion-template="{focus} chart pe 1H candle ka STH/STL aur 15m ki FVG mark karo, overlays OFF rakho">
+                        <span class="ai-prompt-item__icon ai-prompt-item__icon--violet" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 3 7l9 4 9-4-9-4z" /><path d="m3 12 9 4 9-4" /><path d="m3 17 9 4 9-4" /></svg></span>
                         <span class="ai-prompt-item__copy">
-                            <span class="ai-prompt-item__text">Entry, SL aur Target</span>
-                            <span class="ai-prompt-item__sub" data-ai-suggestion-sub="Smart risk-reward trade plan">Smart risk-reward trade plan</span>
+                            <span class="ai-prompt-item__head">
+                                <span class="ai-prompt-item__level ai-prompt-item__level--advanced">Advanced</span>
+                                <span class="ai-prompt-item__text">Multi-Timeframe SMC</span>
+                            </span>
+                            <span class="ai-prompt-item__sub" data-ai-suggestion-sub="1H STH/STL + 15m FVG · clean chart">1H STH/STL + 15m FVG · clean chart</span>
                         </span>
                         <svg class="ai-prompt-item__arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6" /></svg>
                     </button>

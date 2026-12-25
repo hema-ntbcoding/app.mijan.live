@@ -227,14 +227,36 @@ export class MagicPromptBox {
         this.messagesEl?.addEventListener('click', (event) => {
             const suggestion = event.target.closest?.('[data-ai-suggestion]');
 
-            if (!suggestion || !this.isOpen) {
+            if (!suggestion || !this.isOpen || !this.input) {
                 return;
             }
 
-            this.input.value = suggestion.dataset.aiSuggestion || '';
+            const value = suggestion.dataset.aiSuggestion || '';
+            suggestion.classList.add('is-picked');
+            this.suggestionButtons.forEach((button) => {
+                if (button !== suggestion) {
+                    button.classList.remove('is-picked');
+                }
+            });
+            this.input.value = value;
             this.resizeInput();
             this.syncComposer();
-            this.input.focus({ preventScroll: true });
+
+            // Keep this synchronous inside the click gesture so mobile browsers open the keyboard immediately.
+            try {
+                this.input.focus({ preventScroll: false });
+            } catch (error) {
+                this.input.focus();
+            }
+
+            try {
+                const end = value.length;
+                this.input.setSelectionRange(end, end);
+            } catch (error) {
+                // Some mobile browsers restrict selection APIs; focus still places the caret.
+            }
+
+            this.input.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
             this.setMascotState('listening');
         });
 
