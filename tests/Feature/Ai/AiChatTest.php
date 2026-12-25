@@ -312,7 +312,7 @@ class AiChatTest extends TestCase
                 && $data['thinking'] === ['type' => 'disabled']
                 && array_key_exists('temperature', $data)
                 && ! array_key_exists('tools', $data)
-                && $data['max_tokens'] === 2000
+                && $data['max_tokens'] === 800
                 && str_contains($system, 'No chart tools were selected for this message')
                 && ! str_contains($system, 'Chart tools ARE connected')
                 && ! str_contains($system, '## Chart tools')
@@ -556,7 +556,7 @@ class AiChatTest extends TestCase
         $data = Http::recorded()->last()[0]->data();
 
         $this->assertSame(['create_drawings', 'scan_swings'], array_map(fn ($tool) => $tool['function']['name'], $data['tools']));
-        $this->assertSame(4096, $data['max_tokens']);
+        $this->assertSame(2048, $data['max_tokens']);
         $this->assertStringContainsString('Chart tools ARE connected', $data['messages'][0]['content']);
         $this->assertStringContainsString('## Chart tools', $data['messages'][0]['content']);
     }
@@ -1252,7 +1252,12 @@ class AiChatTest extends TestCase
         $system = $method->invoke($service, [], [], $user, false);
 
         $this->assertStringContainsString('Feature permissions are enforced', $system);
-        $this->assertStringContainsString('never tell the user to turn it on from chart controls', $system);
+        $this->assertStringContainsString('Refuse in ONE short sentence', $system);
+        $this->assertStringContainsString('Do NOT mention admin, Traders permissions, how to enable it', $system);
+        $this->assertStringContainsString('never suggest turning it on', $system);
+        $this->assertStringContainsString('HARD DEFAULT: keep replies VERY SHORT', $system);
+        $this->assertStringContainsString('maximum 2-4 short lines (~60 words)', $system);
+        $this->assertStringContainsString('Never use markdown tables', $system);
         $this->assertStringContainsString('No chart tools were selected for this message', $system);
         $this->assertStringContainsString('Never claim that chart tools do not exist in general', $system);
     }
