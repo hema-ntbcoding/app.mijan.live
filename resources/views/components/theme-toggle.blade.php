@@ -39,7 +39,14 @@
     document.addEventListener('alpine:init', () => {
         const mq = window.matchMedia('(prefers-color-scheme: dark)');
         Alpine.store('theme', {
-            mode: localStorage.getItem('theme') || 'system',
+            mode: (() => {
+                try {
+                    const saved = localStorage.getItem('theme');
+                    return ['light', 'dark', 'system'].includes(saved) ? saved : 'system';
+                } catch (e) {
+                    return 'system';
+                }
+            })(),
             animating: false,
             
             get label() { return this.mode.charAt(0).toUpperCase() + this.mode.slice(1); },
@@ -89,36 +96,24 @@
     >
         {{-- Sun — Light --}}
         <svg
-            x-cloak
-            x-show="$store.theme.mode === 'light'"
-            x-transition:enter="transition duration-200 ease-out" x-transition:enter-start="opacity-0 scale-50" x-transition:enter-end="opacity-100 scale-100"
-            x-transition:leave="transition duration-150 ease-in" x-transition:leave-start="opacity-100 scale-100" x-transition:leave-end="opacity-0 scale-50"
             xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"
-            class="absolute inset-0 size-full text-amber-500"
+            class="theme-toggle__icon theme-toggle__icon--light absolute inset-0 size-full text-amber-500"
         >
             <circle cx="12" cy="12" r="4"></circle><path d="M12 2v2"></path><path d="M12 20v2"></path><path d="m4.93 4.93 1.41 1.41"></path><path d="m17.66 17.66 1.41 1.41"></path><path d="M2 12h2"></path><path d="M20 12h2"></path><path d="m6.34 17.66-1.41 1.41"></path><path d="m19.07 4.93-1.41 1.41"></path>
         </svg>
 
         {{-- Moon — Dark --}}
         <svg
-            x-cloak
-            x-show="$store.theme.mode === 'dark'"
-            x-transition:enter="transition duration-200 ease-out" x-transition:enter-start="opacity-0 scale-50 -rotate-45" x-transition:enter-end="opacity-100 scale-100 rotate-0"
-            x-transition:leave="transition duration-150 ease-in" x-transition:leave-start="opacity-100 scale-100 rotate-0" x-transition:leave-end="opacity-0 scale-50 rotate-45"
             xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"
-            class="absolute inset-0 size-full text-indigo-400"
+            class="theme-toggle__icon theme-toggle__icon--dark absolute inset-0 size-full text-indigo-400"
         >
             <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"></path>
         </svg>
 
         {{-- Monitor — System --}}
         <svg
-            x-cloak
-            x-show="$store.theme.mode === 'system'"
-            x-transition:enter="transition duration-200 ease-out" x-transition:enter-start="opacity-0 scale-50" x-transition:enter-end="opacity-100 scale-100"
-            x-transition:leave="transition duration-150 ease-in" x-transition:leave-start="opacity-100 scale-100" x-transition:leave-end="opacity-0 scale-50"
             xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"
-            class="absolute inset-0 size-full text-slate-500 dark:text-slate-400"
+            class="theme-toggle__icon theme-toggle__icon--system absolute inset-0 size-full text-slate-500 dark:text-slate-400"
         >
             <rect width="20" height="14" x="2" y="3" rx="2"></rect><line x1="8" x2="16" y1="21" y2="21"></line><line x1="12" x2="12" y1="17" y2="21"></line>
         </svg>

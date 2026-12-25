@@ -174,3 +174,21 @@
     from { transform: scaleX(0); }
     to { transform: scaleX(1); }
 }
+
+/* Theme toggle icons: driven by html[data-theme] (set before paint) so the icon never waits for Alpine/JS after reload */
+.theme-toggle__icon {
+    display: none;
+}
+
+html[data-theme="light"] .theme-toggle__icon--light {
+    display: block;
+}
+
+html[data-theme="dark"] .theme-toggle__icon--dark {
+    display: block;
+}
+
+/* System mode (and any legacy/missing theme value) always falls back to the monitor icon — never an empty button */
+html:not([data-theme="light"]):not([data-theme="dark"]) .theme-toggle__icon--system {
+    display: block;
+}

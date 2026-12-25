@@ -25,6 +25,25 @@ class ChartPageTest extends TestCase
         $this->get('/admin/chart')->assertRedirect(route('auth.login'));
     }
 
+    public function test_theme_toggle_icons_are_css_driven_and_never_blank_after_refresh(): void
+    {
+        $trader = User::factory()->create(['role' => 'trader']);
+        $response = $this->actingAs($trader)->get('/trader/chart');
+
+        $response->assertOk()
+            ->assertSee('theme-toggle__icon--light', false)
+            ->assertSee('theme-toggle__icon--dark', false)
+            ->assertSee('theme-toggle__icon--system', false)
+            ->assertDontSee('x-show="$store.theme.mode', false);
+
+        $css = file_get_contents(resource_path('css/app.css'));
+
+        $this->assertStringContainsString('.theme-toggle__icon {', $css);
+        $this->assertStringContainsString('html[data-theme="light"] .theme-toggle__icon--light', $css);
+        $this->assertStringContainsString('html[data-theme="dark"] .theme-toggle__icon--dark', $css);
+        $this->assertStringContainsString('html:not([data-theme="light"]):not([data-theme="dark"]) .theme-toggle__icon--system', $css);
+    }
+
     public function test_trader_can_open_the_chart_page_with_embedded_config(): void
     {
         $trader = User::factory()->create(['role' => 'trader']);
