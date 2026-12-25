@@ -236,6 +236,30 @@
                 <input data-chart-text-editor type="text" maxlength="200" placeholder="Type note…" aria-label="Drawing text note"
                        class="absolute z-30 hidden h-7 w-48 rounded-md border border-blue-500 bg-white px-2 text-xs font-semibold text-slate-800 shadow-lg ring-2 ring-blue-500/25 outline-none dark:bg-slate-800 dark:text-slate-100" />
 
+                {{-- Fixed crosshair measure HUD (stays above the finger, live while dragging) --}}
+                <div data-chart-measure-hud role="status" aria-live="polite"
+                     class="pointer-events-none absolute top-2 left-1/2 z-40 hidden w-max max-w-[calc(100%-1rem)] -translate-x-1/2">
+                    <div class="flex items-start gap-2 rounded-xl border border-slate-200/90 bg-white/95 px-2.5 py-1.5 shadow-lg backdrop-blur-sm dark:border-slate-700/90 dark:bg-slate-900/95">
+                        <div class="min-w-0 space-y-0.5">
+                            <div class="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+                                <span data-chart-measure-phase class="text-[9px] font-black tracking-wider text-slate-400 uppercase dark:text-slate-500">Origin locked</span>
+                                <span data-chart-measure-pct class="text-xs font-black tabular-nums text-slate-400 dark:text-slate-500">—</span>
+                                <span data-chart-measure-points class="text-[10px] font-bold tabular-nums text-slate-400 dark:text-slate-500"></span>
+                            </div>
+                            <div class="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[10px] font-bold tabular-nums text-slate-600 dark:text-slate-300">
+                                <span data-chart-measure-diff></span>
+                                <span data-chart-measure-bars></span>
+                                <span data-chart-measure-duration></span>
+                            </div>
+                            <div data-chart-measure-levels class="truncate text-[10px] font-semibold tabular-nums text-slate-500 dark:text-slate-400"></div>
+                        </div>
+                        <button type="button" data-chart-measure-close aria-label="Close measurement" title="Close measurement"
+                                class="pointer-events-auto -mr-1 flex h-6 w-6 shrink-0 cursor-pointer items-center justify-center rounded-full text-slate-400 transition hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200">
+                            <svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg>
+                        </button>
+                    </div>
+                </div>
+
                 {{-- Floating drawing actions pill — always bottom-centre of the chart while a drawing is selected --}}
                 <div data-chart-quick-edit role="group" aria-label="Drawing actions"
                      class="chart-quick-edit absolute z-30 hidden h-8 items-center gap-0.5 rounded-full border border-slate-200 bg-white p-0.5 shadow-lg dark:border-slate-700 dark:bg-slate-900">

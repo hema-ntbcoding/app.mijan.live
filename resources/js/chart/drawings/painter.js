@@ -373,6 +373,10 @@ function paintPriceRange(ctx, drawing, points, env, state = {}) {
     ctx.fill();
     ctx.restore();
 
+    if (state.hideChip) {
+        return;
+    }
+
     const diff = b.price - a.price;
     const pct = a.price !== 0 ? (diff / a.price) * 100 : 0;
     const sign = diff >= 0 ? '+' : '-';

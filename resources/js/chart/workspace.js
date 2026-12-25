@@ -8,7 +8,7 @@ import {
 } from 'lightweight-charts';
 import { fetchCandles } from './api';
 import { DrawingEngine } from './drawings/engine';
-import { drawingColor } from './drawings/painter';
+import { drawingColor, formatDuration } from './drawings/painter';
 import { distanceFromValue, formatMoney, normalizePositionSettings, positionMetrics, stopPriceFor, targetPriceFor, valueFromDistance } from './drawings/position';
 import { COLOR_PALETTE, DEFAULT_FONT_SIZE, FIB_LEVEL_LIMIT, FIB_MAX_LEVELS, FIB_MIN_LEVELS, clamp, coordinateRows, fibLevelsFor, isPositionTool, styleCapabilities, toolDef } from './drawings/tools';
 import { InstrumentPicker } from './instrument-picker';
@@ -177,6 +177,15 @@ export class ChartWorkspace {
         this.quickEditPropsBtn = root.querySelector('[data-chart-quick-edit-properties]');
         this.quickEditDuplicateBtn = root.querySelector('[data-chart-quick-edit-duplicate]');
         this.quickEditDeleteBtn = root.querySelector('[data-chart-quick-edit-delete]');
+        this.measureHudEl = root.querySelector('[data-chart-measure-hud]');
+        this.measurePhaseEl = root.querySelector('[data-chart-measure-phase]');
+        this.measurePctEl = root.querySelector('[data-chart-measure-pct]');
+        this.measurePointsEl = root.querySelector('[data-chart-measure-points]');
+        this.measureDiffEl = root.querySelector('[data-chart-measure-diff]');
+        this.measureBarsEl = root.querySelector('[data-chart-measure-bars]');
+        this.measureDurationEl = root.querySelector('[data-chart-measure-duration]');
+        this.measureLevelsEl = root.querySelector('[data-chart-measure-levels]');
+        this.measureCloseBtn = root.querySelector('[data-chart-measure-close]');
         this.quickEditRect = null;
         this.quickEditKey = '';
         this.drawDockEl = root.querySelector('[data-chart-draw-dock]');
@@ -1846,6 +1855,7 @@ export class ChartWorkspace {
             notify: (message) => this.showDrawToast(message),
             onChange: (state) => this.syncDrawingToolbar(state),
             setChartInteraction: (enabled) => this.setChartInteraction(enabled),
+            onMeasureChange: (state) => this.updateMeasureHud(state),
             openProperties: () => this.openDrawingProperties(),
             openCanvasSettings: (point) => this.openCanvasSettings(point),
             setQuickEditAnchor: (rect) => this.positionQuickEdit(rect),
@@ -1867,6 +1877,7 @@ export class ChartWorkspace {
         this.quickEditPropsBtn?.addEventListener('click', () => this.openDrawingProperties());
         this.quickEditDuplicateBtn?.addEventListener('click', () => this.engine?.duplicateSelected());
         this.quickEditDeleteBtn?.addEventListener('click', () => this.engine?.deleteSelected());
+        this.measureCloseBtn?.addEventListener('click', () => this.engine?.cancelMeasure());
         this.scopeBtn?.addEventListener('click', () => this.engine.toggleScope());
         this.drawToggleBtn?.addEventListener('click', () => this.toggleDrawDock());
         this.drawDockScrollEl?.addEventListener('scroll', () => this.updateDrawDockScrollHint(), { passive: true });
@@ -3638,6 +3649,66 @@ export class ChartWorkspace {
             this.applyQuickEdit();
         };
         window.addEventListener('popup-closed', this.onPopupClosed);
+    }
+
+    updateMeasureHud(state) {
+        const hud = this.measureHudEl;
+
+        if (!hud) {
+            return;
+        }
+
+        if (!state) {
+            hud.classList.add('hidden');
+
+            return;
+        }
+
+        hud.classList.remove('hidden');
+
+        const phase = state.phase || 'origin';
+        const digits = Math.max(0, Number(state.digits ?? this.digits ?? 2));
+        const diff = Number(state.diff) || 0;
+        const sign = diff >= 0 ? '+' : '-';
+        const tone = diff >= 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-600 dark:text-rose-400';
+        const hasRange = phase !== 'origin';
+        const points = new Intl.NumberFormat('en-US').format(Math.round(Math.abs(Number(state.points) || 0)));
+
+        if (this.measurePhaseEl) {
+            this.measurePhaseEl.textContent = phase === 'origin' ? 'Origin locked' : phase === 'pinned' ? 'Pinned' : 'Live measure';
+        }
+
+        if (this.measurePctEl) {
+            this.measurePctEl.textContent = hasRange ? `${sign}${Math.abs(Number(state.pct) || 0).toFixed(2)}%` : '—';
+            this.measurePctEl.className = `text-xs font-black tabular-nums ${hasRange ? tone : 'text-slate-400 dark:text-slate-500'}`;
+        }
+
+        if (this.measurePointsEl) {
+            this.measurePointsEl.textContent = hasRange ? `${sign}${points} pts` : '';
+            this.measurePointsEl.className = `text-[10px] font-bold tabular-nums ${hasRange ? tone : 'text-slate-400 dark:text-slate-500'}`;
+        }
+
+        if (this.measureDiffEl) {
+            this.measureDiffEl.textContent = hasRange ? `${sign}${Math.abs(diff).toFixed(digits)}` : '';
+            this.measureDiffEl.className = `text-[10px] font-bold tabular-nums ${hasRange ? tone : 'text-slate-400 dark:text-slate-500'}`;
+        }
+
+        if (this.measureBarsEl) {
+            const bars = Math.max(0, Math.round(Number(state.bars) || 0));
+            this.measureBarsEl.textContent = hasRange ? `${bars} ${bars === 1 ? 'bar' : 'bars'}` : '';
+        }
+
+        if (this.measureDurationEl) {
+            this.measureDurationEl.textContent = hasRange ? formatDuration(state.seconds) : '';
+        }
+
+        if (this.measureLevelsEl) {
+            const describe = (point) => `${point.snap ? `${point.snap} ` : ''}${Number(point.price).toFixed(digits)}`;
+
+            this.measureLevelsEl.textContent = phase === 'origin'
+                ? `${describe(state.origin)} · drag or tap chart to set endpoint`
+                : `${describe(state.origin)} → ${describe(state.current)}`;
+        }
     }
 
     /**

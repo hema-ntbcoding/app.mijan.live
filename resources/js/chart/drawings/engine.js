@@ -527,7 +527,7 @@ export class DrawingEngine {
                 tool: 'price_range',
                 points: [this.measureDrag.origin, this.measureDrag.current],
                 settings: defaultSettings('price_range'),
-            }, env, { draft: true });
+            }, env, { draft: true, hideChip: true });
         }
     }
 
@@ -982,6 +982,28 @@ export class DrawingEngine {
             return;
         }
 
+        if (this.measureDrag && !this.measureDrag.pinned) {
+            if (this.isPanePoint(point)) {
+                const snapped = this.snapMeasurePoint(point.x, point.y, event.pointerType || 'mouse');
+
+                if (snapped) {
+                    event.preventDefault();
+                    event.stopPropagation();
+                    this.beginMeasureEndpointDrag(event, snapped);
+
+                    return;
+                }
+            }
+        }
+
+        if (this.measureDrag?.pinned && this.isMeasureEndpointHit(point, event)) {
+            event.preventDefault();
+            event.stopPropagation();
+            this.beginMeasureEndpointDrag(event, this.measureDrag.current);
+
+            return;
+        }
+
         const hit = this.hitTestAt(point.x, point.y, this.tolerance(event), this.handleTolerance(event));
 
         if (!hit) {
@@ -1267,7 +1289,11 @@ export class DrawingEngine {
     }
 
     beginPendingMeasure(event, point) {
-        if (this.pendingMeasure || this.measureDrag || this.drag || !this.isPanePoint(point)) {
+        if (this.pendingMeasure || this.drag || !this.isPanePoint(point)) {
+            return;
+        }
+
+        if (this.measureDrag && !this.measureDrag.pinned) {
             return;
         }
 
@@ -1279,6 +1305,7 @@ export class DrawingEngine {
 
         this.pendingMeasure = {
             pointerId: event.pointerId,
+            pointerType: event.pointerType || 'mouse',
             startX: point.x,
             startY: point.y,
             origin: dataPoint,
@@ -1294,15 +1321,193 @@ export class DrawingEngine {
 
             const pending = this.pendingMeasure;
 
-            if (!pending || this.measureDrag || this.destroyed) {
+            if (!pending || this.destroyed) {
+                return;
+            }
+
+            if (this.measureDrag && !this.measureDrag.pinned) {
                 return;
             }
 
             this.pendingMeasure = null;
-            this.measureDrag = { pointerId: pending.pointerId, origin: pending.origin, current: pending.origin };
+
+            const snapped = this.snapMeasurePoint(pending.startX, pending.startY, pending.pointerType) || pending.origin;
+
+            this.measureDrag = {
+                pointerId: pending.pointerId,
+                pointerType: pending.pointerType,
+                startX: pending.startX,
+                startY: pending.startY,
+                origin: { ...snapped },
+                current: { ...snapped },
+                dragging: true,
+                hasEndpoint: false,
+                pinned: false,
+            };
+
             this.host.setChartInteraction?.(false);
+            this.publishMeasureState();
             this.redraw();
         }, MEASURE_HOLD_MS);
+    }
+
+    snapMeasurePoint(x, y, pointerType = 'mouse') {
+        const dataPoint = this.toData(x, y);
+
+        if (!dataPoint) {
+            return null;
+        }
+
+        const candles = this.host.getCandles?.() || [];
+        const logical = this.mapper.xToLogical(x);
+
+        if (candles.length === 0 || logical === null) {
+            return { ...dataPoint, snap: null };
+        }
+
+        const index = Math.max(0, Math.min(candles.length - 1, Math.round(logical)));
+        const candle = candles[index];
+
+        if (!candle) {
+            return { ...dataPoint, snap: null };
+        }
+
+        const candleX = this.mapper.logicalToX(index);
+        const radiusX = pointerType === 'touch' ? 34 : 20;
+
+        if (candleX === null || Math.abs(x - candleX) > radiusX) {
+            return { ...dataPoint, snap: null };
+        }
+
+        const radiusY = pointerType === 'touch' ? 26 : 15;
+        const levels = [
+            ['Open', Number(candle.open)],
+            ['High', Number(candle.high)],
+            ['Low', Number(candle.low)],
+            ['Close', Number(candle.close)],
+        ];
+        let best = null;
+
+        for (const [label, price] of levels) {
+            if (!Number.isFinite(price)) {
+                continue;
+            }
+
+            const levelY = this.mapper.priceToY(price);
+
+            if (levelY === null) {
+                continue;
+            }
+
+            const distance = Math.abs(y - levelY);
+
+            if (distance <= radiusY && (!best || distance < best.distance)) {
+                best = { label, price, distance };
+            }
+        }
+
+        if (!best) {
+            return { ...dataPoint, snap: null };
+        }
+
+        return {
+            time: Math.round(Number(candle.time)),
+            price: best.price,
+            snap: best.label,
+        };
+    }
+
+    sameMeasurePoint(a, b) {
+        return !!a && !!b && Number(a.time) === Number(b.time) && Math.abs(Number(a.price) - Number(b.price)) < 1e-9;
+    }
+
+    publishMeasureState() {
+        const drag = this.measureDrag;
+
+        if (!drag) {
+            this.host.onMeasureChange?.(null);
+
+            return;
+        }
+
+        if (!drag.hasEndpoint) {
+            this.host.onMeasureChange?.({
+                phase: 'origin',
+                origin: drag.origin,
+                current: drag.origin,
+            });
+
+            return;
+        }
+
+        const origin = drag.origin;
+        const current = drag.current;
+        const diff = current.price - origin.price;
+        const pct = origin.price !== 0 ? (diff / origin.price) * 100 : 0;
+        const digits = Number(this.host.getDigits?.() ?? 2);
+        const pointSize = Math.pow(10, -Math.max(0, digits));
+        const points = pointSize > 0 ? Math.round(Math.abs(diff) / pointSize) : 0;
+        const logicalA = this.mapper.timeToLogical(origin.time);
+        const logicalB = this.mapper.timeToLogical(current.time);
+        const bars = logicalA === null || logicalB === null ? 0 : Math.max(0, Math.round(Math.abs(logicalB - logicalA)));
+
+        this.host.onMeasureChange?.({
+            phase: drag.pinned ? 'pinned' : 'dragging',
+            origin,
+            current,
+            diff,
+            pct,
+            points,
+            bars,
+            seconds: Math.abs(current.time - origin.time),
+            digits,
+        });
+    }
+
+    beginMeasureEndpointDrag(event, dataPoint) {
+        const drag = this.measureDrag;
+
+        if (!drag) {
+            return;
+        }
+
+        const point = this.localPoint(event);
+
+        drag.pointerId = event.pointerId;
+        drag.pointerType = event.pointerType || 'mouse';
+        drag.startX = point.x;
+        drag.startY = point.y;
+        drag.dragging = true;
+        drag.pinned = false;
+
+        if (dataPoint && !this.sameMeasurePoint(drag.origin, dataPoint)) {
+            drag.current = { ...dataPoint };
+            drag.hasEndpoint = true;
+        }
+
+        this.host.setChartInteraction?.(false);
+        window.addEventListener('pointermove', this.onWindowMove, true);
+        window.addEventListener('pointerup', this.onWindowUp, true);
+        window.addEventListener('pointercancel', this.onWindowCancel, true);
+        this.publishMeasureState();
+        this.redraw();
+    }
+
+    isMeasureEndpointHit(point, event) {
+        if (!this.measureDrag?.hasEndpoint) {
+            return false;
+        }
+
+        const x = this.mapper.timeToX(this.measureDrag.current.time);
+        const y = this.mapper.priceToY(this.measureDrag.current.price);
+
+        if (x === null || y === null) {
+            return false;
+        }
+
+        const tolerance = event?.pointerType === 'touch' ? 28 : 14;
+
+        return Math.hypot(point.x - x, point.y - y) <= tolerance;
     }
 
     handleMeasureMove(event) {
@@ -1325,49 +1530,65 @@ export class DrawingEngine {
 
         const drag = this.measureDrag;
 
-        if (!drag || event.pointerId !== drag.pointerId) {
+        if (!drag || !drag.dragging || event.pointerId !== drag.pointerId) {
             return;
         }
 
         const point = this.localPoint(event);
-        const dataPoint = this.toData(point.x, point.y);
 
-        if (!dataPoint) {
+        if (!drag.hasEndpoint && Math.hypot(point.x - drag.startX, point.y - drag.startY) < 6) {
+            return;
+        }
+
+        const snapped = this.snapMeasurePoint(point.x, point.y, event.pointerType || drag.pointerType);
+
+        if (!snapped) {
             return;
         }
 
         event.preventDefault?.();
-        drag.current = dataPoint;
+        drag.current = { ...snapped };
+
+        if (!this.sameMeasurePoint(drag.origin, drag.current)) {
+            drag.hasEndpoint = true;
+        }
+
+        this.publishMeasureState();
         this.redraw();
     }
 
     handleMeasureEnd(event) {
         const pending = this.pendingMeasure;
+
+        if (pending) {
+            if (event?.pointerId === undefined || event.pointerId === pending.pointerId) {
+                this.clearPendingMeasure();
+            }
+
+            return;
+        }
+
         const drag = this.measureDrag;
 
-        if (!pending && !drag) {
+        if (!drag || !drag.dragging) {
             return;
         }
 
-        if (pending && event?.pointerId !== undefined && event.pointerId !== pending.pointerId) {
+        if (event?.pointerId !== undefined && event.pointerId !== drag.pointerId) {
             return;
         }
 
-        if (drag && event?.pointerId !== undefined && event.pointerId !== drag.pointerId) {
-            return;
-        }
+        drag.dragging = false;
+        drag.pointerId = null;
 
-        const wasActive = !!drag;
-
-        this.clearMeasureHoldTimer();
-        this.pendingMeasure = null;
-        this.measureDrag = null;
-        this.detachWindowDrag();
-
-        if (wasActive) {
+        if (drag.hasEndpoint) {
+            drag.pinned = true;
             this.host.setChartInteraction?.(true);
-            this.redraw();
+            this.detachWindowDrag();
         }
+
+        this.publishMeasureState();
+        this.redraw();
     }
 
     clearMeasureHoldTimer() {
@@ -1385,25 +1606,26 @@ export class DrawingEngine {
         this.clearMeasureHoldTimer();
         this.pendingMeasure = null;
 
-        if (!this.drag && !this.measureDrag) {
+        if (!this.drag && !this.measureDrag?.dragging) {
             this.detachWindowDrag();
         }
     }
 
     cancelMeasure() {
-        if (!this.pendingMeasure && !this.measureDrag && this.measureHoldTimer === null) {
+        const hadMeasure = !!this.measureDrag;
+
+        if (!this.pendingMeasure && !hadMeasure && this.measureHoldTimer === null) {
             return;
         }
-
-        const wasActive = !!this.measureDrag;
 
         this.clearMeasureHoldTimer();
         this.pendingMeasure = null;
         this.measureDrag = null;
         this.detachWindowDrag();
 
-        if (wasActive) {
+        if (hadMeasure) {
             this.host.setChartInteraction?.(true);
+            this.publishMeasureState();
             this.redraw();
         }
     }
