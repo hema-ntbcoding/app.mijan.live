@@ -373,7 +373,8 @@ export class ChartWorkspace {
                 vertLine: { color: p.crosshair, width: 1, style: LineStyle.Dashed, labelBackgroundColor: p.label },
                 horzLine: { color: p.crosshair, width: 1, style: LineStyle.Dashed, labelBackgroundColor: p.label },
             },
-            handleScroll: { mouseWheel: true, pressedMouseMove: true, horzTouchDrag: true, vertTouchDrag: this.freeScale },
+            // vertTouchDrag must stay on: the library treats vertical drags on the price axis as page scroll otherwise.
+            handleScroll: { mouseWheel: true, pressedMouseMove: true, horzTouchDrag: true, vertTouchDrag: true },
             handleScale: { axisPressedMouseMove: { time: true, price: true }, mouseWheel: true, pinch: true },
             localization: { priceFormatter: (price) => price.toFixed(this.digits) },
         });
@@ -2629,7 +2630,7 @@ export class ChartWorkspace {
         }
 
         this.chart.applyOptions({
-            handleScroll: { mouseWheel: true, pressedMouseMove: true, horzTouchDrag: true, vertTouchDrag: this.freeScale },
+            handleScroll: { mouseWheel: true, pressedMouseMove: true, horzTouchDrag: true, vertTouchDrag: true },
             handleScale: { axisPressedMouseMove: { time: true, price: true }, mouseWheel: true, pinch: true },
         });
     }
