@@ -231,12 +231,22 @@
                 <input data-chart-text-editor type="text" maxlength="200" placeholder="Type note…" aria-label="Drawing text note"
                        class="absolute z-30 hidden h-7 w-48 rounded-md border border-blue-500 bg-white px-2 text-xs font-semibold text-slate-800 shadow-lg ring-2 ring-blue-500/25 outline-none dark:bg-slate-800 dark:text-slate-100" />
 
-                {{-- Floating "Edit" pill — always bottom-centre of the chart while a drawing is selected (opens the properties side panel) --}}
-                <button type="button" data-chart-quick-edit title="Edit drawing properties" aria-label="Edit drawing properties"
-                        class="chart-quick-edit absolute z-30 hidden h-7 cursor-pointer items-center gap-1 rounded-full border border-slate-200 bg-white px-2.5 text-[11px] font-bold text-slate-700 shadow-lg transition hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100 dark:hover:bg-slate-800">
-                    <svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 8h9M16.5 8H21M3 16h4.5M12 16h9" /><circle cx="14.25" cy="8" r="2.1" /><circle cx="9.75" cy="16" r="2.1" /></svg>
-                    <span>Edit</span>
-                </button>
+                {{-- Floating drawing actions pill — always bottom-centre of the chart while a drawing is selected --}}
+                <div data-chart-quick-edit role="group" aria-label="Drawing actions"
+                     class="chart-quick-edit absolute z-30 hidden h-8 items-center gap-0.5 rounded-full border border-slate-200 bg-white p-0.5 shadow-lg dark:border-slate-700 dark:bg-slate-900">
+                    <button type="button" data-chart-quick-edit-properties title="Edit drawing settings" aria-label="Edit drawing settings"
+                            class="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-full text-slate-600 transition hover:bg-slate-100 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-slate-50">
+                        <svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 8h9M16.5 8H21M3 16h4.5M12 16h9" /><circle cx="14.25" cy="8" r="2.1" /><circle cx="9.75" cy="16" r="2.1" /></svg>
+                    </button>
+                    <button type="button" data-chart-quick-edit-duplicate title="Duplicate drawing" aria-label="Duplicate drawing"
+                            class="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-full text-slate-600 transition hover:bg-slate-100 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-slate-50">
+                        <svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2" /><path d="M5 15h-.2A1.8 1.8 0 0 1 3 13.2V4.8A1.8 1.8 0 0 1 4.8 3h8.4A1.8 1.8 0 0 1 15 4.8V5" /></svg>
+                    </button>
+                    <button type="button" data-chart-quick-edit-delete title="Delete drawing" aria-label="Delete drawing"
+                            class="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-full text-rose-500 transition hover:bg-rose-50 hover:text-rose-600 dark:text-rose-400 dark:hover:bg-rose-500/15 dark:hover:text-rose-300">
+                        <svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16" /><path d="M9 7V4.8A.8.8 0 0 1 9.8 4h4.4a.8.8 0 0 1 .8.8V7" /><path d="M6 7l.8 12.2A1.8 1.8 0 0 0 8.6 21h6.8a1.8 1.8 0 0 0 1.8-1.8L18 7" /><path d="M10 11v6M14 11v6" /></svg>
+                    </button>
+                </div>
 
                 @if ($aiBotAllowed ?? true)
                     @include('livewire.common.chart.partials.ai-prompt')

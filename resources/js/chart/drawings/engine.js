@@ -1695,6 +1695,62 @@ export class DrawingEngine {
         this.removeDrawing(drawing, true);
     }
 
+    duplicateSelected() {
+        const drawing = this.selected;
+
+        if (!drawing) {
+            return null;
+        }
+
+        this.closeTextEditor(true);
+        this.cancelDraft(false);
+        this.cancelDrag();
+        this.settingsPreview = null;
+
+        return this.createDrawing(drawing.tool, this.duplicatePoints(drawing.points), { ...drawing.settings }, {
+            timeframe: drawing.timeframe,
+            source: 'user',
+            group_id: null,
+            label: drawing.label,
+        });
+    }
+
+    duplicatePoints(points) {
+        const anchor = points[0];
+
+        if (!anchor) {
+            return [];
+        }
+
+        const x = this.mapper.timeToX(anchor.time);
+        const y = this.mapper.priceToY(anchor.price);
+        const originLogical = this.mapper.timeToLogical(anchor.time);
+        let deltaLogical = 0;
+        let deltaPrice = 0;
+
+        if (x !== null && y !== null && originLogical !== null) {
+            const shiftedLogical = this.mapper.xToLogical(x + 18);
+            const shiftedPrice = this.mapper.yToPrice(y + 18);
+
+            if (shiftedLogical !== null && shiftedPrice !== null) {
+                deltaLogical = shiftedLogical - originLogical;
+                deltaPrice = shiftedPrice - anchor.price;
+            }
+        }
+
+        const decimals = this.priceDecimals();
+
+        return points.map((point) => {
+            const logical = this.mapper.timeToLogical(point.time);
+            const shiftedTime = logical !== null && deltaLogical ? this.mapper.logicalToTime(logical + deltaLogical) : point.time;
+
+            return {
+                time: Math.round(shiftedTime ?? point.time),
+                price: Number(Math.max(1e-9, point.price + deltaPrice).toFixed(decimals)),
+            };
+        });
+    }
+
     /**
      * Removes every drawing on the instrument as one undoable action (Ctrl+Z brings them all back).
      */

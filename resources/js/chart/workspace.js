@@ -172,7 +172,10 @@ export class ChartWorkspace {
         this.drawHintEl = root.querySelector('[data-chart-draw-hint]');
         this.drawToastEl = root.querySelector('[data-chart-draw-toast]');
         this.textEditorEl = root.querySelector('[data-chart-text-editor]');
-        this.quickEditBtn = root.querySelector('[data-chart-quick-edit]');
+        this.quickEditBar = root.querySelector('[data-chart-quick-edit]');
+        this.quickEditPropsBtn = root.querySelector('[data-chart-quick-edit-properties]');
+        this.quickEditDuplicateBtn = root.querySelector('[data-chart-quick-edit-duplicate]');
+        this.quickEditDeleteBtn = root.querySelector('[data-chart-quick-edit-delete]');
         this.quickEditRect = null;
         this.quickEditKey = '';
         this.drawDockEl = root.querySelector('[data-chart-draw-dock]');
@@ -1859,7 +1862,9 @@ export class ChartWorkspace {
         this.redoBtn?.addEventListener('click', () => this.engine.redo());
         this.deleteBtn?.addEventListener('click', () => this.engine.deleteAll());
         this.propsBtn?.addEventListener('click', () => this.openDrawingProperties());
-        this.quickEditBtn?.addEventListener('click', () => this.openDrawingProperties());
+        this.quickEditPropsBtn?.addEventListener('click', () => this.openDrawingProperties());
+        this.quickEditDuplicateBtn?.addEventListener('click', () => this.engine?.duplicateSelected());
+        this.quickEditDeleteBtn?.addEventListener('click', () => this.engine?.deleteSelected());
         this.scopeBtn?.addEventListener('click', () => this.engine.toggleScope());
         this.drawToggleBtn?.addEventListener('click', () => this.toggleDrawDock());
         this.drawDockScrollEl?.addEventListener('scroll', () => this.updateDrawDockScrollHint(), { passive: true });
@@ -3634,9 +3639,9 @@ export class ChartWorkspace {
     }
 
     /**
-     * Floating "Edit" pill for the selected drawing. Its anchor only signals that something
-     * is selected — the pill itself always sits at the bottom centre of the chart, so it
-     * shows up in the same spot for every tool instead of chasing the drawing around.
+     * Floating drawing-actions pill for the selected drawing. Its anchor only signals that
+     * something is selected — the pill itself always sits at the bottom centre of the chart,
+     * so it shows up in the same spot for every tool instead of chasing the drawing around.
      */
     positionQuickEdit(rect) {
         this.quickEditRect = rect;
@@ -3644,14 +3649,14 @@ export class ChartWorkspace {
     }
 
     applyQuickEdit() {
-        const btn = this.quickEditBtn;
+        const bar = this.quickEditBar;
 
-        if (!btn) {
+        if (!bar) {
             return;
         }
 
         const hidden = !this.quickEditRect || this.propsOpen;
-        const wrap = btn.parentElement;
+        const wrap = bar.parentElement;
         const key = hidden ? '' : `${wrap.clientWidth}x${wrap.clientHeight}`;
 
         if (key === this.quickEditKey) {
@@ -3661,32 +3666,32 @@ export class ChartWorkspace {
         this.quickEditKey = key;
 
         if (hidden) {
-            btn.classList.add('hidden');
-            btn.classList.remove('flex');
+            bar.classList.add('hidden');
+            bar.classList.remove('flex');
 
             return;
         }
 
-        btn.classList.remove('hidden');
-        btn.classList.add('flex');
+        bar.classList.remove('hidden');
+        bar.classList.add('flex');
         this.placeQuickEdit();
     }
 
     placeQuickEdit() {
-        const btn = this.quickEditBtn;
+        const bar = this.quickEditBar;
 
-        if (!btn) {
+        if (!bar) {
             return;
         }
 
-        const wrapRect = btn.parentElement.getBoundingClientRect();
-        const width = btn.offsetWidth || 56;
-        const height = btn.offsetHeight || 28;
+        const wrapRect = bar.parentElement.getBoundingClientRect();
+        const width = bar.offsetWidth || 92;
+        const height = bar.offsetHeight || 32;
         const axisHeight = this.chart?.timeScale?.().height?.() || 28;
         let left = (wrapRect.width - width) / 2;
         let top = wrapRect.height - height - axisHeight - 8;
 
-        // Narrow screens: the bottom-centre Edit pill would sit on top of the view controls — lift it above them.
+        // Narrow screens: the bottom-centre actions pill would sit on top of the view controls — lift it above them.
         const controlsRect = this.viewControlsEl?.getBoundingClientRect();
 
         if (controlsRect && controlsRect.width > 0) {
@@ -3699,8 +3704,8 @@ export class ChartWorkspace {
             }
         }
 
-        btn.style.left = `${Math.round(Math.max(4, Math.min(left, Math.max(4, wrapRect.width - width - 4))))}px`;
-        btn.style.top = `${Math.round(Math.max(4, top))}px`;
+        bar.style.left = `${Math.round(Math.max(4, Math.min(left, Math.max(4, wrapRect.width - width - 4))))}px`;
+        bar.style.top = `${Math.round(Math.max(4, top))}px`;
     }
 
     openDrawingProperties() {
