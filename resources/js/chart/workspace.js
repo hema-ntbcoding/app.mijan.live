@@ -129,6 +129,9 @@ export class ChartWorkspace {
     constructor(root) {
         this.root = root;
         this.config = JSON.parse(root.dataset.chartConfig || '{}');
+        this.specialFeatures = Array.isArray(this.config.special_features)
+            ? this.config.special_features.map(String)
+            : null;
         this.dataUrl = this.config.dataUrl || '/chart/data/candles';
         this.liveUrl = this.config.liveUrl || '/chart/data/live';
         this.replayUrl = this.config.replayUrl || '/chart/data/replay';
@@ -445,6 +448,7 @@ export class ChartWorkspace {
         this.initFvg();
         this.initBlocks();
         this.initReplay();
+        this.applySpecialFeatureAccess();
         this.initDrawingProperties();
         this.initCanvasSettings();
         this.initInstrumentPicker();
@@ -2047,6 +2051,15 @@ export class ChartWorkspace {
     }
 
     initReplay() {
+        if (!this.isFeatureAllowed('replay')) {
+            if (this.replayToggleBtn) {
+                this.replayToggleBtn.style.display = 'none';
+                this.replayToggleBtn.setAttribute('aria-hidden', 'true');
+            }
+
+            return;
+        }
+
         this.replayToggleBtn?.addEventListener('click', () => this.openReplayPopup());
         this.replayStartBtn?.addEventListener('click', () => this.startReplayFromInput());
         this.replayPlayBtn?.addEventListener('click', () => this.toggleReplayPlayback());
@@ -2161,6 +2174,10 @@ export class ChartWorkspace {
     }
 
     openReplayPopup() {
+        if (!this.isFeatureAllowed('replay')) {
+            return;
+        }
+
         const store = window.Alpine?.store?.('popup');
 
         if (!store) {
@@ -2293,6 +2310,10 @@ export class ChartWorkspace {
     }
 
     async startReplayFromInput() {
+        if (!this.isFeatureAllowed('replay')) {
+            return;
+        }
+
         this.hideReplayError();
 
         const picked = this.epochFromReplayInput(this.replayAtInput?.value);
@@ -2485,7 +2506,7 @@ export class ChartWorkspace {
     }
 
     playReplay() {
-        if (!this.replayState.active || this.replayState.atEnd) {
+        if (!this.isFeatureAllowed('replay') || !this.replayState.active || this.replayState.atEnd) {
             return;
         }
 
@@ -3234,8 +3255,43 @@ export class ChartWorkspace {
         return this.loadInitial();
     }
 
+    isFeatureAllowed(feature) {
+        return this.specialFeatures === null || this.specialFeatures.includes(feature);
+    }
+
+    applySpecialFeatureAccess() {
+        const featureButtons = [
+            ['levels', this.levelsToggleBtn],
+            ['fvg', this.fvgToggleBtn],
+            ['blocks', this.blocksToggleBtn],
+            ['replay', this.replayToggleBtn],
+        ];
+
+        featureButtons.forEach(([feature, button]) => {
+            if (!button) {
+                return;
+            }
+
+            const allowed = this.isFeatureAllowed(feature);
+            button.style.display = allowed ? '' : 'none';
+            button.setAttribute('aria-hidden', allowed ? 'false' : 'true');
+        });
+
+        if (this.toolbarIndicatorsEl) {
+            this.toolbarIndicatorsEl.style.display = featureButtons.some(([feature]) => this.isFeatureAllowed(feature))
+                ? ''
+                : 'none';
+        }
+
+        window.requestAnimationFrame(() => this.updateToolbarScroll());
+    }
+
     initLevels() {
         this.levelsState = this.loadLevelsSettings();
+
+        if (!this.isFeatureAllowed('levels')) {
+            this.levelsState = normalizeSwingLevelSettings({ ...this.levelsState, enabled: false });
+        }
 
         this.levelsToggleBtn?.addEventListener('click', () => this.openLevelsPopup());
 
@@ -3340,6 +3396,10 @@ export class ChartWorkspace {
     }
 
     openLevelsPopup() {
+        if (!this.isFeatureAllowed('levels')) {
+            return;
+        }
+
         const store = window.Alpine?.store?.('popup');
 
         if (!store) {
@@ -3472,7 +3532,7 @@ export class ChartWorkspace {
     }
 
     applyLevelsToChart() {
-        const enabled = this.levelsState?.enabled !== false;
+        const enabled = this.isFeatureAllowed('levels') && this.levelsState?.enabled !== false;
 
         this.levelsToggleBtn?.classList.toggle('is-active', enabled);
         this.levelsToggleBtn?.setAttribute('aria-pressed', enabled ? 'true' : 'false');
@@ -3481,11 +3541,17 @@ export class ChartWorkspace {
     }
 
     refreshSwingLevels() {
-        this.swingLevels = this.levelsState?.enabled !== false ? computeSwingLevels(this.candles, 5000) : [];
+        this.swingLevels = this.isFeatureAllowed('levels') && this.levelsState?.enabled !== false
+            ? computeSwingLevels(this.candles, 5000)
+            : [];
         this.applyLevelsToChart();
     }
     initFvg() {
         this.fvgState = this.loadFvgSettings();
+
+        if (!this.isFeatureAllowed('fvg')) {
+            this.fvgState = normalizeFvgSettings({ ...this.fvgState, enabled: false });
+        }
 
         this.fvgToggleBtn?.addEventListener('click', () => this.openFvgPopup());
 
@@ -3588,6 +3654,10 @@ export class ChartWorkspace {
     }
 
     openFvgPopup() {
+        if (!this.isFeatureAllowed('fvg')) {
+            return;
+        }
+
         const store = window.Alpine?.store?.('popup');
 
         if (!store) {
@@ -3720,7 +3790,7 @@ export class ChartWorkspace {
     }
 
     applyFvgToChart() {
-        const enabled = this.fvgState?.enabled !== false;
+        const enabled = this.isFeatureAllowed('fvg') && this.fvgState?.enabled !== false;
 
         this.fvgToggleBtn?.classList.toggle('is-active', enabled);
         this.fvgToggleBtn?.setAttribute('aria-pressed', enabled ? 'true' : 'false');
@@ -3729,12 +3799,18 @@ export class ChartWorkspace {
     }
 
     refreshFvgZones() {
-        this.fvgZones = this.fvgState?.enabled !== false ? computeFvgZones(this.candles, 1000) : [];
+        this.fvgZones = this.isFeatureAllowed('fvg') && this.fvgState?.enabled !== false
+            ? computeFvgZones(this.candles, 1000)
+            : [];
         this.applyFvgToChart();
     }
 
     initBlocks() {
         this.blocksState = this.loadBlocksSettings();
+
+        if (!this.isFeatureAllowed('blocks')) {
+            this.blocksState = normalizeBlockSettings({ ...this.blocksState, enabled: false });
+        }
 
         this.blocksToggleBtn?.addEventListener('click', () => this.openBlocksPopup());
 
@@ -3848,6 +3924,10 @@ export class ChartWorkspace {
     }
 
     openBlocksPopup() {
+        if (!this.isFeatureAllowed('blocks')) {
+            return;
+        }
+
         const store = window.Alpine?.store?.('popup');
 
         if (!store) {
@@ -3980,7 +4060,7 @@ export class ChartWorkspace {
     }
 
     applyBlocksToChart() {
-        const enabled = this.blocksState?.enabled === true;
+        const enabled = this.isFeatureAllowed('blocks') && this.blocksState?.enabled === true;
 
         this.blocksToggleBtn?.classList.toggle('is-active', enabled);
         this.blocksToggleBtn?.setAttribute('aria-pressed', enabled ? 'true' : 'false');
@@ -3989,7 +4069,9 @@ export class ChartWorkspace {
     }
 
     refreshBlockZones() {
-        this.blockZones = this.blocksState?.enabled === true ? computeBlockZones(this.candles, 1000) : [];
+        this.blockZones = this.isFeatureAllowed('blocks') && this.blocksState?.enabled === true
+            ? computeBlockZones(this.candles, 1000)
+            : [];
         this.applyBlocksToChart();
     }
 

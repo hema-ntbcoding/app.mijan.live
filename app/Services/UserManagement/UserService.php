@@ -3,6 +3,7 @@
 namespace App\Services\UserManagement;
 
 use App\Enums\MarketType;
+use App\Enums\SpecialFeature;
 use App\Models\User;
 use App\Services\Geo\TimezoneService;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
@@ -246,6 +247,59 @@ class UserService
     {
         Gate::forUser($actor)->authorize('update', $target);
 
+        $selected = $this->validatedMarketTypes($marketTypes);
+
+        $target->market_access = $selected;
+        $target->save();
+
+        return $selected;
+    }
+
+    /**
+     * Replace the special chart features a trader can access. An empty list hides every special feature.
+     *
+     * @param  array<int, mixed>  $features
+     * @return array<int, string>
+     */
+    public function updateFeatureAccess(User $target, array $features, User $actor): array
+    {
+        Gate::forUser($actor)->authorize('update', $target);
+
+        $selected = $this->validatedFeatures($features);
+
+        $target->feature_access = $selected;
+        $target->save();
+
+        return $selected;
+    }
+
+    /**
+     * Replace both market-type access and special feature access atomically.
+     *
+     * @param  array<int, mixed>  $marketTypes
+     * @param  array<int, mixed>  $features
+     * @return array{markets: array<int, string>, features: array<int, string>}
+     */
+    public function updatePermissions(User $target, array $marketTypes, array $features, User $actor): array
+    {
+        Gate::forUser($actor)->authorize('update', $target);
+
+        $markets = $this->validatedMarketTypes($marketTypes);
+        $selectedFeatures = $this->validatedFeatures($features);
+
+        $target->market_access = $markets;
+        $target->feature_access = $selectedFeatures;
+        $target->save();
+
+        return ['markets' => $markets, 'features' => $selectedFeatures];
+    }
+
+    /**
+     * @param  array<int, mixed>  $marketTypes
+     * @return array<int, string>
+     */
+    protected function validatedMarketTypes(array $marketTypes): array
+    {
         $allowed = MarketType::values();
         $submitted = [];
 
@@ -257,12 +311,27 @@ class UserService
             $submitted[] = $marketType;
         }
 
-        $selected = array_values(array_intersect($allowed, array_unique($submitted)));
+        return array_values(array_intersect($allowed, array_unique($submitted)));
+    }
 
-        $target->market_access = $selected;
-        $target->save();
+    /**
+     * @param  array<int, mixed>  $features
+     * @return array<int, string>
+     */
+    protected function validatedFeatures(array $features): array
+    {
+        $allowed = SpecialFeature::values();
+        $submitted = [];
 
-        return $selected;
+        foreach ($features as $feature) {
+            if (! is_string($feature) || ! in_array($feature, $allowed, true)) {
+                throw ValidationException::withMessages(['feature_access' => 'Invalid special feature selected.']);
+            }
+
+            $submitted[] = $feature;
+        }
+
+        return array_values(array_intersect($allowed, array_unique($submitted)));
     }
 
     /**

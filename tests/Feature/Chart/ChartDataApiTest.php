@@ -4,6 +4,7 @@ namespace Tests\Feature\Chart;
 
 use App\Enums\BidAskSource;
 use App\Enums\MarketType;
+use App\Enums\SpecialFeature;
 use App\Models\ChartDataset;
 use App\Models\MarketCandle;
 use App\Models\MarketQuote;
@@ -564,6 +565,61 @@ class ChartDataApiTest extends TestCase
             'instrument' => 'symbol:'.$xau->id,
             'timeframe' => '1m',
         ]))->assertStatus(422)->assertJsonValidationErrors('timeframe');
+    }
+
+    public function test_feature_access_controls_chart_config_and_special_endpoints(): void
+    {
+        $btc = $this->btc();
+        $start = $this->seedRecentMinutes($btc, 10);
+        $service = app(ChartDataService::class);
+
+        $base = [
+            'instrument' => 'symbol:'.$btc->id,
+            'timeframe' => '1m',
+        ];
+        $replay = [
+            ...$base,
+            'as_of' => $start->addMinutes(10)->getTimestamp(),
+            'limit' => 2,
+        ];
+
+        $trader = User::factory()->create(['feature_access' => ['levels', 'replay']]);
+
+        $this->assertSame(['levels', 'replay'], $service->chartConfig($trader)['special_features']);
+        $this->assertTrue($trader->canAccessFeature('levels'));
+        $this->assertFalse($trader->canAccessFeature('blocks'));
+
+        $this->actingAs($trader)->getJson(route('chart.data.levels', $base))->assertOk();
+        $this->actingAs($trader)->getJson(route('chart.data.fvg', $base))->assertForbidden();
+        $this->actingAs($trader)->getJson(route('chart.data.blocks', $base))->assertForbidden();
+        $this->actingAs($trader)->getJson(route('chart.data.replay', $replay))->assertOk();
+        $this->actingAs($trader)->getJson(route('chart.data.replay.bounds', $base))->assertOk();
+
+        $trader->update(['feature_access' => ['fvg', 'blocks']]);
+
+        $this->assertSame(['fvg', 'blocks'], $service->chartConfig($trader)['special_features']);
+        $this->actingAs($trader)->getJson(route('chart.data.levels', $base))->assertForbidden();
+        $this->actingAs($trader)->getJson(route('chart.data.fvg', $base))->assertOk();
+        $this->actingAs($trader)->getJson(route('chart.data.blocks', $base))->assertOk();
+        $this->actingAs($trader)->getJson(route('chart.data.replay', $replay))->assertForbidden();
+        $this->actingAs($trader)->getJson(route('chart.data.replay.bounds', $base))->assertForbidden();
+
+        $none = User::factory()->create(['feature_access' => []]);
+
+        $this->assertSame([], $service->chartConfig($none)['special_features']);
+        $this->actingAs($none)->getJson(route('chart.data.levels', $base))->assertForbidden();
+        $this->actingAs($none)->getJson(route('chart.data.fvg', $base))->assertForbidden();
+        $this->actingAs($none)->getJson(route('chart.data.blocks', $base))->assertForbidden();
+        $this->actingAs($none)->getJson(route('chart.data.replay', $replay))->assertForbidden();
+
+        $admin = User::factory()->admin()->create(['feature_access' => []]);
+
+        $this->assertSame(SpecialFeature::values(), $admin->allowedFeatures());
+        $this->assertSame(SpecialFeature::values(), $service->chartConfig($admin)['special_features']);
+        $this->actingAs($admin)->getJson(route('chart.data.levels', $base))->assertOk();
+        $this->actingAs($admin)->getJson(route('chart.data.fvg', $base))->assertOk();
+        $this->actingAs($admin)->getJson(route('chart.data.blocks', $base))->assertOk();
+        $this->actingAs($admin)->getJson(route('chart.data.replay.bounds', $base))->assertOk();
     }
 
     public function test_market_access_with_no_allowed_types_returns_empty_chart_config(): void

@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Chart;
 
+use App\Enums\SpecialFeature;
 use App\Http\Controllers\Controller;
 use App\Services\Chart\BlockZonesService;
 use App\Services\Chart\ChartDataService;
@@ -75,6 +76,8 @@ class ChartDataController extends Controller
 
     public function replay(Request $request, ChartDataService $service): JsonResponse
     {
+        $this->ensureFeature($request, SpecialFeature::Replay);
+
         $data = $request->validate([
             'instrument' => ['required', 'string', 'max:40'],
             'timeframe' => ['required', 'string', 'max:8'],
@@ -107,6 +110,8 @@ class ChartDataController extends Controller
 
     public function replayBounds(Request $request, ChartDataService $service): JsonResponse
     {
+        $this->ensureFeature($request, SpecialFeature::Replay);
+
         $data = $request->validate([
             'instrument' => ['required', 'string', 'max:40'],
         ]);
@@ -122,6 +127,8 @@ class ChartDataController extends Controller
 
     public function levels(Request $request, ChartDataService $service, SwingLevelsService $swingLevels): JsonResponse
     {
+        $this->ensureFeature($request, SpecialFeature::Levels);
+
         $data = $request->validate([
             'instrument' => ['required', 'string', 'max:40'],
             'timeframe' => ['required', 'string', 'max:8'],
@@ -155,6 +162,8 @@ class ChartDataController extends Controller
 
     public function fvg(Request $request, ChartDataService $service, FvgZonesService $fvgZones): JsonResponse
     {
+        $this->ensureFeature($request, SpecialFeature::Fvg);
+
         $data = $request->validate([
             'instrument' => ['required', 'string', 'max:40'],
             'timeframe' => ['required', 'string', 'max:8'],
@@ -188,6 +197,8 @@ class ChartDataController extends Controller
 
     public function blocks(Request $request, ChartDataService $service, BlockZonesService $blockZones): JsonResponse
     {
+        $this->ensureFeature($request, SpecialFeature::Blocks);
+
         $data = $request->validate([
             'instrument' => ['required', 'string', 'max:40'],
             'timeframe' => ['required', 'string', 'max:8'],
@@ -247,6 +258,15 @@ class ChartDataController extends Controller
         }
 
         return response()->json($payload);
+    }
+
+    protected function ensureFeature(Request $request, SpecialFeature $feature): void
+    {
+        $user = $request->user();
+
+        if ($user && ! $user->canAccessFeature($feature->value)) {
+            abort(403, "{$feature->label()} feature is not enabled for this account.");
+        }
     }
 
     protected function parseTimestamp(mixed $value): ?CarbonImmutable

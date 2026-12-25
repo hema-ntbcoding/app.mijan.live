@@ -192,33 +192,40 @@
                             </div>
                         </x-table.td>
 
-                        {{-- 8. Market type access --}}
+                        {{-- 8. Permissions: market types + special chart features --}}
                         <x-table.td align="left">
                             @php
                                 $recordMarketTypes = $record->allowedMarketTypes();
                                 $recordMarketCount = count($recordMarketTypes);
                                 $recordAllMarkets = $recordMarketCount === $marketTypesTotal;
                                 $recordNoMarkets = $recordMarketCount === 0;
-                                $marketLabels = array_map(fn (string $value) => \App\Enums\MarketType::from($value)->label(), $recordMarketTypes);
-                                $marketPreview = implode(' · ', array_slice($marketLabels, 0, 2)).($recordMarketCount > 2 ? ' +'.($recordMarketCount - 2) : '');
+                                $recordFeatures = $record->allowedFeatures();
+                                $recordFeatureCount = count($recordFeatures);
+                                $recordAllFeatures = $recordFeatureCount === $featuresTotal;
+                                $recordNoFeatures = $recordFeatureCount === 0;
+                                $recordFullAccess = $recordAllMarkets && $recordAllFeatures;
+                                $recordNoAccess = $recordNoMarkets && $recordNoFeatures;
                             @endphp
                             <button type="button"
-                                    wire:click="openMarketAccess({{ $record->id }})"
+                                    wire:click="openPermissions({{ $record->id }})"
                                     wire:key="market-access-{{ $tableInstanceId }}-{{ $record->id }}"
+                                    data-trader-permissions="{{ $record->id }}"
                                     data-trader-markets="{{ $record->id }}"
                                     data-market-count="{{ $recordMarketCount }}"
                                     data-market-total="{{ $marketTypesTotal }}"
-                                    title="Manage market types for {{ $record->full_name }}"
-                                    class="group inline-flex min-w-[124px] max-w-[168px] items-center gap-2 rounded-xl border px-2.5 py-1.5 text-left transition {{ $recordAllMarkets ? 'border-emerald-200 bg-emerald-50/70 hover:border-emerald-300 hover:bg-emerald-50 dark:border-emerald-500/25 dark:bg-emerald-500/10 dark:hover:bg-emerald-500/15' : ($recordNoMarkets ? 'border-rose-200 bg-rose-50/70 hover:border-rose-300 hover:bg-rose-50 dark:border-rose-500/25 dark:bg-rose-500/10 dark:hover:bg-rose-500/15' : 'border-indigo-200 bg-indigo-50/70 hover:border-indigo-300 hover:bg-indigo-50 dark:border-indigo-500/25 dark:bg-indigo-500/10 dark:hover:bg-indigo-500/15') }}">
-                                <span class="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg {{ $recordAllMarkets ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400' : ($recordNoMarkets ? 'bg-rose-500/15 text-rose-600 dark:text-rose-400' : 'bg-indigo-500/15 text-indigo-600 dark:text-indigo-400') }}">
-                                    <x-heroicon-o-squares-2x2 class="h-4 w-4" />
+                                    data-feature-count="{{ $recordFeatureCount }}"
+                                    data-feature-total="{{ $featuresTotal }}"
+                                    title="Manage market types and special features for {{ $record->full_name }}"
+                                    class="group inline-flex min-w-[136px] max-w-[184px] items-center gap-2 rounded-xl border px-2.5 py-1.5 text-left transition {{ $recordFullAccess ? 'border-emerald-200 bg-emerald-50/70 hover:border-emerald-300 hover:bg-emerald-50 dark:border-emerald-500/25 dark:bg-emerald-500/10 dark:hover:bg-emerald-500/15' : ($recordNoAccess ? 'border-rose-200 bg-rose-50/70 hover:border-rose-300 hover:bg-rose-50 dark:border-rose-500/25 dark:bg-rose-500/10 dark:hover:bg-rose-500/15' : 'border-indigo-200 bg-indigo-50/70 hover:border-indigo-300 hover:bg-indigo-50 dark:border-indigo-500/25 dark:bg-indigo-500/10 dark:hover:bg-indigo-500/15') }}">
+                                <span class="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg {{ $recordFullAccess ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400' : ($recordNoAccess ? 'bg-rose-500/15 text-rose-600 dark:text-rose-400' : 'bg-indigo-500/15 text-indigo-600 dark:text-indigo-400') }}">
+                                    <x-heroicon-o-shield-check class="h-4 w-4" />
                                 </span>
                                 <span class="flex min-w-0 flex-1 flex-col">
-                                    <span class="truncate text-[11px] font-black leading-tight {{ $recordAllMarkets ? 'text-emerald-700 dark:text-emerald-300' : ($recordNoMarkets ? 'text-rose-700 dark:text-rose-300' : 'text-indigo-700 dark:text-indigo-300') }}">
+                                    <span class="truncate text-[11px] font-black leading-tight {{ $recordFullAccess ? 'text-emerald-700 dark:text-emerald-300' : ($recordNoAccess ? 'text-rose-700 dark:text-rose-300' : 'text-indigo-700 dark:text-indigo-300') }}">
                                         {{ $recordAllMarkets ? 'All markets' : ($recordNoMarkets ? 'No markets' : $recordMarketCount.' of '.$marketTypesTotal) }}
                                     </span>
-                                    <span class="mt-0.5 max-w-[104px] truncate text-[9px] font-semibold text-slate-500 dark:text-slate-400">
-                                        {{ $recordAllMarkets ? 'Full access' : ($recordNoMarkets ? 'Blocked' : $marketPreview) }}
+                                    <span class="mt-0.5 max-w-[112px] truncate text-[9px] font-semibold text-slate-500 dark:text-slate-400">
+                                        {{ $recordAllFeatures ? 'All features' : ($recordNoFeatures ? 'No features' : $recordFeatureCount.'/'.$featuresTotal.' features') }}
                                     </span>
                                 </span>
                                 <svg class="h-3.5 w-3.5 shrink-0 text-slate-400 transition group-hover:translate-x-0.5 dark:text-slate-500" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6" /></svg>
@@ -299,13 +306,13 @@
         <x-slot:header>
             <x-form-drawer-header
                 title-id="modal-title-trader-market-access"
-                title="Market Access"
-                badge="Permissions"
-                subtitle="Choose which market types this trader can see, chart and search."
+                title="Permissions"
+                badge="Access"
+                subtitle="Markets and special feature access."
                 close="trader-market-access"
             >
                 <x-slot:icon>
-                    <x-heroicon-o-squares-2x2 class="h-5 w-5" />
+                    <x-heroicon-o-shield-check class="h-5 w-5" />
                 </x-slot:icon>
             </x-form-drawer-header>
         </x-slot:header>
@@ -319,19 +326,25 @@
                     <p class="truncate text-sm font-black text-slate-900 dark:text-white">{{ $marketTraderName ?: 'Select a trader' }}</p>
                     <p class="mt-0.5 text-[10px] font-bold uppercase tracking-[0.12em] text-slate-400 dark:text-slate-500">Trader account</p>
                 </div>
-                <span data-selected-market-count="{{ $selectedMarketCount }}"
-                      class="shrink-0 rounded-full bg-white px-2.5 py-1 text-[11px] font-black text-blue-700 ring-1 ring-blue-200 ring-inset dark:bg-slate-900 dark:text-blue-300 dark:ring-blue-500/30">
-                    {{ $selectedMarketCount }}/{{ $marketTypesTotal }}
-                </span>
+                <div class="flex shrink-0 flex-col items-end gap-1">
+                    <span data-selected-market-count="{{ $selectedMarketCount }}"
+                          class="rounded-full bg-white px-2 py-0.5 text-[10px] font-black text-blue-700 ring-1 ring-blue-200 ring-inset dark:bg-slate-900 dark:text-blue-300 dark:ring-blue-500/30">
+                        {{ $selectedMarketCount }}/{{ $marketTypesTotal }} markets
+                    </span>
+                    <span data-selected-feature-count="{{ $selectedFeatureCount }}"
+                          class="rounded-full bg-white px-2 py-0.5 text-[10px] font-black text-emerald-700 ring-1 ring-emerald-200 ring-inset dark:bg-slate-900 dark:text-emerald-300 dark:ring-emerald-500/30">
+                        {{ $selectedFeatureCount }}/{{ $featuresTotal }} features
+                    </span>
+                </div>
             </div>
 
-            <div class="flex items-start gap-2 rounded-xl border border-blue-100 bg-blue-50/70 px-3 py-2.5 text-[11px] font-medium leading-relaxed text-blue-800 dark:border-blue-500/20 dark:bg-blue-500/10 dark:text-blue-200">
+            <div class="flex items-start gap-2 rounded-xl border border-indigo-100 bg-indigo-50/70 px-3 py-2.5 text-[11px] font-medium leading-relaxed text-indigo-800 dark:border-indigo-500/20 dark:bg-indigo-500/10 dark:text-indigo-200">
                 <svg class="mt-0.5 h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M12 11v5" /><path d="M12 8h.01" /></svg>
-                <p>Only allowed market types will appear in the chart picker, quick search and candle data. Everything else stays hidden for this trader.</p>
+                <p>Disabled markets stay hidden from the chart picker, search and candle data. Disabled special features stay hidden from the chart header and their APIs are blocked.</p>
             </div>
 
             <div class="flex items-center justify-between gap-2">
-                <p class="text-[10px] font-black uppercase tracking-[0.12em] text-slate-400 dark:text-slate-500">Allowed market types</p>
+                <p class="text-[10px] font-black uppercase tracking-[0.12em] text-slate-400 dark:text-slate-500">Market access</p>
                 <div class="flex items-center gap-1.5">
                     <button type="button" wire:click="allowAllMarkets"
                             class="rounded-lg px-2 py-1 text-[10px] font-black text-blue-600 transition hover:bg-blue-50 dark:text-blue-400 dark:hover:bg-blue-500/10">
@@ -349,23 +362,61 @@
                     @php $isSelected = in_array($option['value'], $marketAccessSelection, true); @endphp
                     <label wire:key="market-option-{{ $option['value'] }}"
                            class="flex cursor-pointer items-center gap-3 rounded-2xl border px-3 py-2.5 transition {{ $isSelected ? 'border-blue-400 bg-blue-50/70 shadow-sm ring-2 ring-blue-500/10 dark:border-blue-500/50 dark:bg-blue-500/10' : 'border-slate-200 bg-white hover:border-slate-300 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900/40 dark:hover:border-slate-600' }}">
-                        <input type="checkbox"
-                               value="{{ $option['value'] }}"
-                               wire:model.live="marketAccessSelection"
-                               data-market-type="{{ $option['value'] }}"
-                               class="peer sr-only" />
-                        <span class="flex h-5 w-5 shrink-0 items-center justify-center rounded-md border transition {{ $isSelected ? 'border-blue-600 bg-blue-600 text-white' : 'border-slate-300 bg-white text-transparent dark:border-slate-600 dark:bg-slate-800' }}">
-                            <svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.2 4.2L19 7" /></svg>
-                        </span>
                         <span class="min-w-0 flex-1">
                             <span class="block text-xs font-black text-slate-800 dark:text-slate-100">{{ $option['label'] }}</span>
-                            <span class="mt-0.5 block truncate text-[10px] font-medium text-slate-400 dark:text-slate-500">{{ $option['hint'] }}</span>
+                            <span class="mt-0.5 block text-[10px] font-medium text-slate-400 dark:text-slate-500">{{ $option['hint'] }}</span>
                         </span>
-                        <span class="shrink-0 text-[9px] font-black uppercase tracking-wider {{ $isSelected ? 'text-blue-600 dark:text-blue-400' : 'text-slate-300 dark:text-slate-600' }}">
-                            {{ $isSelected ? 'Allowed' : 'Blocked' }}
+                        <span class="relative inline-flex h-5 w-9 shrink-0 items-center">
+                            <input type="checkbox"
+                                   value="{{ $option['value'] }}"
+                                   wire:model.live="marketAccessSelection"
+                                   data-market-type="{{ $option['value'] }}"
+                                   aria-label="{{ $option['label'] }} market access"
+                                   class="peer sr-only" />
+                            <span class="pointer-events-none absolute inset-0 rounded-full bg-slate-300 transition peer-checked:bg-blue-600 dark:bg-slate-700"></span>
+                            <span class="pointer-events-none relative z-10 h-4 w-4 translate-x-0.5 rounded-full bg-white shadow-sm transition-transform peer-checked:translate-x-4"></span>
                         </span>
                     </label>
                 @endforeach
+            </div>
+
+            <div class="border-t border-slate-200/80 pt-4 dark:border-slate-800">
+                <div class="flex items-center justify-between gap-2">
+                    <p class="text-[10px] font-black uppercase tracking-[0.12em] text-slate-400 dark:text-slate-500">Special chart features</p>
+                    <div class="flex items-center gap-1.5">
+                        <button type="button" wire:click="allowAllFeatures"
+                                class="rounded-lg px-2 py-1 text-[10px] font-black text-emerald-600 transition hover:bg-emerald-50 dark:text-emerald-400 dark:hover:bg-emerald-500/10">
+                            Select all
+                        </button>
+                        <button type="button" wire:click="clearAllFeatures"
+                                class="rounded-lg px-2 py-1 text-[10px] font-black text-slate-500 transition hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-slate-800">
+                            Clear
+                        </button>
+                    </div>
+                </div>
+
+                <div class="mt-2 grid grid-cols-1 gap-2">
+                    @foreach($featureOptions as $option)
+                        @php $isSelected = in_array($option['value'], $featureAccessSelection, true); @endphp
+                        <label wire:key="feature-option-{{ $option['value'] }}"
+                               class="flex cursor-pointer items-center gap-3 rounded-2xl border px-3 py-2.5 transition {{ $isSelected ? 'border-emerald-400 bg-emerald-50/70 shadow-sm ring-2 ring-emerald-500/10 dark:border-emerald-500/50 dark:bg-emerald-500/10' : 'border-slate-200 bg-white hover:border-slate-300 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900/40 dark:hover:border-slate-600' }}">
+                            <span class="min-w-0 flex-1">
+                                <span class="block text-xs font-black text-slate-800 dark:text-slate-100">{{ $option['label'] }}</span>
+                                <span class="mt-0.5 block text-[10px] font-medium text-slate-400 dark:text-slate-500">{{ $option['hint'] }}</span>
+                            </span>
+                            <span class="relative inline-flex h-5 w-9 shrink-0 items-center">
+                                <input type="checkbox"
+                                       value="{{ $option['value'] }}"
+                                       wire:model.live="featureAccessSelection"
+                                       data-special-feature="{{ $option['value'] }}"
+                                       aria-label="{{ $option['label'] }} special feature"
+                                       class="peer sr-only" />
+                                <span class="pointer-events-none absolute inset-0 rounded-full bg-slate-300 transition peer-checked:bg-emerald-500 dark:bg-slate-700"></span>
+                                <span class="pointer-events-none relative z-10 h-4 w-4 translate-x-0.5 rounded-full bg-white shadow-sm transition-transform peer-checked:translate-x-4"></span>
+                            </span>
+                        </label>
+                    @endforeach
+                </div>
             </div>
         </div>
 
@@ -377,7 +428,7 @@
             <button type="button" wire:click="saveMarketAccess" wire:loading.attr="disabled" wire:target="saveMarketAccess"
                     data-save-market-access
                     class="inline-flex h-9 items-center justify-center rounded-xl bg-blue-600 px-4 text-xs font-black text-white shadow-sm transition hover:bg-blue-700 disabled:opacity-60">
-                <span wire:loading.remove wire:target="saveMarketAccess">Save Access</span>
+                <span wire:loading.remove wire:target="saveMarketAccess">Save Permissions</span>
                 <span wire:loading wire:target="saveMarketAccess">Saving...</span>
             </button>
         </x-slot:footer>

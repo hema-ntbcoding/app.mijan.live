@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Enums\MarketType;
+use App\Enums\SpecialFeature;
 use App\Traits\HasPublicId;
 use Database\Factories\UserFactory;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -33,6 +34,7 @@ class User extends Authenticatable
         'ai_prompt_limit',
         'ai_prompts_used',
         'market_access',
+        'feature_access',
         'first_name',
         'last_name',
         'username',
@@ -64,6 +66,7 @@ class User extends Authenticatable
             'ai_prompt_limit' => 'integer',
             'ai_prompts_used' => 'integer',
             'market_access' => 'array',
+            'feature_access' => 'array',
         ];
     }
 
@@ -159,6 +162,43 @@ class User extends Authenticatable
         }
 
         return in_array($marketType, $this->allowedMarketTypes(), true);
+    }
+
+    /**
+     * Special chart features (Levels, FVG, Blocks, Replay) a user can use. Null means unrestricted (legacy/default).
+     *
+     * @return array<int, string>
+     */
+    public function allowedFeatures(): array
+    {
+        $all = SpecialFeature::values();
+
+        if ($this->isAdmin()) {
+            return $all;
+        }
+
+        $stored = $this->feature_access;
+
+        if ($stored === null) {
+            return $all;
+        }
+
+        if (! is_array($stored)) {
+            return [];
+        }
+
+        $values = array_map('strval', array_filter($stored, 'is_scalar'));
+
+        return array_values(array_intersect($all, $values));
+    }
+
+    public function canAccessFeature(?string $feature): bool
+    {
+        if ($feature === null || $feature === '') {
+            return true;
+        }
+
+        return in_array($feature, $this->allowedFeatures(), true);
     }
 
     public function creator(): BelongsTo

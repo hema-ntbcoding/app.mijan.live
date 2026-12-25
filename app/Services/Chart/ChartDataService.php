@@ -4,6 +4,7 @@ namespace App\Services\Chart;
 
 use App\Enums\DatasetVisibility;
 use App\Enums\MarketType;
+use App\Enums\SpecialFeature;
 use App\Models\ChartDataset;
 use App\Models\ChartDatasetCandle;
 use App\Models\DataSource;
@@ -117,6 +118,7 @@ class ChartDataService
             'symbols' => $symbols->values()->all(),
             'datasets' => $datasets->all(),
             'market_types' => $allowedTypes,
+            'special_features' => $this->allowedSpecialFeatures($user),
             'timeframes' => array_keys((array) config('market.timeframes', [])),
             'default_instrument' => $defaultInstrument,
             'default_timeframe' => (string) config('market.chart.default_timeframe', '1m'),
@@ -615,6 +617,14 @@ class ChartDataService
     public function allowedMarketTypes(?User $user = null): array
     {
         return $user ? $user->allowedMarketTypes() : MarketType::values();
+    }
+
+    /**
+     * @return array<int, string>
+     */
+    public function allowedSpecialFeatures(?User $user = null): array
+    {
+        return $user ? $user->allowedFeatures() : SpecialFeature::values();
     }
 
     public function canAccessInstrument(string $instrumentKey, ?User $user = null): bool

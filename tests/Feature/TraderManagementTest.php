@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Enums\MarketType;
+use App\Enums\SpecialFeature;
 use App\Livewire\Common\Profile\PasswordDrawer;
 use App\Livewire\Common\Profile\ProfileInfoDrawer;
 use App\Livewire\Panels\Admin\Traders\Widgets\TraderFormDrawer;
@@ -128,10 +129,13 @@ class TraderManagementTest extends TestCase
 
         $component = Livewire::actingAs($admin)
             ->test(TradersTableWidget::class)
-            ->assertSee('Markets')
+            ->assertSee('Permissions')
             ->assertSee('All markets')
+            ->assertSee('All features')
+            ->assertSeeHtml('data-trader-permissions="'.$trader->id.'"')
             ->assertSeeHtml('data-trader-markets="'.$trader->id.'"')
             ->assertSeeHtml('data-market-type="forex"')
+            ->assertSeeHtml('data-special-feature="levels"')
             ->call('openMarketAccess', $trader->id)
             ->assertSet('marketTraderId', $trader->id)
             ->assertSet('marketAccessSelection', MarketType::values())
@@ -170,10 +174,70 @@ class TraderManagementTest extends TestCase
         $component->assertSee('No markets');
     }
 
+    public function test_admin_can_update_special_feature_access_from_permissions_popup(): void
+    {
+        $admin = User::factory()->admin()->create();
+        $trader = User::factory()->create();
+
+        $this->assertNull($trader->fresh()->feature_access);
+        $this->assertSame(SpecialFeature::values(), $trader->fresh()->allowedFeatures());
+
+        $component = Livewire::actingAs($admin)
+            ->test(TradersTableWidget::class)
+            ->assertSee('Permissions')
+            ->assertSee('Special chart features')
+            ->assertSeeHtml('data-trader-permissions="'.$trader->id.'"')
+            ->assertSeeHtml('data-special-feature="levels"')
+            ->assertSeeHtml('data-special-feature="fvg"')
+            ->assertSeeHtml('data-special-feature="blocks"')
+            ->assertSeeHtml('data-special-feature="replay"')
+            ->call('openPermissions', $trader->id)
+            ->assertSet('featureAccessSelection', SpecialFeature::values())
+            ->call('clearAllFeatures')
+            ->assertSet('featureAccessSelection', [])
+            ->set('featureAccessSelection', ['levels', 'replay'])
+            ->call('saveMarketAccess')
+            ->assertDispatched('notify-toast');
+
+        $fresh = $trader->fresh();
+        $this->assertSame(['levels', 'replay'], $fresh->feature_access);
+        $this->assertSame(['levels', 'replay'], $fresh->allowedFeatures());
+        $this->assertTrue($fresh->canAccessFeature('levels'));
+        $this->assertTrue($fresh->canAccessFeature('replay'));
+        $this->assertFalse($fresh->canAccessFeature('fvg'));
+        $this->assertFalse($fresh->canAccessFeature('blocks'));
+
+        $component->assertSeeHtml('data-feature-count="2"')
+            ->assertSee('2/4 features');
+
+        $component->call('openPermissions', $trader->id)
+            ->set('featureAccessSelection', ['levels', 'not-a-feature'])
+            ->call('saveMarketAccess')
+            ->assertDispatched('notify-toast');
+        $this->assertSame(['levels', 'replay'], $trader->fresh()->feature_access);
+
+        $component->call('openPermissions', $trader->id)
+            ->call('allowAllFeatures')
+            ->call('saveMarketAccess')
+            ->assertDispatched('notify-toast');
+        $this->assertSame(SpecialFeature::values(), $trader->fresh()->allowedFeatures());
+
+        $component->call('openPermissions', $trader->id)
+            ->call('clearAllFeatures')
+            ->call('saveMarketAccess')
+            ->assertDispatched('notify-toast');
+        $this->assertSame([], $trader->fresh()->feature_access);
+        $this->assertSame([], $trader->fresh()->allowedFeatures());
+        $component->assertSee('No features');
+
+        $admin->update(['feature_access' => []]);
+        $this->assertSame(SpecialFeature::values(), $admin->fresh()->allowedFeatures());
+    }
+
     public function test_non_admin_cannot_open_or_update_market_access(): void
     {
         $otherTrader = User::factory()->create();
-        $target = User::factory()->create(['market_access' => ['forex']]);
+        $target = User::factory()->create(['market_access' => ['forex'], 'feature_access' => ['levels']]);
 
         Livewire::actingAs($otherTrader)
             ->test(TradersTableWidget::class)
@@ -185,10 +249,12 @@ class TraderManagementTest extends TestCase
             ->test(TradersTableWidget::class)
             ->set('marketTraderId', $target->id)
             ->set('marketAccessSelection', ['crypto'])
+            ->set('featureAccessSelection', ['fvg'])
             ->call('saveMarketAccess')
             ->assertDispatched('notify-toast');
 
         $this->assertSame(['forex'], $target->fresh()->market_access);
+        $this->assertSame(['levels'], $target->fresh()->feature_access);
     }
 
     public function test_non_admin_cannot_toggle_bot_access_or_update_prompt_limit(): void
