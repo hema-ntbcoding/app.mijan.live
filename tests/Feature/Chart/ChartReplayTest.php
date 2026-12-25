@@ -207,4 +207,44 @@ class ChartReplayTest extends TestCase
         $this->assertTrue($payload['replay']['partial']);
         $this->assertSame(2940, $payload['replay']['remaining_seconds']);
     }
+
+    public function test_replay_step_metadata_reports_next_available_candle_and_end_of_history(): void
+    {
+        $start = CarbonImmutable::parse('2025-01-01 11:00:00', 'UTC');
+        $this->seedMinuteSeries($start, 5);
+
+        $step = $this->actingAs($this->trader)->getJson(route('chart.data.replay', [
+            'instrument' => $this->instrumentKey(),
+            'timeframe' => '1m',
+            'as_of' => $start->addMinutes(3)->getTimestamp(),
+            'limit' => 2,
+        ]))->assertOk()->json();
+
+        $this->assertSame($start->addMinutes(3)->getTimestamp(), $step['replay']['next_time']);
+
+        MarketCandle::query()
+            ->where('symbol_id', $this->btc()->id)
+            ->where('timeframe', '1m')
+            ->where('time', $start->addMinutes(2)->format('Y-m-d H:i:s'))
+            ->delete();
+
+        $gapStep = $this->actingAs($this->trader)->getJson(route('chart.data.replay', [
+            'instrument' => $this->instrumentKey(),
+            'timeframe' => '1m',
+            'as_of' => $start->addMinutes(3)->getTimestamp(),
+            'limit' => 2,
+        ]))->assertOk()->json();
+
+        $this->assertSame($start->addMinutes(1)->getTimestamp(), end($gapStep['candles'])['time']);
+        $this->assertSame($start->addMinutes(3)->getTimestamp(), $gapStep['replay']['next_time']);
+
+        $endStep = $this->actingAs($this->trader)->getJson(route('chart.data.replay', [
+            'instrument' => $this->instrumentKey(),
+            'timeframe' => '1m',
+            'as_of' => $start->addMinutes(6)->getTimestamp(),
+            'limit' => 2,
+        ]))->assertOk()->json();
+
+        $this->assertNull($endStep['replay']['next_time']);
+    }
 }

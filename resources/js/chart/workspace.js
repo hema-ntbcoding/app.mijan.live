@@ -233,6 +233,7 @@ export class ChartWorkspace {
             bucketEnd: null,
             remainingSeconds: 0,
             partial: false,
+            atEnd: false,
             bounds: null,
             boundsLoading: null,
             timer: null,
@@ -677,6 +678,7 @@ export class ChartWorkspace {
             this.stopReplayTimers();
             this.replayState.active = false;
             this.replayState.playing = false;
+            this.replayState.atEnd = false;
             this.syncReplayUi();
         }
 
@@ -2173,7 +2175,7 @@ export class ChartWorkspace {
                 if (!this.replayAtInput.value) {
                     const base = this.replayState.active && this.replayState.cursor
                         ? this.replayState.cursor - REPLAY_BASE_STEP_SECONDS
-                        : bounds.max;
+                        : this.defaultReplayStartTime(bounds);
 
                     if (base !== null && base !== undefined) {
                         this.replayAtInput.value = this.datetimeLocalFromEpoch(base);
@@ -2237,10 +2239,24 @@ export class ChartWorkspace {
                 this.replayAtInput.max = this.datetimeLocalFromEpoch(bounds.max);
 
                 if (!this.replayAtInput.value) {
-                    this.replayAtInput.value = this.datetimeLocalFromEpoch(bounds.max);
+                    this.replayAtInput.value = this.datetimeLocalFromEpoch(this.defaultReplayStartTime(bounds));
                 }
             }
         }
+    }
+
+    defaultReplayStartTime(bounds = this.replayState.bounds) {
+        if (!bounds || bounds.max === null || bounds.max === undefined) {
+            return null;
+        }
+
+        const previous = Number(bounds.max) - REPLAY_BASE_STEP_SECONDS;
+
+        if (bounds.min !== null && bounds.min !== undefined) {
+            return Math.max(Number(bounds.min), previous);
+        }
+
+        return previous;
     }
 
     applyReplayQuick(kind) {
@@ -2250,7 +2266,7 @@ export class ChartWorkspace {
             return;
         }
 
-        let target = bounds.max;
+        let target = this.defaultReplayStartTime(bounds);
 
         if (kind === 'oldest') {
             target = bounds.min;
@@ -2301,6 +2317,7 @@ export class ChartWorkspace {
         this.stopReplayTimers();
         this.replayState.active = true;
         this.replayState.playing = false;
+        this.replayState.atEnd = false;
         this.replayState.cursor = picked + REPLAY_BASE_STEP_SECONDS;
         this.replayState.speed = Math.max(1, Number(this.replaySpeedSelect?.value) || 1);
         this.syncReplayUi();
@@ -2402,6 +2419,7 @@ export class ChartWorkspace {
             this.replayState.bucketEnd = meta.bucket_end ?? null;
             this.replayState.remainingSeconds = Number(meta.remaining_seconds ?? 0);
             this.replayState.partial = !!meta.partial;
+            this.replayState.atEnd = false;
 
             this.candles = (payload.candles || []).map((candle) => ({ ...candle }));
             this.hasMore = !!payload.has_more;
@@ -2453,13 +2471,13 @@ export class ChartWorkspace {
     }
 
     playReplay() {
-        if (!this.replayState.active) {
+        if (!this.replayState.active || this.replayState.atEnd) {
             return;
         }
 
         this.replayState.playing = true;
         this.syncReplayUi();
-        this.scheduleReplayTick();
+        this.stepReplay();
     }
 
     pauseReplay() {
@@ -2487,7 +2505,7 @@ export class ChartWorkspace {
             this.replayState.timer = null;
         }
 
-        if (!this.replayState.active || !this.replayState.playing) {
+        if (!this.replayState.active || !this.replayState.playing || this.replayState.atEnd) {
             return;
         }
 
@@ -2506,18 +2524,49 @@ export class ChartWorkspace {
     }
 
     async stepReplay() {
-        if (!this.replayState.active || this.replayState.busy || !this.replayState.cursor || !this.instrument) {
+        if (!this.replayState.active || this.replayState.busy || this.replayState.atEnd || !this.replayState.cursor || !this.instrument) {
             return;
         }
 
         const seq = this.requestSeq;
-        const nextCursor = Number(this.replayState.cursor) + REPLAY_BASE_STEP_SECONDS;
-        const lastBefore = this.candles.length ? this.candles[this.candles.length - 1].time : null;
+        const previous = {
+            cursor: this.replayState.cursor,
+            bucketStart: this.replayState.bucketStart,
+            bucketEnd: this.replayState.bucketEnd,
+            remainingSeconds: this.replayState.remainingSeconds,
+            partial: this.replayState.partial,
+        };
+        const lastBefore = this.candles.length ? this.candles[this.candles.length - 1] : null;
+        let nextCursor = Number(this.replayState.cursor) + REPLAY_BASE_STEP_SECONDS;
+
+        const normalizeIncoming = (candles) => (candles || [])
+            .map((candle) => ({ ...candle }))
+            .sort((a, b) => a.time - b.time);
+
+        const hasAdvance = (candles) => {
+            if (!lastBefore) {
+                return candles.length > 0;
+            }
+
+            if (candles.some((candle) => candle.time > lastBefore.time)) {
+                return true;
+            }
+
+            const same = candles.find((candle) => candle.time === lastBefore.time);
+
+            if (!same) {
+                return false;
+            }
+
+            return ['open', 'high', 'low', 'close', 'volume']
+                .some((key) => Number(same[key] ?? 0) !== Number(lastBefore[key] ?? 0));
+        };
+
         this.replayState.busy = true;
         this.syncReplayUi();
 
         try {
-            const payload = await fetchReplay(this.replayUrl, {
+            let payload = await fetchReplay(this.replayUrl, {
                 instrument: this.instrument,
                 timeframe: this.timeframe,
                 limit: 2,
@@ -2528,16 +2577,59 @@ export class ChartWorkspace {
                 return;
             }
 
-            const meta = payload.replay || {};
+            let meta = payload.replay || {};
+            let incoming = normalizeIncoming(payload.candles);
+
+            if (!hasAdvance(incoming) && meta.next_time !== null && meta.next_time !== undefined) {
+                const jumpCursor = Number(meta.next_time) + REPLAY_BASE_STEP_SECONDS;
+
+                if (Number.isFinite(jumpCursor) && jumpCursor > nextCursor) {
+                    nextCursor = jumpCursor;
+                    payload = await fetchReplay(this.replayUrl, {
+                        instrument: this.instrument,
+                        timeframe: this.timeframe,
+                        limit: 2,
+                        asOf: nextCursor,
+                    });
+
+                    if (!this.replayState.active || seq !== this.requestSeq) {
+                        return;
+                    }
+
+                    meta = payload.replay || {};
+                    incoming = normalizeIncoming(payload.candles);
+                }
+            }
+
+            if (!hasAdvance(incoming)) {
+                this.replayState.cursor = previous.cursor;
+                this.replayState.bucketStart = previous.bucketStart;
+                this.replayState.bucketEnd = previous.bucketEnd;
+                this.replayState.remainingSeconds = previous.remainingSeconds;
+                this.replayState.partial = previous.partial;
+                this.replayState.atEnd = true;
+                this.replayState.playing = false;
+
+                if (this.replayState.timer) {
+                    clearTimeout(this.replayState.timer);
+                    this.replayState.timer = null;
+                }
+
+                this.replayState.clockBaseCursor = null;
+                this.replayState.clockBaseReal = null;
+                this.syncReplayUi();
+                this.updateReplayCountdown();
+                this.showDrawToast('Replay history end — aage candle available nahi hai.');
+
+                return;
+            }
+
+            this.replayState.atEnd = false;
             this.replayState.cursor = Number(meta.as_of ?? nextCursor);
             this.replayState.bucketStart = meta.bucket_start ?? this.replayState.bucketStart;
             this.replayState.bucketEnd = meta.bucket_end ?? this.replayState.bucketEnd;
             this.replayState.remainingSeconds = Number(meta.remaining_seconds ?? 0);
             this.replayState.partial = !!meta.partial;
-
-            const incoming = (payload.candles || [])
-                .map((candle) => ({ ...candle }))
-                .sort((a, b) => a.time - b.time);
 
             incoming.forEach((candle) => {
                 const index = this.candles.findIndex((existing) => existing.time === candle.time);
@@ -2552,7 +2644,7 @@ export class ChartWorkspace {
             this.candles.sort((a, b) => a.time - b.time);
 
             incoming.forEach((candle) => {
-                if (lastBefore !== null && candle.time < lastBefore) {
+                if (lastBefore !== null && candle.time < lastBefore.time) {
                     return;
                 }
 
@@ -2579,7 +2671,7 @@ export class ChartWorkspace {
             this.replayState.busy = false;
             this.syncReplayUi();
 
-            if (this.replayState.active && this.replayState.playing && seq === this.requestSeq) {
+            if (this.replayState.active && this.replayState.playing && !this.replayState.atEnd && seq === this.requestSeq) {
                 this.scheduleReplayTick();
             }
         }
@@ -2617,6 +2709,15 @@ export class ChartWorkspace {
             return;
         }
 
+        if (this.replayState.atEnd) {
+            if (this.replayCountdownEl) {
+                this.replayCountdownEl.textContent = `${this.timeframe} · history end`;
+                this.replayCountdownEl.title = 'Replay history end — aage candles available nahi hai';
+            }
+
+            return;
+        }
+
         let effectiveCursor = Number(this.replayState.cursor) || 0;
         const baseCursor = Number(this.replayState.clockBaseCursor) || 0;
 
@@ -2639,6 +2740,7 @@ export class ChartWorkspace {
 
     syncReplayUi() {
         const active = !!this.replayState.active;
+        const atEnd = !!this.replayState.atEnd;
 
         this.replayToggleBtn?.classList.toggle('is-active', active);
         this.replayToggleBtn?.setAttribute('aria-pressed', active ? 'true' : 'false');
@@ -2649,15 +2751,16 @@ export class ChartWorkspace {
 
         if (this.replayPlayBtn) {
             this.replayPlayBtn.classList.toggle('is-playing', !!this.replayState.playing);
-            this.replayPlayBtn.setAttribute('aria-label', this.replayState.playing ? 'Pause replay' : 'Play replay');
+            this.replayPlayBtn.disabled = !active || atEnd;
+            this.replayPlayBtn.setAttribute('aria-label', atEnd ? 'Replay history end' : (this.replayState.playing ? 'Pause replay' : 'Play replay'));
 
             if (this.replayPlayLabelEl) {
-                this.replayPlayLabelEl.textContent = this.replayState.playing ? 'Pause' : 'Play';
+                this.replayPlayLabelEl.textContent = atEnd ? 'End' : (this.replayState.playing ? 'Pause' : 'Play');
             }
         }
 
         if (this.replayStepBtn) {
-            this.replayStepBtn.disabled = !active || this.replayState.busy;
+            this.replayStepBtn.disabled = !active || this.replayState.busy || atEnd;
         }
 
         if (this.replayTimeEl) {
@@ -3096,6 +3199,7 @@ export class ChartWorkspace {
         this.stopReplayTimers();
         this.replayState.active = false;
         this.replayState.playing = false;
+        this.replayState.atEnd = false;
         this.replayState.cursor = null;
         this.replayState.bucketStart = null;
         this.replayState.bucketEnd = null;

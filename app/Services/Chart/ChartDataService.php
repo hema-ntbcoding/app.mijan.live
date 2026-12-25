@@ -909,6 +909,7 @@ class ChartDataService
         $upper = $beforeUtc && $beforeUtc->lessThan($asOfUtc) ? $beforeUtc : $asOfUtc;
         $buckets = $this->symbolWindowBuckets($tf, $limit);
         $from = $this->windowStart($upper, $tf, $buckets);
+        $nextTime = null;
 
         if ($type === 'symbol') {
             $symbol = Symbol::with('source')->find($id);
@@ -963,6 +964,15 @@ class ChartDataService
                     ->exists();
             }
 
+            if ($limit <= 2) {
+                $next = MarketCandle::query()
+                    ->where('symbol_id', $symbol->id)
+                    ->where('timeframe', '1m')
+                    ->where('time', '>=', $asOfUtc)
+                    ->min('time');
+                $nextTime = $next ? CarbonImmutable::parse((string) $next, 'UTC')->getTimestamp() : null;
+            }
+
             $bucket = $this->aggregator->bucketWindow($symbol, $tf, $asOfUtc);
         } else {
             $dataset = $this->accessibleDatasets($user)->find($id);
@@ -982,6 +992,14 @@ class ChartDataService
                     ->where('chart_dataset_id', $dataset->id)
                     ->where('time', '<', $window->first()->time)
                     ->exists();
+            }
+
+            if ($limit <= 2) {
+                $next = ChartDatasetCandle::query()
+                    ->where('chart_dataset_id', $dataset->id)
+                    ->where('time', '>=', $asOfUtc)
+                    ->min('time');
+                $nextTime = $next ? CarbonImmutable::parse((string) $next, 'UTC')->getTimestamp() : null;
             }
 
             $bucket = $this->aggregator->datasetBucketWindow($dataset, $tf, $asOfUtc);
@@ -1008,6 +1026,7 @@ class ChartDataService
                 'partial' => $partial,
                 'base_step_seconds' => 60,
                 'timeframe_minutes' => $tf->minutes,
+                'next_time' => $nextTime,
             ],
         ];
     }
