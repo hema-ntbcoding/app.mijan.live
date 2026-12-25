@@ -1839,6 +1839,7 @@ export class ChartWorkspace {
             getPaneInsetLeft: () => this.paneInsetLeft(),
             setAxisLabels: (labels) => this.queueDrawingAxisLabels(labels),
             isDark: () => isDark(),
+            isAutoMode: () => this.autoScroll,
             getTimeframe: () => this.timeframeToken,
             getTimeframeMinutes: () => this.timeframeMinutes(),
             getFallbackStep: () => this.timeframeMinutes() * 60,

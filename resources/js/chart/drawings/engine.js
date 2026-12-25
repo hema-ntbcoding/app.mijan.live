@@ -73,6 +73,8 @@ export class DrawingEngine {
         this.draft = null;
         this.drag = null;
         this.pointerDown = null;
+        this.pendingMeasure = null;
+        this.measureDrag = null;
         this.paneSize = { width: 0, height: 0 };
         this.hoverPoint = null;
         this.spaceHeld = false;
@@ -153,6 +155,7 @@ export class DrawingEngine {
         this.cancelDraft();
         this.closeTextEditor(true);
         this.cancelDrag();
+        this.cancelMeasure();
         this.tool = CURSOR_TOOL;
         this.selectedId = null;
         this.drawings = [];
@@ -165,6 +168,7 @@ export class DrawingEngine {
 
     onTimeframeChange() {
         this.cancelDraft();
+        this.cancelMeasure();
         this.closeTextEditor(true);
 
         if (this.tool !== CURSOR_TOOL) {
@@ -188,6 +192,7 @@ export class DrawingEngine {
     destroy() {
         this.destroyed = true;
         this.settingsPreview = null;
+        this.cancelMeasure();
         this.cancelDrag();
         this.loadSeq++;
         this.unbind();
@@ -212,9 +217,18 @@ export class DrawingEngine {
         this.onWindowBlur = () => {
             this.spaceHeld = false;
         };
-        this.onWindowMove = (event) => this.handleDragMove(event);
-        this.onWindowUp = (event) => this.handleDragEnd(event);
-        this.onWindowCancel = () => this.cancelDrag();
+        this.onWindowMove = (event) => {
+            this.handleDragMove(event);
+            this.handleMeasureMove(event);
+        };
+        this.onWindowUp = (event) => {
+            this.handleDragEnd(event);
+            this.handleMeasureEnd(event);
+        };
+        this.onWindowCancel = () => {
+            this.cancelDrag();
+            this.cancelMeasure();
+        };
 
         el.addEventListener('pointerdown', this.onPointerDown, true);
         el.addEventListener('pointermove', this.onPointerMove, true);
@@ -504,6 +518,14 @@ export class DrawingEngine {
                     paintHandles(ctx, { tool: preview.tool, points: this.draft.points, settings: preview.settings }, env);
                 }
             }
+        }
+
+        if (this.measureDrag) {
+            paintDrawing(ctx, {
+                tool: 'price_range',
+                points: [this.measureDrag.origin, this.measureDrag.current],
+                settings: defaultSettings('price_range'),
+            }, env, { draft: true });
         }
     }
 
@@ -893,6 +915,8 @@ export class DrawingEngine {
             this.cancelDrag();
         }
 
+        this.cancelMeasure();
+
         this.tool = next;
         this.host.setChartInteraction?.(next === CURSOR_TOOL);
 
@@ -962,6 +986,8 @@ export class DrawingEngine {
             if (this.selectedId) {
                 this.select(null);
             }
+
+            this.beginPendingMeasure(event, point);
 
             return;
         }
@@ -1231,6 +1257,150 @@ export class DrawingEngine {
     }
 
     // ------------------------------------------------------------------ drag in cursor mode
+
+    isPanePoint(point) {
+        const pane = this.paneSize || { width: 0, height: 0 };
+
+        return point.x >= 0 && point.x <= pane.width && point.y >= 0 && point.y <= pane.height;
+    }
+
+    beginPendingMeasure(event, point) {
+        if (this.pendingMeasure || this.measureDrag || this.drag || !this.isPanePoint(point)) {
+            return;
+        }
+
+        const dataPoint = this.toData(point.x, point.y);
+
+        if (!dataPoint) {
+            return;
+        }
+
+        this.pendingMeasure = {
+            pointerId: event.pointerId,
+            startX: point.x,
+            startY: point.y,
+            origin: dataPoint,
+        };
+
+        window.addEventListener('pointermove', this.onWindowMove, true);
+        window.addEventListener('pointerup', this.onWindowUp, true);
+        window.addEventListener('pointercancel', this.onWindowCancel, true);
+    }
+
+    handleMeasureMove(event) {
+        const pending = this.pendingMeasure;
+
+        if (pending) {
+            if (event.pointerId !== pending.pointerId) {
+                return;
+            }
+
+            const point = this.localPoint(event);
+            const dx = point.x - pending.startX;
+            const dy = point.y - pending.startY;
+
+            if (Math.hypot(dx, dy) < 8) {
+                return;
+            }
+
+            // Vertical drags in Auto mode become a live crosshair ruler; horizontal drags keep panning.
+            if (Math.abs(dy) <= Math.abs(dx) || this.host.isAutoMode?.() === false) {
+                this.clearPendingMeasure();
+
+                return;
+            }
+
+            const dataPoint = this.toData(point.x, point.y);
+
+            if (!dataPoint) {
+                this.clearPendingMeasure();
+
+                return;
+            }
+
+            this.pendingMeasure = null;
+            this.measureDrag = { pointerId: event.pointerId, origin: pending.origin, current: dataPoint };
+            this.host.setChartInteraction?.(false);
+            event.preventDefault?.();
+            this.redraw();
+
+            return;
+        }
+
+        const drag = this.measureDrag;
+
+        if (!drag || event.pointerId !== drag.pointerId) {
+            return;
+        }
+
+        const point = this.localPoint(event);
+        const dataPoint = this.toData(point.x, point.y);
+
+        if (!dataPoint) {
+            return;
+        }
+
+        event.preventDefault?.();
+        drag.current = dataPoint;
+        this.redraw();
+    }
+
+    handleMeasureEnd(event) {
+        const pending = this.pendingMeasure;
+        const drag = this.measureDrag;
+
+        if (!pending && !drag) {
+            return;
+        }
+
+        if (pending && event?.pointerId !== undefined && event.pointerId !== pending.pointerId) {
+            return;
+        }
+
+        if (drag && event?.pointerId !== undefined && event.pointerId !== drag.pointerId) {
+            return;
+        }
+
+        const wasActive = !!drag;
+
+        this.pendingMeasure = null;
+        this.measureDrag = null;
+        this.detachWindowDrag();
+
+        if (wasActive) {
+            this.host.setChartInteraction?.(true);
+            this.redraw();
+        }
+    }
+
+    clearPendingMeasure() {
+        if (!this.pendingMeasure) {
+            return;
+        }
+
+        this.pendingMeasure = null;
+
+        if (!this.drag && !this.measureDrag) {
+            this.detachWindowDrag();
+        }
+    }
+
+    cancelMeasure() {
+        if (!this.pendingMeasure && !this.measureDrag) {
+            return;
+        }
+
+        const wasActive = !!this.measureDrag;
+
+        this.pendingMeasure = null;
+        this.measureDrag = null;
+        this.detachWindowDrag();
+
+        if (wasActive) {
+            this.host.setChartInteraction?.(true);
+            this.redraw();
+        }
+    }
 
     handleDragMove(event) {
         const drag = this.drag;
@@ -1642,6 +1812,12 @@ export class DrawingEngine {
     handleEscape() {
         if (this.editor) {
             this.cancelEditor();
+
+            return true;
+        }
+
+        if (this.pendingMeasure || this.measureDrag) {
+            this.cancelMeasure();
 
             return true;
         }
