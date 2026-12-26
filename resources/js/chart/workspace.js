@@ -51,7 +51,7 @@ const REPLAY_POPUP = 'chart-replay';
 const REPLAY_BASE_STEP_SECONDS = 60;
 const REPLAY_WIDGET_STORAGE_KEY = 'mijan:chart:replay-widget';
 const REPLAY_WIDGET_BASE_WIDTH = 280;
-const REPLAY_WIDGET_MIN_WIDTH = 140;
+const REPLAY_WIDGET_MIN_WIDTH = 210;
 const REPLAY_WIDGET_MAX_WIDTH = 420;
 const DRAWING_LIST_TOOL_LABELS = {
     trend_line: 'Trend line',
@@ -3587,7 +3587,7 @@ export class ChartWorkspace {
             ),
         );
         const maxWidth = Math.max(1, Math.min(REPLAY_WIDGET_MAX_WIDTH, Math.floor(width - 8)));
-        const minWidth = Math.min(REPLAY_WIDGET_MIN_WIDTH, Math.round(defaultWidth * 0.5), maxWidth);
+        const minWidth = Math.min(REPLAY_WIDGET_MIN_WIDTH, Math.round(defaultWidth * 0.75), maxWidth);
 
         return {
             containerWidth: width,
