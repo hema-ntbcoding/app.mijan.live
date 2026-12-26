@@ -111,11 +111,17 @@ class MicroCandleTest extends TestCase
         $candles = $response->json('candles');
         $this->assertCount(2, $candles);
         $this->assertSame(100.0, (float) $candles[0]['open']);
-        $this->assertSame(101.2, (float) $candles[0]['close']);
+        $this->assertSame(101.0, (float) $candles[0]['high']);
+        $this->assertSame(100.0, (float) $candles[0]['low']);
+        $this->assertSame(101.0, (float) $candles[0]['close']);
+        $this->assertSame(1.0, round((float) $candles[0]['high'] - (float) $candles[0]['low'], 8));
+        $this->assertSame(2, (int) $candles[0]['volume']);
+        $this->assertTrue($candles[0]['is_final']);
         $this->assertSame(101.0, (float) $candles[1]['open']);
+        $this->assertSame(101.2, (float) $candles[1]['high']);
         $this->assertSame(100.3, (float) $candles[1]['low']);
         $this->assertSame(100.8, (float) $candles[1]['close']);
-        $this->assertSame(3, (int) $candles[1]['volume']);
+        $this->assertSame(4, (int) $candles[1]['volume']);
         $this->assertFalse($candles[1]['is_final']);
 
         $auto = $this->actingAs($this->trader)->getJson(route('chart.data.candles', [
@@ -206,18 +212,23 @@ class MicroCandleTest extends TestCase
             'timeframe' => '1m',
             'limit' => 10,
             'candle_type' => 'range',
-            'candle_size' => 0.6,
+            'candle_size' => 0.8,
         ]))->assertOk()
             ->assertJsonPath('candle_type', 'range');
 
-        $this->assertSame(0.6, (float) $response->json('candle_size'));
+        $this->assertSame(0.8, (float) $response->json('candle_size'));
         $candles = $response->json('candles');
         $this->assertCount(3, $candles);
-        $this->assertSame(3, (int) $candles[0]['volume']);
-        $this->assertSame(101.2, (float) $candles[0]['close']);
+        $this->assertSame(100.8, (float) $candles[0]['close']);
+        $this->assertSame(2, (int) $candles[0]['volume']);
+        $this->assertSame(0.8, round((float) $candles[0]['high'] - (float) $candles[0]['low'], 8));
+        $this->assertSame(100.8, (float) $candles[1]['open']);
+        $this->assertSame(100.4, (float) $candles[1]['close']);
         $this->assertSame(2, (int) $candles[1]['volume']);
-        $this->assertSame(100.3, (float) $candles[1]['close']);
-        $this->assertSame(1, (int) $candles[2]['volume']);
+        $this->assertSame(0.8, round((float) $candles[1]['high'] - (float) $candles[1]['low'], 8));
+        $this->assertSame(100.8, (float) $candles[2]['close']);
+        $this->assertSame(2, (int) $candles[2]['volume']);
+        $this->assertFalse($candles[2]['is_final']);
     }
 
     public function test_five_tick_preset_builds_valid_bars(): void

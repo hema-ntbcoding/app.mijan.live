@@ -345,7 +345,7 @@ class MicroCandleService
             return $this->dayCache[$key];
         }
 
-        $cacheKey = 'micro_day_v2:'.$key;
+        $cacheKey = 'micro_day_v3:'.$key;
         $bars = Cache::get($cacheKey);
 
         if (! is_array($bars)) {
@@ -495,6 +495,229 @@ class MicroCandleService
     }
 
     /**
+     * Range bars always keep a fixed high-low distance equal to the configured range size.
+     * A tick that crosses the boundary closes the bar exactly at that boundary and the
+     * remaining move opens the next bar from the same close price (continuous path).
+     *
+     * @return array<int, array<string, mixed>>
+     */
+    protected function buildDayRangeBars(
+        int $symbolId,
+        int $dayStartMs,
+        float $rangeSize,
+        bool $includePartial,
+        int $keep,
+        bool $preferFirst,
+        ?int $beforeSec = null,
+        ?int $afterSec = null,
+    ): array {
+        $bars = [];
+        $rangeSize = max(1e-9, $rangeSize);
+        $epsilon = 1e-9;
+        $lastTime = null;
+        $state = [
+            'active' => false,
+            'open' => 0.0,
+            'high' => 0.0,
+            'low' => 0.0,
+            'close' => 0.0,
+            'volume' => 0,
+            'start_msc' => 0,
+            'end_msc' => 0,
+        ];
+
+        $accept = function (array $bar) use (&$bars, &$lastTime, $keep, $preferFirst, $beforeSec, $afterSec): void {
+            $sec = intdiv((int) $bar['_start_msc'], 1000);
+
+            if ($lastTime !== null && $sec <= $lastTime) {
+                $sec = $lastTime + 1;
+            }
+
+            $lastTime = $sec;
+
+            if ($beforeSec !== null && $sec >= $beforeSec) {
+                return;
+            }
+
+            if ($afterSec !== null && $sec <= $afterSec) {
+                return;
+            }
+
+            $bar['time'] = $sec;
+
+            if ($preferFirst) {
+                if (count($bars) < $keep) {
+                    $bars[] = $bar;
+                }
+
+                return;
+            }
+
+            $bars[] = $bar;
+
+            if (count($bars) > $keep) {
+                array_shift($bars);
+            }
+        };
+
+        $finalize = function (bool $isFinal) use (&$state, $accept): void {
+            if (! $state['active'] || $state['volume'] <= 0) {
+                $state['active'] = false;
+
+                return;
+            }
+
+            $accept([
+                'open' => $state['open'],
+                'high' => $state['high'],
+                'low' => $state['low'],
+                'close' => $state['close'],
+                'volume' => $state['volume'],
+                'is_final' => $isFinal,
+                'open_msc' => $state['start_msc'],
+                'close_msc' => $state['end_msc'],
+                '_start_msc' => $state['start_msc'],
+                '_end_msc' => $state['end_msc'],
+            ]);
+
+            $state['active'] = false;
+        };
+
+        DB::table('market_ticks')
+            ->where('symbol_id', $symbolId)
+            ->where('time_msc', '>=', $dayStartMs)
+            ->where('time_msc', '<', $dayStartMs + self::DAY_MS)
+            ->orderBy('time_msc')
+            ->orderBy('seq')
+            ->select(['time_msc', 'bid'])
+            ->chunk(self::CHUNK_SIZE, function ($rows) use (&$state, $rangeSize, $epsilon, $finalize): void {
+                foreach ($rows as $row) {
+                    $price = (float) $row->bid;
+                    $ts = (int) $row->time_msc;
+
+                    if (! $state['active']) {
+                        $state = [
+                            'active' => true,
+                            'open' => $price,
+                            'high' => $price,
+                            'low' => $price,
+                            'close' => $price,
+                            'volume' => 1,
+                            'start_msc' => $ts,
+                            'end_msc' => $ts,
+                        ];
+
+                        continue;
+                    }
+
+                    $carry = false;
+                    $guard = 0;
+
+                    while ($guard++ < 1000) {
+                        $previous = $state['close'];
+
+                        if (abs($price - $previous) < 1e-12) {
+                            $state['high'] = max($state['high'], $price);
+                            $state['low'] = min($state['low'], $price);
+                            $state['close'] = $price;
+                            $state['end_msc'] = $ts;
+
+                            if (! $carry) {
+                                $state['volume']++;
+                            }
+
+                            break;
+                        }
+
+                        if ($price > $previous) {
+                            $newHigh = max($state['high'], $price);
+
+                            if ($newHigh - $state['low'] < $rangeSize - $epsilon) {
+                                $state['high'] = $newHigh;
+                                $state['close'] = $price;
+                                $state['end_msc'] = $ts;
+
+                                if (! $carry) {
+                                    $state['volume']++;
+                                }
+
+                                break;
+                            }
+
+                            $boundary = round($state['low'] + $rangeSize, 8);
+                            $state['high'] = $boundary;
+                            $state['close'] = $boundary;
+                            $state['end_msc'] = $ts;
+                            $finalize(true);
+
+                            $state = [
+                                'active' => true,
+                                'open' => $boundary,
+                                'high' => $boundary,
+                                'low' => $boundary,
+                                'close' => $boundary,
+                                'volume' => 1,
+                                'start_msc' => $ts,
+                                'end_msc' => $ts,
+                            ];
+                            $carry = true;
+
+                            if (abs($price - $boundary) < 1e-12) {
+                                break;
+                            }
+
+                            continue;
+                        }
+
+                        $newLow = min($state['low'], $price);
+
+                        if ($rangeSize - $epsilon > $state['high'] - $newLow) {
+                            $state['low'] = $newLow;
+                            $state['close'] = $price;
+                            $state['end_msc'] = $ts;
+
+                            if (! $carry) {
+                                $state['volume']++;
+                            }
+
+                            break;
+                        }
+
+                        $boundary = round($state['high'] - $rangeSize, 8);
+                        $state['low'] = $boundary;
+                        $state['close'] = $boundary;
+                        $state['end_msc'] = $ts;
+                        $finalize(true);
+
+                        $state = [
+                            'active' => true,
+                            'open' => $boundary,
+                            'high' => $boundary,
+                            'low' => $boundary,
+                            'close' => $boundary,
+                            'volume' => 1,
+                            'start_msc' => $ts,
+                            'end_msc' => $ts,
+                        ];
+                        $carry = true;
+
+                        if (abs($price - $boundary) < 1e-12) {
+                            break;
+                        }
+
+                        continue;
+                    }
+                }
+            });
+
+        if ($includePartial) {
+            $finalize(false);
+        }
+
+        return $bars;
+    }
+
+    /**
      * @return array<int, array<string, mixed>>
      */
     protected function buildDayBars(
@@ -508,6 +731,19 @@ class MicroCandleService
         ?int $beforeSec = null,
         ?int $afterSec = null,
     ): array {
+        if ($type === 'range') {
+            return $this->buildDayRangeBars(
+                $symbolId,
+                $dayStartMs,
+                (float) $size,
+                $includePartial,
+                $keep,
+                $preferFirst,
+                $beforeSec,
+                $afterSec,
+            );
+        }
+
         $bars = [];
         $state = [
             'open' => 0.0,
@@ -581,7 +817,7 @@ class MicroCandleService
             ->orderBy('time_msc')
             ->orderBy('seq')
             ->select(['time_msc', 'bid'])
-            ->chunk(self::CHUNK_SIZE, function ($rows) use (&$state, $type, $size, $finalize): void {
+            ->chunk(self::CHUNK_SIZE, function ($rows) use (&$state, $size, $finalize): void {
                 foreach ($rows as $row) {
                     $price = (float) $row->bid;
                     $ts = (int) $row->time_msc;
@@ -602,9 +838,7 @@ class MicroCandleService
                         $state['volume']++;
                     }
 
-                    $closed = $type === 'ticks'
-                        ? $state['volume'] >= $size
-                        : (($state['high'] - $state['low']) >= ((float) $size - 1e-9));
+                    $closed = $state['volume'] >= $size;
 
                     if ($closed) {
                         $finalize(true);

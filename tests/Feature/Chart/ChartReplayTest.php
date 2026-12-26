@@ -433,7 +433,8 @@ class ChartReplayTest extends TestCase
         $this->assertSame('range', $snapshot['replay']['mode']);
         $this->assertSame(1.0, (float) $snapshot['candle_size']);
         $this->assertCount(1, $snapshot['candles']);
-        $this->assertSame(101.2, (float) $snapshot['candles'][0]['close']);
+        $this->assertSame(101.0, (float) $snapshot['candles'][0]['close']);
+        $this->assertSame(1.0, round((float) $snapshot['candles'][0]['high'] - (float) $snapshot['candles'][0]['low'], 8));
         $this->assertSame($baseMs + 500, $snapshot['candles'][0]['close_msc']);
         $this->assertGreaterThan($baseMs + 500, $snapshot['replay']['next_time_ms']);
 
