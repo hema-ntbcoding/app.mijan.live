@@ -32,6 +32,11 @@ class TimeframeTest extends TestCase
         $this->assertSame(10080, $w1->minutes);
         $this->assertSame('w', $w1->unit);
         $this->assertFalse($w1->isIntraday());
+
+        $s1 = Timeframe::parse('1s');
+        $this->assertSame('1s', $s1->token);
+        $this->assertSame(1, $s1->durationSeconds);
+        $this->assertTrue($s1->isSeconds());
     }
 
     public function test_parses_custom_tokens_within_limits(): void
@@ -65,7 +70,7 @@ class TimeframeTest extends TestCase
 
     public function test_rejects_invalid_tokens(): void
     {
-        foreach (['', 'abc', '0m', '1s', '5x', '1.5h'] as $bad) {
+        foreach (['', 'abc', '0m', '5x', '1.5h'] as $bad) {
             try {
                 Timeframe::parse($bad);
                 $this->fail("Timeframe [$bad] should have been rejected.");

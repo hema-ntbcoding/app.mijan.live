@@ -52,6 +52,8 @@ class ChartDataController extends Controller
             'limit' => ['sometimes', 'nullable', 'integer', 'min:1'],
             'before' => ['sometimes', 'nullable'],
             'after' => ['sometimes', 'nullable'],
+            'candle_type' => ['sometimes', 'nullable', 'string', 'in:time,ticks,range'],
+            'candle_size' => ['sometimes', 'nullable', 'numeric', 'gt:0'],
         ]);
 
         try {
@@ -66,6 +68,8 @@ class ChartDataController extends Controller
                 $request->user(),
                 true,
                 $after,
+                (string) ($data['candle_type'] ?? 'time'),
+                $data['candle_size'] ?? null,
             );
         } catch (UnsupportedTimeframeException|InvalidArgumentException $e) {
             throw ValidationException::withMessages(['timeframe' => $e->getMessage()]);
@@ -236,6 +240,8 @@ class ChartDataController extends Controller
             'instrument' => ['required', 'string', 'max:40'],
             'timeframe' => ['required', 'string', 'max:8'],
             'limit' => ['sometimes', 'nullable', 'integer', 'min:1', 'max:10'],
+            'candle_type' => ['sometimes', 'nullable', 'string', 'in:time,ticks,range'],
+            'candle_size' => ['sometimes', 'nullable', 'numeric', 'gt:0'],
         ]);
 
         try {
@@ -243,7 +249,11 @@ class ChartDataController extends Controller
                 throw new InvalidArgumentException("Unknown or inaccessible instrument [{$data['instrument']}].");
             }
 
-            $onDemand->refreshLiveForInstrument($data['instrument'], $data['timeframe']);
+            $candleType = (string) ($data['candle_type'] ?? 'time');
+
+            if ($candleType === 'time') {
+                $onDemand->refreshLiveForInstrument($data['instrument'], $data['timeframe']);
+            }
 
             $payload = $service->candles(
                 $data['instrument'],
@@ -252,6 +262,9 @@ class ChartDataController extends Controller
                 null,
                 $request->user(),
                 false,
+                null,
+                $candleType,
+                $data['candle_size'] ?? null,
             );
         } catch (UnsupportedTimeframeException|InvalidArgumentException $e) {
             throw ValidationException::withMessages(['timeframe' => $e->getMessage()]);

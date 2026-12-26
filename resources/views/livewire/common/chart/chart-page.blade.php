@@ -39,6 +39,9 @@
         return $amount.' '.($amount === 1 ? $labels[0] : $labels[1]);
     };
     $defaultTimeframeLabel = $tfDisplayLabel((string) $defaultTimeframe);
+    $candleTypesConfig = $chartConfig['candle_types'] ?? [];
+    $tickPresets = array_values(array_map('intval', (array) ($candleTypesConfig['ticks']['presets'] ?? [50, 100, 200, 500, 1000, 2000])));
+    $rangeMultipliers = array_values(array_map('floatval', (array) ($candleTypesConfig['range']['presets'] ?? [0.5, 1, 2, 5, 10])));
     $defaultInstrument = $chartConfig['default_instrument'] ?? null;
     $tfCustomUnits = [
         's' => 'Seconds',
@@ -1541,7 +1544,7 @@
                             </span>
                             <div class="min-w-0 flex-1">
                                 <h3 id="modal-title-chart-timeframe-picker" class="truncate text-sm font-black tracking-tight text-slate-800 dark:text-white">Timeframe</h3>
-                                <p class="mt-0.5 truncate text-[10px] font-bold tracking-wide text-slate-400 uppercase dark:text-slate-500">Chart candles · currently <span data-chart-tf-current class="text-emerald-700 dark:text-emerald-400">{{ $defaultTimeframeLabel }}</span></p>
+                                <p class="mt-0.5 truncate text-[10px] font-bold tracking-wide text-slate-400 uppercase dark:text-slate-500">Currently <span data-chart-tf-current class="text-emerald-700 dark:text-emerald-400">{{ $defaultTimeframeLabel }}</span></p>
                             </div>
                             <button type="button" data-chart-tf-close @click="$store.popup.close('chart-timeframe-picker')" aria-label="Close timeframe picker" title="Close"
                                     class="flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-full text-slate-400 transition hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200">
@@ -1551,44 +1554,79 @@
                     </x-slot:header>
 
                     <div class="chart-tf-sections">
-                        @foreach ($tfPresetGroups as $groupLabel => $tokens)
+                        <section class="chart-tf-section chart-candle-type-section">
+                            <p class="chart-tf-label">Candle type</p>
+                            <div class="chart-candle-type-tabs" role="group" aria-label="Candle type">
+                                <button type="button" data-chart-candle-type="time" aria-pressed="true" class="chart-candle-type-btn is-active">Time</button>
+                                <button type="button" data-chart-candle-type="ticks" aria-pressed="false" class="chart-candle-type-btn">Ticks</button>
+                                <button type="button" data-chart-candle-type="range" aria-pressed="false" class="chart-candle-type-btn">Range</button>
+                            </div>
+                        </section>
+
+                        <div class="chart-candle-panel" data-chart-candle-panel="time">
+                            @foreach ($tfPresetGroups as $groupLabel => $tokens)
+                                <section class="chart-tf-section">
+                                    <p class="chart-tf-label">{{ $groupLabel }}</p>
+                                    <div class="chart-tf-grid" role="group" aria-label="{{ $groupLabel }} timeframes">
+                                        @foreach ($tokens as $tf)
+                                            <button type="button" data-chart-tf-preset="{{ $tf }}" aria-pressed="{{ $tf === $defaultTimeframe ? 'true' : 'false' }}" class="chart-tf-preset{{ $tf === $defaultTimeframe ? ' is-active' : '' }}">{{ $tf }}</button>
+                                        @endforeach
+                                    </div>
+                                </section>
+                            @endforeach
+
                             <section class="chart-tf-section">
-                                <p class="chart-tf-label">{{ $groupLabel }}</p>
-                                <div class="chart-tf-grid" role="group" aria-label="{{ $groupLabel }} timeframes">
-                                    @foreach ($tokens as $tf)
-                                        <button type="button" data-chart-tf-preset="{{ $tf }}" aria-pressed="{{ $tf === $defaultTimeframe ? 'true' : 'false' }}" class="chart-tf-preset{{ $tf === $defaultTimeframe ? ' is-active' : '' }}">{{ $tf }}</button>
+                                <p class="chart-tf-label">Your custom</p>
+                                <div data-chart-tf-saved-wrap class="hidden" hidden>
+                                    <div data-chart-tf-saved class="chart-tf-saved-list"></div>
+                                </div>
+                                <p data-chart-tf-saved-empty class="chart-tf-empty">No saved custom timeframes yet — create one below.</p>
+                            </section>
+
+                            <section class="chart-tf-section chart-tf-custom">
+                                <p class="chart-tf-label">Custom timeframe</p>
+                                <p class="chart-tf-hint">Enter a number and choose Second / Minute / Hour / Day / Week / Month / Year — it is saved here for next time.</p>
+                                <div class="chart-tf-custom-row">
+                                    <input data-chart-tf-amount type="number" inputmode="numeric" min="1" max="9999" step="1" placeholder="e.g. 7" autocomplete="off" aria-label="Custom timeframe amount" class="chart-tf-input" />
+                                    <div class="chart-tf-unit-wrap">
+                                        <x-dropdown
+                                            data-chart-tf-unit
+                                            name="chart-tf-unit"
+                                            :options="$tfCustomUnits"
+                                            selected="m"
+                                            size="sm"
+                                            class="chart-tf-unit-btn"
+                                        />
+                                    </div>
+                                    <button type="button" data-chart-tf-apply class="chart-tf-apply">Set</button>
+                                </div>
+                                <p data-chart-tf-error class="chart-tf-error" role="alert" aria-live="polite"></p>
+                            </section>
+                        </div>
+
+                        <div class="chart-candle-panel" data-chart-candle-panel="ticks" hidden>
+                            <section class="chart-tf-section">
+                                <p class="chart-tf-label">Ticks per candle</p>
+                                <p class="chart-tf-hint">Har candle itne raw broker ticks ke baad close hoti hai.</p>
+                                <div class="chart-tf-grid chart-candle-size-grid" role="group" aria-label="Ticks per candle">
+                                    @foreach ($tickPresets as $ticks)
+                                        <button type="button" data-chart-candle-size="ticks" data-chart-candle-value="{{ $ticks }}" aria-pressed="false" class="chart-tf-preset chart-candle-size-preset">{{ $ticks }}</button>
                                     @endforeach
                                 </div>
                             </section>
-                        @endforeach
+                        </div>
 
-                        <section class="chart-tf-section">
-                            <p class="chart-tf-label">Your custom</p>
-                            <div data-chart-tf-saved-wrap class="hidden" hidden>
-                                <div data-chart-tf-saved class="chart-tf-saved-list"></div>
-                            </div>
-                            <p data-chart-tf-saved-empty class="chart-tf-empty">No saved custom timeframes yet — create one below.</p>
-                        </section>
-
-                        <section class="chart-tf-section chart-tf-custom">
-                            <p class="chart-tf-label">Custom timeframe</p>
-                            <p class="chart-tf-hint">Enter a number and choose Second / Minute / Hour / Day / Week / Month / Year — it is saved here for next time.</p>
-                            <div class="chart-tf-custom-row">
-                                <input data-chart-tf-amount type="number" inputmode="numeric" min="1" max="9999" step="1" placeholder="e.g. 7" autocomplete="off" aria-label="Custom timeframe amount" class="chart-tf-input" />
-                                <div class="chart-tf-unit-wrap">
-                                    <x-dropdown
-                                        data-chart-tf-unit
-                                        name="chart-tf-unit"
-                                        :options="$tfCustomUnits"
-                                        selected="m"
-                                        size="sm"
-                                        class="chart-tf-unit-btn"
-                                    />
+                        <div class="chart-candle-panel" data-chart-candle-panel="range" hidden>
+                            <section class="chart-tf-section">
+                                <p class="chart-tf-label">Range size</p>
+                                <p class="chart-tf-hint">Auto base range <span data-chart-range-base class="font-bold text-emerald-700 dark:text-emerald-400">—</span> · symbol digits &amp; price ke hisaab se adjust hota hai.</p>
+                                <div class="chart-tf-grid chart-candle-size-grid" role="group" aria-label="Range candles">
+                                    @foreach ($rangeMultipliers as $multiplier)
+                                        <button type="button" data-chart-candle-size="range" data-chart-candle-multiplier="{{ $multiplier }}" aria-pressed="false" class="chart-tf-preset chart-candle-size-preset">{{ number_format($multiplier, 2) }}×</button>
+                                    @endforeach
                                 </div>
-                                <button type="button" data-chart-tf-apply class="chart-tf-apply">Set</button>
-                            </div>
-                            <p data-chart-tf-error class="chart-tf-error" role="alert" aria-live="polite"></p>
-                        </section>
+                            </section>
+                        </div>
                     </div>
                 </x-popup>
             </div>

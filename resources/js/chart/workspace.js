@@ -370,6 +370,8 @@ export class ChartWorkspace {
         this.instrument = this.config.default_instrument || null;
         this.timeframe = this.config.default_timeframe || '1m';
         this.timeframeToken = this.timeframe;
+        this.candleType = 'time';
+        this.candleSize = null;
 
         this.candles = [];
         this.hasMore = false;
@@ -641,14 +643,96 @@ export class ChartWorkspace {
             limits: this.config.custom_timeframes?.limits || {},
             standards: this.config.timeframes || [],
             enabled: this.config.custom_timeframes?.enabled !== false,
+            candleTypes: this.config.candle_types || {},
+            digits: this.digits,
+            price: this.referencePrice(),
             onSelect: (token) => this.selectTimeframe(token),
+            onCandleTypeSelect: (type, size) => this.selectCandleType(type, size),
         });
+    }
+
+    isMicroCandleType() {
+        return this.candleType === 'ticks' || this.candleType === 'range';
+    }
+
+    referencePrice() {
+        const last = this.candles[this.candles.length - 1];
+
+        if (last && Number(last.close) > 0) {
+            return Number(last.close);
+        }
+
+        const bid = Number(this.quotePrices?.bid);
+        const ask = Number(this.quotePrices?.ask);
+
+        if (bid > 0 && ask > 0) {
+            return (bid + ask) / 2;
+        }
+
+        return bid > 0 ? bid : 0;
+    }
+
+    selectCandleType(type, size = null) {
+        const nextType = ['time', 'ticks', 'range'].includes(type) ? type : 'time';
+
+        if (nextType === 'time') {
+            if (this.candleType === 'time') {
+                this.syncToolbar();
+
+                return Promise.resolve();
+            }
+
+            this.candleType = 'time';
+            this.candleSize = null;
+            this.syncToolbar();
+
+            if (this.replayState.active) {
+                return this.exitReplay();
+            }
+
+            return this.loadInitial();
+        }
+
+        let nextSize = size;
+
+        if (nextType === 'ticks') {
+            nextSize = Math.max(1, Math.round(Number(nextSize) || Number(this.config.candle_types?.ticks?.default) || 100));
+        } else if (nextType === 'range') {
+            nextSize = Number(nextSize) > 0 ? Number(nextSize) : null;
+        }
+
+        if (
+            this.candleType === nextType
+            && this.candleSize !== null
+            && nextSize !== null
+            && Math.abs(Number(this.candleSize) - Number(nextSize)) < 1e-12
+        ) {
+            this.syncToolbar();
+
+            return Promise.resolve();
+        }
+
+        this.candleType = nextType;
+        this.candleSize = nextSize;
+        this.syncToolbar();
+
+        if (this.replayState.active) {
+            return this.exitReplay();
+        }
+
+        return this.loadInitial();
     }
 
     selectTimeframe(token) {
         const next = String(token || '').trim();
+        const wasMicro = this.candleType !== 'time';
 
-        if (!next || next === this.timeframe) {
+        if (wasMicro) {
+            this.candleType = 'time';
+            this.candleSize = null;
+        }
+
+        if (!next || (next === this.timeframe && !wasMicro)) {
             return Promise.resolve();
         }
 
@@ -706,6 +790,10 @@ export class ChartWorkspace {
         this.replayAtInput && (this.replayAtInput.value = '');
         this.instrumentPicker?.setValue(next, known);
 
+        if (this.candleType === 'range') {
+            this.candleSize = null;
+        }
+
         return this.loadInitial();
     }
 
@@ -741,6 +829,8 @@ export class ChartWorkspace {
             instrumentMeta: instrumentMeta ? { ...instrumentMeta } : null,
             timeframe: this.timeframeToken || this.timeframe,
             timeframeMinutes: this.timeframeMinutes(),
+            candleType: this.candleType,
+            candleSize: this.candleSize,
             digits: Number(this.digits) || 2,
             viewMode: this.viewMode,
             volumeVisible: !!this.volumeVisible,
@@ -1116,6 +1206,10 @@ export class ChartWorkspace {
             throw new Error('Seconds timeframe par replay available nahi hai — 1m ya higher timeframe select karo.');
         }
 
+        if (this.candleType !== 'time') {
+            throw new Error('Replay sirf Time candles par available hai — Time candle type select karo.');
+        }
+
         if (picked === null || picked === undefined || !Number.isFinite(Number(picked))) {
             throw new Error('Valid date and time required for replay.');
         }
@@ -1392,6 +1486,8 @@ export class ChartWorkspace {
             instrument_meta: instrumentMeta ? { ...instrumentMeta } : null,
             timeframe: this.timeframeToken || this.timeframe,
             timeframe_minutes: this.timeframeMinutes(),
+            candle_type: this.candleType,
+            candle_size: this.candleSize,
             digits: Number(this.digits) || 2,
             view: this.getViewStateForAi(),
             special_features: this.specialFeatures,
@@ -1745,8 +1841,14 @@ export class ChartWorkspace {
     }
 
     syncToolbar() {
-        this.timeframePicker?.setValue(this.timeframe);
-        this.chart?.applyOptions({ timeScale: { secondsVisible: this.isSecondsTimeframe() } });
+        this.timeframePicker?.setContext({
+            timeframe: this.timeframe,
+            candleType: this.candleType,
+            candleSize: this.candleSize,
+            digits: this.digits,
+            price: this.referencePrice(),
+        });
+        this.chart?.applyOptions({ timeScale: { secondsVisible: this.isSecondsTimeframe() || this.isMicroCandleType() } });
         this.magicPrompt?.syncContext();
         window.requestAnimationFrame(() => this.updateToolbarScroll());
     }
@@ -1859,6 +1961,10 @@ export class ChartWorkspace {
     }
 
     liveDelay() {
+        if (this.isMicroCandleType()) {
+            return 10000;
+        }
+
         const seconds = this.timeframeSeconds();
 
         if (seconds < 60) {
@@ -1910,7 +2016,13 @@ export class ChartWorkspace {
         try {
             const payload = await fetchCandles(
                 this.dataUrl,
-                { instrument: this.instrument, timeframe: this.timeframe, limit: INITIAL_LIMIT },
+                {
+                    instrument: this.instrument,
+                    timeframe: this.timeframe,
+                    limit: INITIAL_LIMIT,
+                    candleType: this.candleType,
+                    candleSize: this.candleSize,
+                },
                 this.abortController.signal
             );
 
@@ -1923,6 +2035,16 @@ export class ChartWorkspace {
             this.liveEnabled = payload.instrument?.type === 'symbol';
             this.instrumentMeta = payload.instrument || this.instrumentMeta || null;
             this.setDigits(payload.instrument?.digits ?? 2);
+
+            if (['time', 'ticks', 'range'].includes(payload.candle_type)) {
+                this.candleType = payload.candle_type;
+
+                if (this.candleType === 'time') {
+                    this.candleSize = null;
+                } else if (payload.candle_size !== null && payload.candle_size !== undefined) {
+                    this.candleSize = Number(payload.candle_size);
+                }
+            }
 
             if (payload.instrument?.key) {
                 this.instrumentPicker?.setValue(this.instrument, payload.instrument);
@@ -2183,6 +2305,8 @@ export class ChartWorkspace {
                     timeframe: this.timeframe,
                     limit: HISTORY_LIMIT,
                     before: oldest,
+                    candleType: this.candleType,
+                    candleSize: this.candleSize,
                 });
 
             if (seq !== this.requestSeq) {
@@ -2253,6 +2377,8 @@ export class ChartWorkspace {
                 timeframe: this.timeframe,
                 limit: HISTORY_LIMIT,
                 after: newest,
+                candleType: this.candleType,
+                candleSize: this.candleSize,
             });
 
             if (seq !== this.requestSeq) {
@@ -2350,6 +2476,8 @@ export class ChartWorkspace {
                 instrument: this.instrument,
                 timeframe: this.timeframe,
                 limit: 2,
+                candleType: this.candleType,
+                candleSize: this.candleSize,
             });
 
             if (seq === this.requestSeq && !this.destroyed) {
@@ -2484,7 +2612,7 @@ export class ChartWorkspace {
 
         this.countdown = null;
 
-        if (!this.liveEnabled || this.replayState?.active) {
+        if (!this.liveEnabled || this.replayState?.active || this.isMicroCandleType()) {
             this.quoteLayer?.redraw();
 
             return;
@@ -2495,7 +2623,7 @@ export class ChartWorkspace {
     }
 
     updateCountdown() {
-        if (!this.liveEnabled || this.replayState?.active) {
+        if (!this.liveEnabled || this.replayState?.active || this.isMicroCandleType()) {
             return;
         }
 
@@ -5556,7 +5684,11 @@ export class ChartWorkspace {
     // ---------------------------------------------------------------- viewport persistence (reload keeps the set shape)
 
     viewportKey() {
-        return `${this.instrument || ''}|${this.timeframeToken || this.timeframe || ''}`;
+        const candleKey = this.candleType === 'time'
+            ? ''
+            : `|${this.candleType}:${this.candleSize ?? ''}`;
+
+        return `${this.instrument || ''}|${this.timeframeToken || this.timeframe || ''}${candleKey}`;
     }
 
     readViewportStore() {

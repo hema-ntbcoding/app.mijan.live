@@ -32,6 +32,7 @@ class ChartDataService
     public function __construct(
         protected TimeframeAggregator $aggregator,
         protected MarketOnDemandService $onDemand,
+        protected MicroCandleService $micro,
     ) {}
 
     /**
@@ -72,6 +73,7 @@ class ChartDataService
                 'max' => (int) config('market.candles.max_limit', 1500),
             ],
             'custom_timeframes' => $this->customTimeframeConfig(),
+            'candle_types' => $this->candleTypeConfig(),
         ];
     }
 
@@ -128,6 +130,32 @@ class ChartDataService
                 'max' => (int) config('market.candles.max_limit', 1500),
             ],
             'custom_timeframes' => $this->customTimeframeConfig(),
+            'candle_types' => $this->candleTypeConfig(),
+        ];
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    protected function candleTypeConfig(): array
+    {
+        $config = (array) config('market.candle_types', []);
+
+        return [
+            'default' => 'time',
+            'time' => ['enabled' => true],
+            'ticks' => [
+                'enabled' => (bool) ($config['ticks']['enabled'] ?? true),
+                'default' => (int) ($config['ticks']['default'] ?? 100),
+                'presets' => array_values(array_map('intval', (array) ($config['ticks']['presets'] ?? [50, 100, 200, 500, 1000, 2000]))),
+                'min' => (int) ($config['ticks']['min'] ?? 10),
+                'max' => (int) ($config['ticks']['max'] ?? 5000),
+            ],
+            'range' => [
+                'enabled' => (bool) ($config['range']['enabled'] ?? true),
+                'presets' => array_values(array_map('floatval', (array) ($config['range']['presets'] ?? [0.5, 1, 2, 5, 10]))),
+                'price_factor' => (float) ($config['range']['price_factor'] ?? 0.00025),
+            ],
         ];
     }
 
@@ -676,6 +704,8 @@ class ChartDataService
         ?User $user = null,
         bool $ensureHistory = true,
         ?CarbonInterface $after = null,
+        string $candleType = 'time',
+        int|float|string|null $candleSize = null,
     ): array {
         [$type, $id] = $this->parseKey($instrumentKey);
 
@@ -689,6 +719,16 @@ class ChartDataService
 
         if ($beforeUtc && $afterUtc) {
             throw new InvalidArgumentException('Use either "before" or "after", not both.');
+        }
+
+        $candleType = strtolower(trim($candleType ?: 'time'));
+
+        if (! in_array($candleType, ['time', 'ticks', 'range'], true)) {
+            throw new InvalidArgumentException("Invalid candle type [{$candleType}]. Use time, ticks or range.");
+        }
+
+        if ($candleType !== 'time') {
+            return $this->microCandles($type, $id, $tf, $candleType, $candleSize, $limit, $beforeUtc, $afterUtc, $user);
         }
 
         if ($tf->isSeconds()) {
@@ -833,6 +873,8 @@ class ChartDataService
             return [
                 'instrument' => $instrument,
                 'timeframe' => $tf->token,
+                'candle_type' => 'time',
+                'candle_size' => null,
                 'candles' => $window->map(fn (CandleData $candle) => $this->candlePayload($candle))->all(),
                 'has_more' => false,
                 'has_more_newer' => $hasMoreNewer,
@@ -869,10 +911,70 @@ class ChartDataService
         return [
             'instrument' => $instrument,
             'timeframe' => $tf->token,
+            'candle_type' => 'time',
+            'candle_size' => null,
             'candles' => $window->map(fn (CandleData $candle) => $this->candlePayload($candle))->all(),
             'has_more' => $hasMore,
             'has_more_newer' => false,
             'quote' => $quotePayload,
+        ];
+    }
+
+    /**
+     * Tick bars and range bars built from raw broker ticks (`market_ticks`).
+     *
+     * @return array<string, mixed>
+     */
+    protected function microCandles(
+        string $type,
+        int $id,
+        Timeframe $tf,
+        string $candleType,
+        int|float|string|null $candleSize,
+        int $limit,
+        ?CarbonImmutable $beforeUtc,
+        ?CarbonImmutable $afterUtc,
+        ?User $user,
+    ): array {
+        if ($type !== 'symbol') {
+            throw new InvalidArgumentException('Ticks and Range candles are only available for live market symbols.');
+        }
+
+        $symbol = Symbol::with('source')->find($id);
+
+        if (! $symbol) {
+            throw new InvalidArgumentException("Unknown instrument [{$type}:{$id}].");
+        }
+
+        if ($symbol->market_type && ! in_array($symbol->market_type->value, $this->allowedMarketTypes($user), true)) {
+            throw new InvalidArgumentException("Unknown or inaccessible instrument [{$type}:{$id}].");
+        }
+
+        $result = $this->micro->candles(
+            $symbol,
+            $candleType,
+            $candleSize,
+            $limit,
+            $beforeUtc?->getTimestamp(),
+            $afterUtc?->getTimestamp(),
+        );
+
+        $quote = MarketQuote::where('symbol_id', $symbol->id)->first();
+
+        return [
+            'instrument' => $this->instrumentPayload($symbol),
+            'timeframe' => $tf->token,
+            'candle_type' => $candleType,
+            'candle_size' => $result['candle_size'],
+            'candles' => $result['candles'],
+            'has_more' => $result['has_more'],
+            'has_more_newer' => $result['has_more_newer'],
+            'quote' => $quote ? [
+                'bid' => (float) $quote->bid,
+                'ask' => (float) $quote->ask,
+                'spread' => (float) $quote->spread,
+                'time' => $quote->quoted_at->getTimestamp(),
+            ] : null,
         ];
     }
 
@@ -1020,6 +1122,8 @@ class ChartDataService
         return [
             'instrument' => $this->instrumentPayload($symbol),
             'timeframe' => $tf->token,
+            'candle_type' => 'time',
+            'candle_size' => null,
             'candles' => $candles,
             'has_more' => $hasMore,
             'has_more_newer' => $hasMoreNewer,
@@ -1220,6 +1324,8 @@ class ChartDataService
         return [
             'instrument' => $instrument,
             'timeframe' => $tf->token,
+            'candle_type' => 'time',
+            'candle_size' => null,
             'candles' => $window->map(fn (CandleData $candle) => $this->candlePayload($candle))->all(),
             'has_more' => $hasMore,
             'has_more_newer' => false,

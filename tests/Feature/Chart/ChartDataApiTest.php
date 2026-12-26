@@ -321,7 +321,9 @@ class ChartDataApiTest extends TestCase
             ->assertJsonPath('custom_timeframes.enabled', true)
             ->assertJsonPath('custom_timeframes.limits.s', 300)
             ->assertJsonPath('custom_timeframes.limits.M', 120)
-            ->assertJsonPath('custom_timeframes.limits.Y', 20);
+            ->assertJsonPath('custom_timeframes.limits.Y', 20)
+            ->assertJsonPath('candle_types.default', 'time')
+            ->assertJsonPath('candle_types.ticks.default', 100);
 
         $codes = collect($response->json('symbols'))->pluck('code')->all();
         $this->assertContains('BTCUSDT', $codes);

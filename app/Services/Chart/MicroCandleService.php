@@ -1,0 +1,427 @@
+<?php
+
+namespace App\Services\Chart;
+
+use App\Models\Symbol;
+use Illuminate\Support\Facades\DB;
+use InvalidArgumentException;
+
+/**
+ * Builds non-time candle series (tick bars and range bars) directly from raw broker ticks.
+ *
+ * Bars are anchored per UTC day so boundaries stay deterministic across pagination, lazy history
+ * and live polling. Only the newest `limit` bars per day are retained in memory; the day is
+ * streamed in chunks straight from the clustered market_ticks primary key.
+ */
+class MicroCandleService
+{
+    private const DAY_MS = 86_400_000;
+
+    private const CHUNK_SIZE = 20000;
+
+    /**
+     * @return array{candles: array<int, array<string, mixed>>, has_more: bool, has_more_newer: bool, candle_size: int|float}
+     */
+    public function candles(
+        Symbol $symbol,
+        string $type,
+        int|float|string|null $size,
+        int $limit = 300,
+        ?int $beforeSec = null,
+        ?int $afterSec = null,
+    ): array {
+        $type = strtolower(trim($type));
+
+        if (! in_array($type, ['ticks', 'range'], true)) {
+            throw new InvalidArgumentException("Unsupported candle type [{$type}].");
+        }
+
+        if ($beforeSec !== null && $afterSec !== null) {
+            throw new InvalidArgumentException('Use either "before" or "after", not both.');
+        }
+
+        $config = (array) config('market.candle_types', []);
+        $latestMs = DB::table('market_ticks')->where('symbol_id', $symbol->id)->max('time_msc');
+
+        if ($latestMs === null) {
+            throw new InvalidArgumentException('Ticks/Range candles are only available for symbols with imported raw ticks.');
+        }
+
+        $minMs = DB::table('market_ticks')->where('symbol_id', $symbol->id)->min('time_msc');
+
+        if ($minMs === null) {
+            throw new InvalidArgumentException('Ticks/Range candles are only available for symbols with imported raw ticks.');
+        }
+
+        $size = $this->normalizeSize($symbol, $type, $size, $config);
+        $limit = max(1, min($limit, (int) config('market.candles.max_limit', 1500)));
+        $latestDay = $this->dayStart((int) $latestMs);
+        $minDay = $this->dayStart((int) $minMs);
+
+        $bars = [];
+        $hasMore = false;
+        $hasMoreNewer = false;
+
+        if ($afterSec !== null) {
+            $day = max($minDay, $this->dayStart($afterSec * 1000));
+
+            while ($day <= $latestDay && count($bars) < $limit) {
+                $dayBars = $this->buildDayBars(
+                    $symbol->id,
+                    $day,
+                    $type,
+                    $size,
+                    $day === $latestDay,
+                    $limit,
+                    true,
+                    null,
+                    $afterSec,
+                );
+
+                if ($dayBars !== []) {
+                    $bars = array_merge($bars, $dayBars);
+                }
+
+                $day += self::DAY_MS;
+            }
+
+            if (count($bars) > $limit) {
+                $bars = array_slice($bars, 0, $limit);
+            }
+
+            if ($bars !== []) {
+                $hasMoreNewer = $this->tickExistsAfter($symbol->id, (int) $bars[count($bars) - 1]['_end_msc']);
+            }
+        } elseif ($beforeSec !== null) {
+            $day = min($latestDay, max($minDay, $this->dayStart($beforeSec * 1000)));
+
+            while ($day >= $minDay && count($bars) < $limit) {
+                $dayBars = $this->buildDayBars(
+                    $symbol->id,
+                    $day,
+                    $type,
+                    $size,
+                    $day === $latestDay,
+                    $limit,
+                    false,
+                    $beforeSec,
+                    null,
+                );
+
+                if ($dayBars !== []) {
+                    $bars = array_merge($dayBars, $bars);
+                }
+
+                if (count($bars) > $limit) {
+                    $bars = array_slice($bars, -$limit);
+                }
+
+                $day -= self::DAY_MS;
+            }
+
+            if ($bars !== []) {
+                $hasMore = $this->tickExistsBefore($symbol->id, (int) $bars[0]['_start_msc']);
+            }
+        } else {
+            $day = $latestDay;
+
+            while ($day >= $minDay && count($bars) < $limit) {
+                $dayBars = $this->buildDayBars(
+                    $symbol->id,
+                    $day,
+                    $type,
+                    $size,
+                    $day === $latestDay,
+                    $limit,
+                    false,
+                );
+
+                if ($dayBars !== []) {
+                    $bars = array_merge($dayBars, $bars);
+                }
+
+                if (count($bars) > $limit) {
+                    $bars = array_slice($bars, -$limit);
+                }
+
+                $day -= self::DAY_MS;
+            }
+
+            if ($bars !== []) {
+                $hasMore = $this->tickExistsBefore($symbol->id, (int) $bars[0]['_start_msc']);
+            }
+        }
+
+        $candles = [];
+
+        foreach ($bars as $bar) {
+            unset($bar['_start_msc'], $bar['_end_msc']);
+            $candles[] = $bar;
+        }
+
+        return [
+            'candles' => $candles,
+            'has_more' => $hasMore,
+            'has_more_newer' => $hasMoreNewer,
+            'candle_size' => $size,
+        ];
+    }
+
+    public function defaultRangeSize(Symbol $symbol): float
+    {
+        $digits = max(0, (int) $symbol->digits);
+        $point = (float) $symbol->point > 0 ? (float) $symbol->point : pow(10, -$digits);
+        $price = $this->referencePrice($symbol);
+
+        if (! ($price > 0)) {
+            $price = $point * pow(10, max(1, $digits));
+        }
+
+        $factor = (float) config('market.candle_types.range.price_factor', 0.00025);
+        $raw = max($point * 10, abs($price) * max(0.000001, $factor));
+        $exponent = (int) floor(log10($raw));
+        $scale = pow(10, $exponent);
+        $fraction = $raw / $scale;
+        $best = 1.0;
+
+        foreach ([1.0, 2.0, 2.5, 5.0, 10.0] as $step) {
+            if (abs($step - $fraction) < abs($best - $fraction)) {
+                $best = $step;
+            }
+        }
+
+        return $this->roundRange(max($point * 10, $best * $scale), $digits);
+    }
+
+    /**
+     * @param  array<string, mixed>  $config
+     */
+    protected function normalizeSize(Symbol $symbol, string $type, mixed $size, array $config): int|float
+    {
+        if ($type === 'ticks') {
+            $cfg = (array) ($config['ticks'] ?? []);
+            $raw = ($size === null || $size === '') ? (int) ($cfg['default'] ?? 100) : $size;
+
+            if (! is_numeric($raw) || (float) $raw !== floor((float) $raw)) {
+                throw new InvalidArgumentException('Ticks per candle must be a whole number.');
+            }
+
+            $value = (int) $raw;
+            $min = max(1, (int) ($cfg['min'] ?? 10));
+            $max = max($min, (int) ($cfg['max'] ?? 5000));
+
+            if ($value < $min || $value > $max) {
+                throw new InvalidArgumentException("Ticks per candle must be between {$min} and {$max}.");
+            }
+
+            return $value;
+        }
+
+        $cfg = (array) ($config['range'] ?? []);
+        $digits = max(0, (int) $symbol->digits);
+        $base = $this->defaultRangeSize($symbol);
+        $minMultiplier = max(0.01, (float) ($cfg['min_multiplier'] ?? 0.25));
+        $maxMultiplier = max($minMultiplier, (float) ($cfg['max_multiplier'] ?? 50));
+        $min = $this->roundRange($base * $minMultiplier, $digits);
+        $max = $this->roundRange($base * $maxMultiplier, $digits);
+
+        if ($size !== null && $size !== '' && (! is_numeric($size) || (float) $size <= 0)) {
+            throw new InvalidArgumentException('Range size must be a positive price distance.');
+        }
+
+        $value = ($size === null || $size === '') ? $base : (float) $size;
+
+        if ($value < $min - 1e-12 || $value > $max + 1e-12) {
+            throw new InvalidArgumentException("Range size must be between {$min} and {$max} for {$symbol->code}.");
+        }
+
+        return max($min, round($value, 8));
+    }
+
+    protected function referencePrice(Symbol $symbol): ?float
+    {
+        $quote = DB::table('market_quotes')
+            ->where('symbol_id', $symbol->id)
+            ->first(['bid', 'ask']);
+
+        if ($quote) {
+            $bid = (float) $quote->bid;
+            $ask = (float) $quote->ask;
+
+            if ($bid > 0 && $ask > 0) {
+                return ($bid + $ask) / 2;
+            }
+
+            if ($bid > 0) {
+                return $bid;
+            }
+        }
+
+        $tickBid = DB::table('market_ticks')
+            ->where('symbol_id', $symbol->id)
+            ->orderByDesc('time_msc')
+            ->orderByDesc('seq')
+            ->value('bid');
+
+        if ($tickBid !== null && (float) $tickBid > 0) {
+            return (float) $tickBid;
+        }
+
+        $close = DB::table('market_candles')
+            ->where('symbol_id', $symbol->id)
+            ->where('timeframe', '1m')
+            ->orderByDesc('time')
+            ->value('close');
+
+        return $close !== null && (float) $close > 0 ? (float) $close : null;
+    }
+
+    protected function roundRange(float $value, int $digits): float
+    {
+        return round($value, min(8, max(0, $digits)));
+    }
+
+    protected function dayStart(int $timestampMs): int
+    {
+        return intdiv($timestampMs, self::DAY_MS) * self::DAY_MS;
+    }
+
+    protected function tickExistsBefore(int $symbolId, int $timeMs): bool
+    {
+        return DB::table('market_ticks')
+            ->where('symbol_id', $symbolId)
+            ->where('time_msc', '<', $timeMs)
+            ->exists();
+    }
+
+    protected function tickExistsAfter(int $symbolId, int $timeMs): bool
+    {
+        return DB::table('market_ticks')
+            ->where('symbol_id', $symbolId)
+            ->where('time_msc', '>', $timeMs)
+            ->exists();
+    }
+
+    /**
+     * @return array<int, array<string, mixed>>
+     */
+    protected function buildDayBars(
+        int $symbolId,
+        int $dayStartMs,
+        string $type,
+        int|float $size,
+        bool $includePartial,
+        int $keep,
+        bool $preferFirst,
+        ?int $beforeSec = null,
+        ?int $afterSec = null,
+    ): array {
+        $bars = [];
+        $state = [
+            'open' => 0.0,
+            'high' => 0.0,
+            'low' => 0.0,
+            'close' => 0.0,
+            'volume' => 0,
+            'start_msc' => 0,
+            'end_msc' => 0,
+            'last_time' => null,
+        ];
+
+        $accept = function (array $bar) use (&$bars, $keep, $preferFirst, $beforeSec, $afterSec): void {
+            if ($beforeSec !== null && $bar['time'] >= $beforeSec) {
+                return;
+            }
+
+            if ($afterSec !== null && $bar['time'] <= $afterSec) {
+                return;
+            }
+
+            if ($preferFirst) {
+                if (count($bars) < $keep) {
+                    $bars[] = $bar;
+                }
+
+                return;
+            }
+
+            $bars[] = $bar;
+
+            if (count($bars) > $keep) {
+                array_shift($bars);
+            }
+        };
+
+        $finalize = function (bool $isFinal) use (&$state, $accept): void {
+            if ($state['volume'] <= 0) {
+                return;
+            }
+
+            $sec = intdiv($state['start_msc'], 1000);
+
+            if ($state['last_time'] !== null && $sec <= $state['last_time']) {
+                $sec = $state['last_time'] + 1;
+            }
+
+            $state['last_time'] = $sec;
+
+            $accept([
+                'time' => $sec,
+                'open' => $state['open'],
+                'high' => $state['high'],
+                'low' => $state['low'],
+                'close' => $state['close'],
+                'volume' => $state['volume'],
+                'is_final' => $isFinal,
+                '_start_msc' => $state['start_msc'],
+                '_end_msc' => $state['end_msc'],
+            ]);
+
+            $state['volume'] = 0;
+        };
+
+        DB::table('market_ticks')
+            ->where('symbol_id', $symbolId)
+            ->where('time_msc', '>=', $dayStartMs)
+            ->where('time_msc', '<', $dayStartMs + self::DAY_MS)
+            ->orderBy('time_msc')
+            ->orderBy('seq')
+            ->select(['time_msc', 'bid'])
+            ->chunk(self::CHUNK_SIZE, function ($rows) use (&$state, $type, $size, $finalize): void {
+                foreach ($rows as $row) {
+                    $price = (float) $row->bid;
+                    $ts = (int) $row->time_msc;
+
+                    if ($state['volume'] === 0) {
+                        $state['open'] = $price;
+                        $state['high'] = $price;
+                        $state['low'] = $price;
+                        $state['close'] = $price;
+                        $state['start_msc'] = $ts;
+                        $state['end_msc'] = $ts;
+                        $state['volume'] = 1;
+                    } else {
+                        $state['high'] = max($state['high'], $price);
+                        $state['low'] = min($state['low'], $price);
+                        $state['close'] = $price;
+                        $state['end_msc'] = $ts;
+                        $state['volume']++;
+                    }
+
+                    $closed = $type === 'ticks'
+                        ? $state['volume'] >= $size
+                        : (($state['high'] - $state['low']) >= ((float) $size - 1e-9));
+
+                    if ($closed) {
+                        $finalize(true);
+                    }
+                }
+            });
+
+        if ($includePartial) {
+            $finalize(false);
+        }
+
+        return $bars;
+    }
+}

@@ -116,7 +116,18 @@ function tokenSuffix(unit) {
 }
 
 export class TimeframePicker {
-    constructor({ root, initial, limits, standards = [], enabled = true, onSelect }) {
+    constructor({
+        root,
+        initial,
+        limits,
+        standards = [],
+        enabled = true,
+        onSelect,
+        candleTypes = {},
+        onCandleTypeSelect = null,
+        digits = 2,
+        price = null,
+    }) {
         this.popupEl = root.querySelector('[data-chart-timeframe-popup]');
         this.triggerEl = root.querySelector('[data-chart-timeframe-trigger]');
         this.labelEl = root.querySelector('[data-chart-timeframe-label]');
@@ -129,8 +140,37 @@ export class TimeframePicker {
         this.savedListEl = this.popupEl?.querySelector('[data-chart-tf-saved]');
         this.savedEmptyEl = this.popupEl?.querySelector('[data-chart-tf-saved-empty]');
         this.presetEls = this.popupEl ? Array.from(this.popupEl.querySelectorAll('[data-chart-tf-preset]')) : [];
+        this.candleTypeEls = this.popupEl ? Array.from(this.popupEl.querySelectorAll('[data-chart-candle-type]')) : [];
+        this.candlePanels = this.popupEl ? Array.from(this.popupEl.querySelectorAll('[data-chart-candle-panel]')) : [];
+        this.candleSizeEls = this.popupEl ? Array.from(this.popupEl.querySelectorAll('[data-chart-candle-size]')) : [];
+        this.rangeBaseEl = this.popupEl?.querySelector('[data-chart-range-base]') || null;
 
         this.onSelect = onSelect;
+        this.onCandleTypeSelect = onCandleTypeSelect;
+        const ticksCfg = candleTypes?.ticks || {};
+        const rangeCfg = candleTypes?.range || {};
+        this.candleTypesConfig = {
+            ticks: {
+                enabled: ticksCfg.enabled !== false,
+                default: Number(ticksCfg.default) || 100,
+                presets: Array.isArray(ticksCfg.presets) && ticksCfg.presets.length > 0
+                    ? ticksCfg.presets.map(Number)
+                    : [50, 100, 200, 500, 1000, 2000],
+                min: Number(ticksCfg.min) || 10,
+                max: Number(ticksCfg.max) || 5000,
+            },
+            range: {
+                enabled: rangeCfg.enabled !== false,
+                presets: Array.isArray(rangeCfg.presets) && rangeCfg.presets.length > 0
+                    ? rangeCfg.presets.map(Number)
+                    : [0.5, 1, 2, 5, 10],
+                priceFactor: Number(rangeCfg.price_factor) || 0.00025,
+            },
+        };
+        this.candleType = 'time';
+        this.candleSize = null;
+        this.digits = Number.isFinite(Number(digits)) ? Number(digits) : 2;
+        this.price = Number(price) > 0 ? Number(price) : 0;
         this.limits = { s: 300, m: 9999, h: 8760, d: 365, w: 52, M: 120, Y: 20, ...(limits || {}) };
         this.enabled = enabled !== false;
         this.standards = new Set(Array.isArray(standards) ? standards.map(String) : []);
@@ -190,8 +230,29 @@ export class TimeframePicker {
             this.handleClosed();
         };
 
+        this.onCandleTypeClick = (event) => {
+            const type = event.currentTarget.dataset.chartCandleType;
+
+            if (type && type !== this.candleType) {
+                this.activateCandleType(type);
+            }
+        };
+        this.onCandleSizeClick = (event) => {
+            const btn = event.currentTarget;
+            const type = btn.dataset.chartCandleSize;
+
+            if (type === 'ticks') {
+                this.applyCandleSelection('ticks', Number(btn.dataset.chartCandleValue));
+            } else if (type === 'range') {
+                const multiplier = Number(btn.dataset.chartCandleMultiplier) || 1;
+                this.applyCandleSelection('range', this.rangeSizeForMultiplier(multiplier));
+            }
+        };
+
         this.triggerEl?.addEventListener('click', this.onTriggerClick);
         this.presetEls.forEach((btn) => btn.addEventListener('click', this.onPresetClick));
+        this.candleTypeEls.forEach((btn) => btn.addEventListener('click', this.onCandleTypeClick));
+        this.candleSizeEls.forEach((btn) => btn.addEventListener('click', this.onCandleSizeClick));
         this.savedListEl?.addEventListener('click', this.onSavedClick);
         this.applyEl?.addEventListener('click', this.onApplyClick);
         this.amountEl?.addEventListener('keydown', this.onCustomKeydown);
@@ -234,8 +295,128 @@ export class TimeframePicker {
         this.sync();
     }
 
+    setContext({ timeframe = this.selected, candleType = this.candleType, candleSize = undefined, digits = this.digits, price = this.price } = {}) {
+        if (timeframe) {
+            this.selected = String(timeframe);
+        }
+
+        if (['time', 'ticks', 'range'].includes(candleType)) {
+            this.candleType = candleType;
+        }
+
+        if (candleSize !== undefined) {
+            this.candleSize = candleSize === null || candleSize === '' ? null : Number(candleSize);
+        } else if (this.candleType === 'time') {
+            this.candleSize = null;
+        }
+
+        if (Number.isFinite(Number(digits))) {
+            this.digits = Number(digits);
+        }
+
+        if (Number(price) > 0) {
+            this.price = Number(price);
+        }
+
+        this.sync();
+    }
+
+    rangeDigits() {
+        return Math.min(8, Math.max(0, Math.round(Number(this.digits) || 0)));
+    }
+
+    roundRange(value) {
+        const scale = Math.pow(10, this.rangeDigits());
+
+        return Math.round((value + Number.EPSILON) * scale) / scale;
+    }
+
+    formatRangeSize(size) {
+        return Number(size).toFixed(this.rangeDigits());
+    }
+
+    autoRangeBase() {
+        const digits = this.rangeDigits();
+        const point = Math.pow(10, -digits);
+        const minRange = point * 10;
+        const price = this.price > 0 ? this.price : point * Math.pow(10, Math.max(1, digits));
+        const raw = Math.max(minRange, Math.abs(price) * Math.max(0.000001, this.candleTypesConfig.range.priceFactor));
+        const exponent = Math.floor(Math.log10(raw));
+        const scale = Math.pow(10, exponent);
+        const fraction = raw / scale;
+        const steps = [1, 2, 2.5, 5, 10];
+        let best = steps[0];
+
+        for (const step of steps) {
+            if (Math.abs(step - fraction) < Math.abs(best - fraction)) {
+                best = step;
+            }
+        }
+
+        return this.roundRange(Math.max(minRange, best * scale));
+    }
+
+    rangeSizeForMultiplier(multiplier) {
+        const base = this.autoRangeBase();
+        const point = Math.pow(10, -this.rangeDigits());
+        const value = this.roundRange(base * (Number(multiplier) || 1));
+
+        return Math.max(point * 10, value);
+    }
+
+    selectionLabel() {
+        if (this.candleType === 'ticks') {
+            const count = Math.max(1, Math.round(Number(this.candleSize) || this.candleTypesConfig.ticks.default));
+
+            return `${count} ${count === 1 ? 'Tick' : 'Ticks'}`;
+        }
+
+        if (this.candleType === 'range') {
+            const size = Number(this.candleSize) || this.autoRangeBase();
+
+            return `Range ${this.formatRangeSize(size)}`;
+        }
+
+        return formatTimeframeLabel(this.selected);
+    }
+
+    renderRangePresets() {
+        const base = this.autoRangeBase();
+
+        if (this.rangeBaseEl) {
+            this.rangeBaseEl.textContent = base > 0 ? this.formatRangeSize(base) : '—';
+        }
+
+        this.candleSizeEls.forEach((btn) => {
+            if (btn.dataset.chartCandleSize !== 'range') {
+                return;
+            }
+
+            const multiplier = Number(btn.dataset.chartCandleMultiplier) || 1;
+            const size = this.rangeSizeForMultiplier(multiplier);
+            btn.dataset.chartCandleValue = String(size);
+            btn.textContent = this.formatRangeSize(size);
+        });
+    }
+
+    isSizeActive(type, value) {
+        if (this.candleSize === null || this.candleSize === undefined) {
+            return false;
+        }
+
+        if (type === 'range') {
+            const tolerance = Math.pow(10, -this.rangeDigits()) / 2 + 1e-12;
+
+            return Math.abs(Number(value) - Number(this.candleSize)) <= tolerance;
+        }
+
+        return Number(value) === Number(this.candleSize);
+    }
+
     sync() {
-        const displayLabel = formatTimeframeLabel(this.selected);
+        const displayLabel = this.selectionLabel();
+
+        this.renderRangePresets();
 
         if (this.labelEl) {
             this.labelEl.textContent = displayLabel;
@@ -246,18 +427,69 @@ export class TimeframePicker {
         }
 
         if (this.triggerEl) {
+            this.triggerEl.dataset.candleType = this.candleType;
             this.triggerEl.title = `Timeframe: ${displayLabel} — click to change`;
             this.triggerEl.setAttribute('aria-label', `Chart timeframe: ${displayLabel}`);
         }
 
+        this.candleTypeEls.forEach((btn) => {
+            const active = btn.dataset.chartCandleType === this.candleType;
+            btn.classList.toggle('is-active', active);
+            btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+        });
+
+        this.candlePanels.forEach((panel) => {
+            const active = panel.dataset.chartCandlePanel === this.candleType;
+            panel.hidden = !active;
+            panel.classList.toggle('hidden', !active);
+        });
+
         this.presetEls.forEach((btn) => {
-            const active = btn.dataset.chartTfPreset === this.selected;
+            const active = this.candleType === 'time' && btn.dataset.chartTfPreset === this.selected;
 
             btn.classList.toggle('is-active', active);
             btn.setAttribute('aria-pressed', active ? 'true' : 'false');
         });
 
+        this.candleSizeEls.forEach((btn) => {
+            const type = btn.dataset.chartCandleSize;
+            const active = this.candleType === type && this.isSizeActive(type, btn.dataset.chartCandleValue);
+            btn.classList.toggle('is-active', active);
+            btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+        });
+
         this.renderSaved();
+    }
+
+    activateCandleType(type) {
+        if (type === 'ticks' && !this.candleTypesConfig.ticks.enabled) {
+            return;
+        }
+
+        if (type === 'range' && !this.candleTypesConfig.range.enabled) {
+            return;
+        }
+
+        let size = null;
+
+        if (type === 'ticks') {
+            size = Math.max(1, Math.round(this.candleTypesConfig.ticks.default));
+        } else if (type === 'range') {
+            size = this.rangeSizeForMultiplier(1);
+        }
+
+        this.candleType = type;
+        this.candleSize = size;
+        this.sync();
+        this.onCandleTypeSelect?.(type, size, { close: false });
+    }
+
+    applyCandleSelection(type, size) {
+        this.candleType = type;
+        this.candleSize = size;
+        this.sync();
+        this.close();
+        this.onCandleTypeSelect?.(type, size, { close: true });
     }
 
     renderSaved() {
@@ -496,6 +728,8 @@ export class TimeframePicker {
         }
 
         this.selected = token;
+        this.candleType = 'time';
+        this.candleSize = null;
         this.sync();
         this.close();
         this.onSelect?.(token);
@@ -564,6 +798,8 @@ export class TimeframePicker {
     destroy() {
         this.triggerEl?.removeEventListener('click', this.onTriggerClick);
         this.presetEls.forEach((btn) => btn.removeEventListener('click', this.onPresetClick));
+        this.candleTypeEls.forEach((btn) => btn.removeEventListener('click', this.onCandleTypeClick));
+        this.candleSizeEls.forEach((btn) => btn.removeEventListener('click', this.onCandleSizeClick));
         this.savedListEl?.removeEventListener('click', this.onSavedClick);
         this.applyEl?.removeEventListener('click', this.onApplyClick);
         this.amountEl?.removeEventListener('keydown', this.onCustomKeydown);

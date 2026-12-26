@@ -48,6 +48,27 @@ return [
     ],
 
     /*
+    | Non-time candle builders derived from raw broker ticks (market_ticks).
+    | Range presets are multipliers of an instrument-aware auto base range.
+    */
+    'candle_types' => [
+        'ticks' => [
+            'enabled' => true,
+            'default' => 100,
+            'presets' => [50, 100, 200, 500, 1000, 2000],
+            'min' => 10,
+            'max' => 5000,
+        ],
+        'range' => [
+            'enabled' => true,
+            'presets' => [0.5, 1, 2, 5, 10],
+            'min_multiplier' => 0.25,
+            'max_multiplier' => 50,
+            'price_factor' => 0.00025,
+        ],
+    ],
+
+    /*
     | Canonical timeframe stored in the database — every higher timeframe is
     | aggregated from it so live, replay and backtests always see same data.
     */
