@@ -5,11 +5,40 @@
     $defaultTimeframe = $chartConfig['default_timeframe'] ?? '1m';
     $tfPresetGroups = [
         'Seconds' => ['1s', '2s', '3s', '4s', '5s', '10s', '12s', '15s', '20s', '30s', '45s'],
-        'Minutes' => ['1m', '2m', '3m', '5m', '10m', '15m', '30m', '45m'],
+        'Minutes' => ['1m', '2m', '3m', '4m', '5m', '10m', '12m', '15m', '20m', '30m', '45m'],
         'Hours' => ['1h', '2h', '3h', '4h', '6h', '8h', '12h'],
         'Days' => ['1D', '2D', '3D'],
         'Weeks' => ['1W', '2W'],
     ];
+    $tfDisplayUnits = [
+        's' => ['Second', 'Seconds'],
+        'm' => ['Minute', 'Minutes'],
+        'h' => ['Hour', 'Hours'],
+        'd' => ['Day', 'Days'],
+        'w' => ['Week', 'Weeks'],
+        'M' => ['Month', 'Months'],
+        'Y' => ['Year', 'Years'],
+    ];
+    $tfDisplayLabel = static function (string $token) use ($tfDisplayUnits): string {
+        if (! preg_match('/^(\d+)([smMhHdDwWyY])$/', trim($token), $matches)) {
+            return $token;
+        }
+
+        $unit = $matches[2] === 'M' ? 'M' : strtolower($matches[2]);
+        if ($unit === 'y') {
+            $unit = 'Y';
+        }
+
+        $labels = $tfDisplayUnits[$unit] ?? null;
+        if (! $labels) {
+            return $token;
+        }
+
+        $amount = (int) $matches[1];
+
+        return $amount.' '.($amount === 1 ? $labels[0] : $labels[1]);
+    };
+    $defaultTimeframeLabel = $tfDisplayLabel((string) $defaultTimeframe);
     $defaultInstrument = $chartConfig['default_instrument'] ?? null;
     $tfCustomUnits = [
         's' => 'Seconds',
@@ -56,7 +85,7 @@
                 <div data-chart-timeframe-picker data-chart-toolbar-item class="relative shrink-0">
                     <button type="button" data-chart-timeframe-trigger aria-haspopup="dialog" aria-expanded="false" aria-label="Chart timeframe" title="Timeframe"
                             class="chart-tf-trigger flex h-7 shrink-0 cursor-pointer items-center justify-center gap-1 rounded-lg border border-slate-200 bg-slate-50 px-2 text-[11px] leading-none font-bold whitespace-nowrap text-slate-700 outline-none transition hover:bg-slate-100 focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:hover:bg-slate-700">
-                        <span data-chart-timeframe-label>{{ $defaultTimeframe }}</span>
+                        <span data-chart-timeframe-label>{{ $defaultTimeframeLabel }}</span>
                         <svg class="h-3 w-3 shrink-0 text-slate-400 dark:text-slate-500" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6" /></svg>
                     </button>
                 </div>
@@ -1512,7 +1541,7 @@
                             </span>
                             <div class="min-w-0 flex-1">
                                 <h3 id="modal-title-chart-timeframe-picker" class="truncate text-sm font-black tracking-tight text-slate-800 dark:text-white">Timeframe</h3>
-                                <p class="mt-0.5 truncate text-[10px] font-bold tracking-wide text-slate-400 uppercase dark:text-slate-500">Chart candles · currently <span data-chart-tf-current class="text-emerald-700 dark:text-emerald-400">{{ $defaultTimeframe }}</span></p>
+                                <p class="mt-0.5 truncate text-[10px] font-bold tracking-wide text-slate-400 uppercase dark:text-slate-500">Chart candles · currently <span data-chart-tf-current class="text-emerald-700 dark:text-emerald-400">{{ $defaultTimeframeLabel }}</span></p>
                             </div>
                             <button type="button" data-chart-tf-close @click="$store.popup.close('chart-timeframe-picker')" aria-label="Close timeframe picker" title="Close"
                                     class="flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-full text-slate-400 transition hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200">

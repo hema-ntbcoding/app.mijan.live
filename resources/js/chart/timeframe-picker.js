@@ -15,6 +15,36 @@ const TOKEN_RE = /^(\d{1,4})([smMhHdDwWyY])$/;
 const UNIT_MINUTES = { s: 1 / 60, m: 1, h: 60, d: 1440, w: 10080, M: 43200, Y: 525600 };
 const UNIT_SECONDS = { s: 1, m: 60, h: 3600, d: 86400, w: 604800, M: 2592000, Y: 31536000 };
 const UNIT_LABELS = { s: 'second', m: 'minute', h: 'hour', d: 'day', w: 'week', M: 'month', Y: 'year' };
+const DISPLAY_UNITS = {
+    s: ['Second', 'Seconds'],
+    m: ['Minute', 'Minutes'],
+    h: ['Hour', 'Hours'],
+    d: ['Day', 'Days'],
+    w: ['Week', 'Weeks'],
+    M: ['Month', 'Months'],
+    Y: ['Year', 'Years'],
+};
+
+export function formatTimeframeLabel(token) {
+    const value = String(token ?? '').trim();
+    const match = /^(\d+)([smMhHdDwWyY])$/.exec(value);
+
+    if (!match) {
+        return value;
+    }
+
+    const rawUnit = match[2];
+    const unit = rawUnit === 'M' ? 'M' : (rawUnit.toLowerCase() === 'y' ? 'Y' : rawUnit.toLowerCase());
+    const labels = DISPLAY_UNITS[unit];
+
+    if (!labels) {
+        return value;
+    }
+
+    const amount = parseInt(match[1], 10);
+
+    return `${amount} ${amount === 1 ? labels[0] : labels[1]}`;
+}
 
 function escapeHtml(value) {
     return String(value ?? '')
@@ -205,17 +235,19 @@ export class TimeframePicker {
     }
 
     sync() {
+        const displayLabel = formatTimeframeLabel(this.selected);
+
         if (this.labelEl) {
-            this.labelEl.textContent = this.selected;
+            this.labelEl.textContent = displayLabel;
         }
 
         if (this.currentEl) {
-            this.currentEl.textContent = this.selected;
+            this.currentEl.textContent = displayLabel;
         }
 
         if (this.triggerEl) {
-            this.triggerEl.title = `Timeframe: ${this.selected} — click to change`;
-            this.triggerEl.setAttribute('aria-label', `Chart timeframe: ${this.selected}`);
+            this.triggerEl.title = `Timeframe: ${displayLabel} — click to change`;
+            this.triggerEl.setAttribute('aria-label', `Chart timeframe: ${displayLabel}`);
         }
 
         this.presetEls.forEach((btn) => {
