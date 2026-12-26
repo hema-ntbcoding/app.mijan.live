@@ -4,13 +4,22 @@
     $timeframes = $chartConfig['timeframes'] ?? [];
     $defaultTimeframe = $chartConfig['default_timeframe'] ?? '1m';
     $tfPresetGroups = [
-        'Seconds' => ['1s', '5s', '15s', '30s'],
+        'Seconds' => ['1s', '2s', '3s', '4s', '5s', '10s', '12s', '15s', '20s', '30s', '45s'],
         'Minutes' => ['1m', '2m', '3m', '5m', '10m', '15m', '30m', '45m'],
         'Hours' => ['1h', '2h', '3h', '4h', '6h', '8h', '12h'],
         'Days' => ['1D', '2D', '3D'],
         'Weeks' => ['1W', '2W'],
     ];
     $defaultInstrument = $chartConfig['default_instrument'] ?? null;
+    $tfCustomUnits = [
+        's' => 'Seconds',
+        'm' => 'Minutes',
+        'h' => 'Hours',
+        'd' => 'Days',
+        'w' => 'Weeks',
+        'M' => 'Months',
+        'Y' => 'Years',
+    ];
 
     $instrumentIndex = [];
     foreach (array_merge($symbols, $datasets) as $entry) {
@@ -1537,15 +1546,16 @@
                             <p class="chart-tf-hint">Enter a number and choose Second / Minute / Hour / Day / Week / Month / Year — it is saved here for next time.</p>
                             <div class="chart-tf-custom-row">
                                 <input data-chart-tf-amount type="number" inputmode="numeric" min="1" max="9999" step="1" placeholder="e.g. 7" autocomplete="off" aria-label="Custom timeframe amount" class="chart-tf-input" />
-                                <select data-chart-tf-unit aria-label="Custom timeframe unit" class="chart-tf-select">
-                                    <option value="s">Second</option>
-                                    <option value="m">Minute</option>
-                                    <option value="h">Hour</option>
-                                    <option value="D">Day</option>
-                                    <option value="W">Week</option>
-                                    <option value="M">Month</option>
-                                    <option value="Y">Year</option>
-                                </select>
+                                <div class="chart-tf-unit-wrap">
+                                    <x-dropdown
+                                        data-chart-tf-unit
+                                        name="chart-tf-unit"
+                                        :options="$tfCustomUnits"
+                                        selected="m"
+                                        size="sm"
+                                        class="chart-tf-unit-btn"
+                                    />
+                                </div>
                                 <button type="button" data-chart-tf-apply class="chart-tf-apply">Set</button>
                             </div>
                             <p data-chart-tf-error class="chart-tf-error" role="alert" aria-live="polite"></p>

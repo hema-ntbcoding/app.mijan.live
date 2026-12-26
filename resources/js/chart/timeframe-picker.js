@@ -143,6 +143,15 @@ export class TimeframePicker {
         };
         this.onCustomInput = () => this.clearError();
         this.onCustomChange = () => this.clearError();
+        this.unitValue = 'm';
+        this.onUnitChange = (event) => {
+            const detail = event?.detail;
+            const hidden = this.unitEl?.querySelector('input[type="hidden"]');
+            const raw = typeof detail === 'string' && detail ? detail : (hidden?.value || this.unitValue || 'm');
+
+            this.unitValue = normalizeUnit(raw) || 'm';
+            this.clearError();
+        };
         this.onPopupClosed = (event) => {
             if (event.detail !== this.popupName) {
                 return;
@@ -157,7 +166,8 @@ export class TimeframePicker {
         this.applyEl?.addEventListener('click', this.onApplyClick);
         this.amountEl?.addEventListener('keydown', this.onCustomKeydown);
         this.amountEl?.addEventListener('input', this.onCustomInput);
-        this.unitEl?.addEventListener('change', this.onCustomChange);
+        this.unitEl?.addEventListener('input', this.onUnitChange);
+        this.unitEl?.addEventListener('change', this.onUnitChange);
         window.addEventListener('popup-closed', this.onPopupClosed);
 
         this.sync();
@@ -472,7 +482,8 @@ export class TimeframePicker {
 
         const raw = String(this.amountEl.value || '').trim();
         const amount = Number(raw);
-        const unit = normalizeUnit(this.unitEl.value || 'm');
+        const hiddenUnit = this.unitEl.querySelector('input[type="hidden"]')?.value;
+        const unit = normalizeUnit(hiddenUnit || this.unitValue || 'm') || 'm';
         const max = Math.max(1, Number(this.limits[unit] ?? 9999));
         const label = UNIT_LABELS[unit] || 'unit';
 
@@ -525,7 +536,8 @@ export class TimeframePicker {
         this.applyEl?.removeEventListener('click', this.onApplyClick);
         this.amountEl?.removeEventListener('keydown', this.onCustomKeydown);
         this.amountEl?.removeEventListener('input', this.onCustomInput);
-        this.unitEl?.removeEventListener('change', this.onCustomChange);
+        this.unitEl?.removeEventListener('input', this.onUnitChange);
+        this.unitEl?.removeEventListener('change', this.onUnitChange);
         window.removeEventListener('popup-closed', this.onPopupClosed);
 
         if (this.isOpen) {
