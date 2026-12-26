@@ -185,10 +185,15 @@ class ChartPageTest extends TestCase
 
         $this->assertStringContainsString(".chart-workspace:fullscreen {\n    width: 100vw;\n    height: 100vh;\n    height: 100dvh;", $css);
         $this->assertStringContainsString('.chart-workspace.is-expanded {', $css);
-        $this->assertStringContainsString('padding-top: var(--safe-area-top, env(safe-area-inset-top, 0px));', $css);
-        $this->assertStringContainsString('padding-right: var(--safe-area-right, env(safe-area-inset-right, 0px));', $css);
-        $this->assertStringContainsString('padding-bottom: var(--safe-area-bottom, env(safe-area-inset-bottom, 0px));', $css);
-        $this->assertStringContainsString('padding-left: var(--safe-area-left, env(safe-area-inset-left, 0px));', $css);
+        $this->assertStringContainsString('padding-top: max(var(--safe-area-top, env(safe-area-inset-top, 0px)), var(--chart-cutout-top));', $css);
+        $this->assertStringContainsString('padding-right: max(var(--safe-area-right, env(safe-area-inset-right, 0px)), var(--chart-cutout-right));', $css);
+        $this->assertStringContainsString('padding-bottom: max(var(--safe-area-bottom, env(safe-area-inset-bottom, 0px)), var(--chart-cutout-bottom));', $css);
+        $this->assertStringContainsString('padding-left: max(var(--safe-area-left, env(safe-area-inset-left, 0px)), var(--chart-cutout-left));', $css);
+        $this->assertStringContainsString('@media (hover: none) and (pointer: coarse) {', $css);
+        $this->assertStringContainsString('--chart-cutout-top: 32px;', $css);
+        $this->assertStringContainsString('@media (hover: none) and (pointer: coarse) and (orientation: landscape) {', $css);
+        $this->assertStringContainsString('--chart-cutout-left: 32px;', $css);
+        $this->assertStringContainsString('--chart-cutout-right: 32px;', $css);
     }
 
     public function test_millisecond_replay_support_is_wired_for_ticks_and_range(): void
