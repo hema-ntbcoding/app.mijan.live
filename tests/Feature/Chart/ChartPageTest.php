@@ -179,6 +179,18 @@ class ChartPageTest extends TestCase
         $this->assertStringContainsString("tool === 'horizontal_line' || tool === 'vertical_line' || tool === 'trend_line'", $engine);
     }
 
+    public function test_chart_fullscreen_respects_device_safe_areas(): void
+    {
+        $css = str_replace("\r\n", "\n", file_get_contents(resource_path('css/chart.css')));
+
+        $this->assertStringContainsString(".chart-workspace:fullscreen {\n    width: 100vw;\n    height: 100vh;\n    height: 100dvh;", $css);
+        $this->assertStringContainsString('.chart-workspace.is-expanded {', $css);
+        $this->assertStringContainsString('padding-top: var(--safe-area-top, env(safe-area-inset-top, 0px));', $css);
+        $this->assertStringContainsString('padding-right: var(--safe-area-right, env(safe-area-inset-right, 0px));', $css);
+        $this->assertStringContainsString('padding-bottom: var(--safe-area-bottom, env(safe-area-inset-bottom, 0px));', $css);
+        $this->assertStringContainsString('padding-left: var(--safe-area-left, env(safe-area-inset-left, 0px));', $css);
+    }
+
     public function test_millisecond_replay_support_is_wired_for_ticks_and_range(): void
     {
         $workspace = file_get_contents(resource_path('js/chart/workspace.js'));
