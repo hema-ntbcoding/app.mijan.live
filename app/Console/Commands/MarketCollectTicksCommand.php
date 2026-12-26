@@ -59,6 +59,9 @@ class MarketCollectTicksCommand extends Command
 
         $this->line("Live tick collector {$code} · poll {$interval}s".($once ? ' · once' : ''));
 
+        $lastLogAt = 0.0;
+        $insertedSinceLog = 0;
+
         do {
             $nowMs = (int) floor(microtime(true) * 1000);
 
@@ -113,8 +116,17 @@ class MarketCollectTicksCommand extends Command
                     $seconds->rollup($symbolId, max(0, $rollupFrom), $nowMs + 500, 1, 'live', 1);
                 }
 
-                if ($once || $inserted > 0) {
+                if ($once) {
                     $this->line('['.now('UTC')->format('H:i:s').' UTC] fetched='.count($ticks).' stored='.$inserted);
+                } elseif ($inserted > 0) {
+                    $insertedSinceLog += $inserted;
+                    $nowLog = microtime(true);
+
+                    if ($nowLog - $lastLogAt >= 60) {
+                        $this->line('['.now('UTC')->format('H:i:s').' UTC] stored_last_min='.$insertedSinceLog);
+                        $lastLogAt = $nowLog;
+                        $insertedSinceLog = 0;
+                    }
                 }
             } catch (Throwable $e) {
                 $this->error('['.now('UTC')->format('H:i:s').' UTC] poll failed: '.$e->getMessage());
