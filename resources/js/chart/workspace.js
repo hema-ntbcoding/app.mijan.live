@@ -219,6 +219,9 @@ export class ChartWorkspace {
         this.onReplayWidgetResizeMove = null;
         this.onReplayWidgetResizeEnd = null;
         this.replayAtInput = root.querySelector('[data-chart-replay-at]');
+        this.replayMsInput = root.querySelector('[data-chart-replay-ms]');
+        this.replayMsWrapEl = root.querySelector('[data-chart-replay-ms-wrap]');
+        this.replayBadgeLabelEl = root.querySelector('[data-chart-replay-badge-label]');
         this.replayRangeEl = root.querySelector('[data-chart-replay-range]');
         this.replayErrorEl = root.querySelector('[data-chart-replay-error]');
         this.replayAvailabilityEl = root.querySelector('[data-chart-replay-availability]');
@@ -239,10 +242,15 @@ export class ChartWorkspace {
             active: false,
             playing: false,
             busy: false,
+            mode: 'time',
             speed: 1,
             cursor: null,
+            cursorMs: null,
+            nextTimeMs: null,
             bucketStart: null,
             bucketEnd: null,
+            bucketStartMs: null,
+            bucketEndMs: null,
             remainingSeconds: 0,
             partial: false,
             atEnd: false,
@@ -733,6 +741,7 @@ export class ChartWorkspace {
     selectTimeframe(token) {
         const next = String(token || '').trim();
         const wasMicro = this.candleType !== 'time';
+        const replayWasMicro = this.isMicroReplayActive();
 
         if (wasMicro) {
             this.candleType = 'time';
@@ -748,7 +757,7 @@ export class ChartWorkspace {
         this.syncToolbar();
 
         if (this.replayState.active && this.instrument) {
-            if (this.isSecondsTimeframe(next)) {
+            if (this.isSecondsTimeframe(next) || replayWasMicro) {
                 return this.exitReplay();
             }
 
@@ -788,6 +797,12 @@ export class ChartWorkspace {
             this.replayState.active = false;
             this.replayState.playing = false;
             this.replayState.atEnd = false;
+            this.replayState.mode = 'time';
+            this.replayState.cursor = null;
+            this.replayState.cursorMs = null;
+            this.replayState.nextTimeMs = null;
+            this.replayState.bucketStartMs = null;
+            this.replayState.bucketEndMs = null;
             this.syncReplayUi();
         }
 
@@ -1148,9 +1163,18 @@ export class ChartWorkspace {
     getReplayStateForAi() {
         const state = this.replayState || {};
         const bounds = state.bounds;
+        const mode = state.mode || 'time';
+        const ms = ['ticks', 'range'].includes(mode);
+        const cursorMs = state.cursorMs !== null && state.cursorMs !== undefined && Number.isFinite(Number(state.cursorMs))
+            ? Number(state.cursorMs)
+            : null;
         const iso = (value) => (value !== null && value !== undefined && Number.isFinite(Number(value))
             ? new Date(Number(value) * 1000).toISOString()
             : null);
+        const isoMs = (value) => (value !== null && value !== undefined && Number.isFinite(Number(value))
+            ? new Date(Number(value)).toISOString()
+            : null);
+        const microBounds = bounds?.unit === 'ms' && bounds.min_ms !== null && bounds.min_ms !== undefined && bounds.max_ms !== null && bounds.max_ms !== undefined;
 
         return {
             allowed: this.isFeatureAllowed('replay'),
@@ -1161,18 +1185,38 @@ export class ChartWorkspace {
             busy: !!state.busy,
             at_end: !!state.atEnd,
             speed: this.normalizeReplaySpeed(state.speed),
+            mode,
+            unit: ms ? 'ms' : 's',
+            candle_type: ms ? mode : 'time',
+            candle_size: ms ? this.candleSize : null,
             cursor: state.cursor !== null && state.cursor !== undefined ? Number(state.cursor) : null,
-            cursor_utc: state.cursor !== null && state.cursor !== undefined ? iso(state.cursor) : null,
-            cursor_label: state.cursor !== null && state.cursor !== undefined ? this.formatReplayUtc(Number(state.cursor) - REPLAY_BASE_STEP_SECONDS) : null,
+            cursor_ms: cursorMs,
+            cursor_utc: ms
+                ? isoMs(cursorMs)
+                : (state.cursor !== null && state.cursor !== undefined ? iso(state.cursor) : null),
+            cursor_label: ms
+                ? (cursorMs !== null ? this.formatReplayUtcMs(cursorMs) : null)
+                : (state.cursor !== null && state.cursor !== undefined ? this.formatReplayUtc(Number(state.cursor) - REPLAY_BASE_STEP_SECONDS) : null),
+            next_time_ms: state.nextTimeMs !== null && state.nextTimeMs !== undefined ? Number(state.nextTimeMs) : null,
             remaining_seconds: Number(state.remainingSeconds) || 0,
             partial: !!state.partial,
-            bounds: bounds && bounds.min !== null && bounds.min !== undefined && bounds.max !== null && bounds.max !== undefined
-                ? { min: Number(bounds.min), max: Number(bounds.max), min_utc: iso(bounds.min), max_utc: iso(bounds.max) }
-                : null,
+            bounds: microBounds
+                ? {
+                    unit: 'ms',
+                    min: Number(bounds.min_ms),
+                    max: Number(bounds.max_ms),
+                    min_ms: Number(bounds.min_ms),
+                    max_ms: Number(bounds.max_ms),
+                    min_utc: isoMs(bounds.min_ms),
+                    max_utc: isoMs(bounds.max_ms),
+                }
+                : (bounds && bounds.min !== null && bounds.min !== undefined && bounds.max !== null && bounds.max !== undefined
+                    ? { min: Number(bounds.min), max: Number(bounds.max), min_utc: iso(bounds.min), max_utc: iso(bounds.max) }
+                    : null),
         };
     }
 
-    parseReplayDateForAi(value) {
+    parseReplayDateForAi(value, withMs = false) {
         const raw = String(value ?? '').trim();
 
         if (!raw) {
@@ -1181,6 +1225,10 @@ export class ChartWorkspace {
 
         if (/^\d{10,13}$/.test(raw)) {
             const numeric = Number(raw);
+
+            if (withMs) {
+                return Math.floor(numeric > 99999999999 ? numeric : numeric * 1000);
+            }
 
             return Math.floor(numeric > 99999999999 ? numeric / 1000 : numeric);
         }
@@ -1201,10 +1249,10 @@ export class ChartWorkspace {
             throw new Error(`Invalid date/time "${raw}". Use ISO UTC like 2026-12-24T12:00:00Z or at_epoch unix seconds.`);
         }
 
-        return Math.floor(parsed / 1000);
+        return withMs ? Math.floor(parsed) : Math.floor(parsed / 1000);
     }
 
-    async performReplayStart(picked, { speed = null, autoPlay = false } = {}) {
+    async performReplayStart(picked, { speed = null, autoPlay = false, asMs = null } = {}) {
         if (!this.isFeatureAllowed('replay')) {
             throw new Error('Replay feature is not enabled for this account.');
         }
@@ -1217,18 +1265,33 @@ export class ChartWorkspace {
             throw new Error('Pehle instrument select karo.');
         }
 
+        const micro = this.isMicroReplayMode();
         const startAt = Math.floor(Number(picked));
+        const startMs = asMs !== null && asMs !== undefined && Number.isFinite(Number(asMs))
+            ? Math.floor(Number(asMs))
+            : startAt * 1000;
         const bounds = await this.loadReplayBounds();
 
-        if (bounds && bounds.min !== null && bounds.max !== null && bounds.min !== undefined && bounds.max !== undefined
+        if (micro) {
+            if (bounds && bounds.unit === 'ms' && bounds.min_ms !== null && bounds.max_ms !== null && bounds.min_ms !== undefined && bounds.max_ms !== undefined
+                && (startMs < Number(bounds.min_ms) || startMs > Number(bounds.max_ms))) {
+                throw new Error(`Replay time available range (${this.formatReplayUtcMs(bounds.min_ms)} → ${this.formatReplayUtcMs(bounds.max_ms)}) ke andar choose karo.`);
+            }
+        } else if (bounds && bounds.min !== null && bounds.max !== null && bounds.min !== undefined && bounds.max !== undefined
             && (startAt < Number(bounds.min) || startAt > Number(bounds.max))) {
             throw new Error(`Replay time available range (${this.formatReplayUtc(bounds.min)} → ${this.formatReplayUtc(bounds.max)}) ke andar choose karo.`);
         }
 
-        const availability = await this.loadReplayAvailability(startAt).catch(() => null);
+        const availability = await this.loadReplayAvailability(micro ? startMs : startAt).catch(() => null);
 
         if (availability && !availability.in_bounds) {
-            throw new Error(`Replay time available range (${this.formatReplayUtc(availability.min)} → ${this.formatReplayUtc(availability.max)}) ke andar choose karo.`);
+            const availMs = availability.unit === 'ms';
+            const min = availMs ? availability.min_ms : availability.min;
+            const max = availMs ? availability.max_ms : availability.max;
+            const minLabel = availMs ? this.formatReplayUtcMs(min) : this.formatReplayUtc(min);
+            const maxLabel = availMs ? this.formatReplayUtcMs(max) : this.formatReplayUtc(max);
+
+            throw new Error(`Replay time available range (${minLabel} → ${maxLabel}) ke andar choose karo.`);
         }
 
         if (availability && !availability.available) {
@@ -1237,13 +1300,7 @@ export class ChartWorkspace {
 
         let switchedForReplay = false;
 
-        if (this.candleType !== 'time') {
-            this.candleType = 'time';
-            this.candleSize = null;
-            switchedForReplay = true;
-        }
-
-        if (this.isSecondsTimeframe()) {
+        if (!micro && this.isSecondsTimeframe()) {
             this.timeframe = '1m';
             this.timeframeToken = '1m';
             switchedForReplay = true;
@@ -1259,7 +1316,14 @@ export class ChartWorkspace {
         this.replayState.active = true;
         this.replayState.playing = false;
         this.replayState.atEnd = false;
-        this.replayState.cursor = startAt + REPLAY_BASE_STEP_SECONDS;
+        this.replayState.mode = micro ? this.candleType : 'time';
+        this.replayState.cursor = micro ? null : startAt + REPLAY_BASE_STEP_SECONDS;
+        this.replayState.cursorMs = micro ? startMs : null;
+        this.replayState.nextTimeMs = null;
+        this.replayState.bucketStartMs = null;
+        this.replayState.bucketEndMs = null;
+        this.replayState.remainingSeconds = 0;
+        this.replayState.partial = false;
         this.replayState.speed = this.normalizeReplaySpeed(speed ?? this.replaySpeedSelect?.value ?? this.replayState.speed);
 
         if (this.replaySpeedSelect) {
@@ -1271,12 +1335,16 @@ export class ChartWorkspace {
         try {
             await this.loadReplaySnapshot({
                 limit: INITIAL_LIMIT,
-                asOf: this.replayState.cursor,
+                asOf: micro ? Math.floor(startMs / 1000) : this.replayState.cursor,
+                asOfMs: micro ? startMs : null,
                 initial: true,
             });
         } catch (error) {
             this.replayState.active = false;
             this.replayState.playing = false;
+            this.replayState.mode = 'time';
+            this.replayState.cursor = null;
+            this.replayState.cursorMs = null;
             this.stopReplayTimers();
             this.syncReplayUi();
 
@@ -1294,6 +1362,9 @@ export class ChartWorkspace {
         if (this.candles.length === 0) {
             this.replayState.active = false;
             this.replayState.playing = false;
+            this.replayState.mode = 'time';
+            this.replayState.cursor = null;
+            this.replayState.cursorMs = null;
             this.stopReplayTimers();
             this.syncReplayUi();
 
@@ -1332,7 +1403,9 @@ export class ChartWorkspace {
         }
 
         if (action === 'start') {
+            const micro = this.isMicroReplayMode();
             let picked = null;
+            let asMs = null;
 
             if (args.at_epoch !== undefined && args.at_epoch !== null && args.at_epoch !== '') {
                 const numeric = Number(args.at_epoch);
@@ -1341,22 +1414,45 @@ export class ChartWorkspace {
                     throw new Error('at_epoch must be positive unix seconds.');
                 }
 
-                picked = Math.floor(numeric > 99999999999 ? numeric / 1000 : numeric);
+                if (micro) {
+                    asMs = Math.floor(numeric > 99999999999 ? numeric : numeric * 1000);
+                    picked = Math.floor(asMs / 1000);
+                } else {
+                    picked = Math.floor(numeric > 99999999999 ? numeric / 1000 : numeric);
+                }
+            } else if (args.at_ms !== undefined && args.at_ms !== null && args.at_ms !== '' && micro) {
+                asMs = Math.floor(Number(args.at_ms));
+                if (!Number.isFinite(asMs) || asMs <= 0) {
+                    throw new Error('at_ms must be positive unix milliseconds.');
+                }
+                picked = Math.floor(asMs / 1000);
             } else if (typeof args.at === 'string' && args.at.trim() !== '') {
-                picked = this.parseReplayDateForAi(args.at);
+                if (micro) {
+                    asMs = this.parseReplayDateForAi(args.at, true);
+                    picked = Math.floor(asMs / 1000);
+                } else {
+                    picked = this.parseReplayDateForAi(args.at);
+                }
             } else {
                 const bounds = await this.loadReplayBounds();
-                picked = this.defaultReplayStartTime(bounds);
+                const value = micro ? this.defaultReplayStartValue(bounds) : this.defaultReplayStartTime(bounds);
 
-                if (picked === null) {
+                if (value === null || value === undefined) {
                     throw new Error('Replay history available nahi hai; at date/time do.');
+                }
+
+                if (micro) {
+                    asMs = Math.floor(value);
+                    picked = Math.floor(asMs / 1000);
+                } else {
+                    picked = value;
                 }
             }
 
             const speed = args.speed !== undefined && args.speed !== null && args.speed !== '' ? this.normalizeReplaySpeed(args.speed) : null;
             const autoPlay = args.auto_play === true || args.auto_play === 'true';
 
-            await this.performReplayStart(picked, { speed, autoPlay });
+            await this.performReplayStart(picked, { speed, autoPlay, asMs: micro ? asMs : null });
 
             return { replay: this.getReplayStateForAi() };
         }
@@ -2325,19 +2421,40 @@ export class ChartWorkspace {
 
         const seq = this.requestSeq;
         const oldest = this.candles[0].time;
+        const microReplay = this.isMicroReplayActive();
+        const oldestOpenMs = microReplay && this.candles[0].open_msc !== undefined && this.candles[0].open_msc !== null
+            ? Number(this.candles[0].open_msc)
+            : null;
         this.loadingOlder = true;
         this.syncHistoryLoading();
 
         try {
-            const payload = this.replayState.active
-                ? await fetchReplay(this.replayUrl, {
+            let payload;
+
+            if (this.replayState.active && microReplay) {
+                const cursorMs = Number(this.replayState.cursorMs) || 0;
+
+                payload = await fetchReplay(this.replayUrl, {
+                    instrument: this.instrument,
+                    timeframe: this.timeframe,
+                    limit: HISTORY_LIMIT,
+                    asOf: Math.floor(cursorMs / 1000),
+                    asOfMs: cursorMs,
+                    before: null,
+                    beforeMs: oldestOpenMs,
+                    candleType: this.replayState.mode,
+                    candleSize: this.candleSize,
+                });
+            } else if (this.replayState.active) {
+                payload = await fetchReplay(this.replayUrl, {
                     instrument: this.instrument,
                     timeframe: this.timeframe,
                     limit: HISTORY_LIMIT,
                     asOf: this.replayState.cursor,
                     before: oldest,
-                })
-                : await fetchCandles(this.dataUrl, {
+                });
+            } else {
+                payload = await fetchCandles(this.dataUrl, {
                     instrument: this.instrument,
                     timeframe: this.timeframe,
                     limit: HISTORY_LIMIT,
@@ -2345,12 +2462,23 @@ export class ChartWorkspace {
                     candleType: this.candleType,
                     candleSize: this.candleSize,
                 });
+            }
 
             if (seq !== this.requestSeq) {
                 return;
             }
 
-            const older = (payload.candles || []).filter((candle) => candle.time < this.candles[0].time);
+            const older = (payload.candles || []).filter((candle) => {
+                if (microReplay) {
+                    if (oldestOpenMs !== null && candle.open_msc !== undefined && candle.open_msc !== null) {
+                        return Number(candle.open_msc) < oldestOpenMs;
+                    }
+
+                    return candle.time < this.candles[0].time;
+                }
+
+                return candle.time < this.candles[0].time;
+            });
 
             if (older.length > 0) {
                 const timeScale = this.chart.timeScale();
@@ -3054,6 +3182,14 @@ export class ChartWorkspace {
             this.hideReplayError();
             this.queueReplayAvailabilityCheck(0);
         });
+        this.replayMsInput?.addEventListener('input', () => {
+            this.hideReplayError();
+            this.queueReplayAvailabilityCheck();
+        });
+        this.replayMsInput?.addEventListener('change', () => {
+            this.hideReplayError();
+            this.queueReplayAvailabilityCheck(0);
+        });
         this.replayUseNearestBtn?.addEventListener('click', () => this.useNearestReplayTime());
         this.replayPlayBtn?.addEventListener('click', () => this.toggleReplayPlayback());
         this.replayStepBtn?.addEventListener('click', () => {
@@ -3116,6 +3252,72 @@ export class ChartWorkspace {
         return `${pad2(date.getUTCDate())} ${months[date.getUTCMonth()]} ${date.getUTCFullYear()} ${pad2(date.getUTCHours())}:${pad2(date.getUTCMinutes())} UTC`;
     }
 
+    formatReplayUtcMs(epochMs) {
+        const date = new Date(Number(epochMs));
+        const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+        if (Number.isNaN(date.getTime())) {
+            return '—';
+        }
+
+        const millis = String(date.getUTCMilliseconds()).padStart(3, '0');
+
+        return `${pad2(date.getUTCDate())} ${months[date.getUTCMonth()]} ${date.getUTCFullYear()} ${pad2(date.getUTCHours())}:${pad2(date.getUTCMinutes())}:${pad2(date.getUTCSeconds())}.${millis} UTC`;
+    }
+
+    formatReplayUtcMsCompact(epochMs) {
+        const date = new Date(Number(epochMs));
+        const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+        if (Number.isNaN(date.getTime())) {
+            return '—';
+        }
+
+        const millis = String(date.getUTCMilliseconds()).padStart(3, '0');
+
+        return `${pad2(date.getUTCDate())} ${months[date.getUTCMonth()]} ${pad2(date.getUTCHours())}:${pad2(date.getUTCMinutes())}:${pad2(date.getUTCSeconds())}.${millis}`;
+    }
+
+    formatReplayClockSecMs(epochMs) {
+        const date = new Date(Number(epochMs));
+
+        if (Number.isNaN(date.getTime())) {
+            return '—';
+        }
+
+        const millis = String(date.getUTCMilliseconds()).padStart(3, '0');
+
+        return `${pad2(date.getUTCSeconds())}.${millis}`;
+    }
+
+    isMicroReplayMode() {
+        return this.candleType === 'ticks' || this.candleType === 'range';
+    }
+
+    isMicroReplayActive() {
+        return this.replayState.active && ['ticks', 'range'].includes(this.replayState.mode);
+    }
+
+    replayTypeLabel(mode = this.replayState.mode || this.candleType) {
+        if (mode === 'ticks') {
+            return 'Ticks';
+        }
+
+        if (mode === 'range') {
+            return 'Range';
+        }
+
+        return 'Time';
+    }
+
+    formatReplayPayloadTime(payload, value, msValue = null) {
+        if (payload?.unit === 'ms') {
+            return this.formatReplayUtcMs(msValue ?? value);
+        }
+
+        return this.formatReplayUtc(value);
+    }
+
     formatReplayDuration(seconds) {
         const total = Math.max(0, Math.ceil(Number(seconds) || 0));
         const hours = Math.floor(total / 3600);
@@ -3129,8 +3331,14 @@ export class ChartWorkspace {
         return `${pad2(minutes)}:${pad2(secs)}`;
     }
 
-    datetimeLocalFromEpoch(epochSeconds) {
-        return new Date(Number(epochSeconds) * 1000).toISOString().slice(0, 16);
+    datetimeLocalFromEpoch(epochSeconds, withSeconds = false) {
+        const iso = new Date(Number(epochSeconds) * 1000).toISOString();
+
+        return withSeconds ? iso.slice(0, 19) : iso.slice(0, 16);
+    }
+
+    datetimeLocalFromMs(epochMs) {
+        return new Date(Number(epochMs)).toISOString().slice(0, 19);
     }
 
     epochFromReplayInput(value) {
@@ -3150,12 +3358,79 @@ export class ChartWorkspace {
         return Math.floor(parsed / 1000);
     }
 
-    async loadReplayAvailability(at) {
+    setReplayInputFromMs(epochMs, micro = this.isMicroReplayMode()) {
+        const ms = Math.max(0, Math.floor(Number(epochMs) || 0));
+
+        if (this.replayAtInput) {
+            this.replayAtInput.value = micro
+                ? this.datetimeLocalFromMs(ms)
+                : this.datetimeLocalFromEpoch(Math.floor(ms / 1000));
+        }
+
+        if (this.replayMsInput) {
+            this.replayMsInput.value = micro ? String(ms % 1000) : '0';
+        }
+    }
+
+    replayInputMs() {
+        const baseSeconds = this.epochFromReplayInput(this.replayAtInput?.value);
+
+        if (baseSeconds === null) {
+            return null;
+        }
+
+        if (!this.isMicroReplayMode()) {
+            return baseSeconds * 1000;
+        }
+
+        const ms = Math.min(999, Math.max(0, Math.round(Number(this.replayMsInput?.value) || 0)));
+
+        return baseSeconds * 1000 + ms;
+    }
+
+    syncReplayInputPrecision() {
+        const micro = this.isMicroReplayMode();
+
+        if (this.replayMsWrapEl) {
+            this.replayMsWrapEl.hidden = !micro;
+        }
+
+        if (this.replayAtInput) {
+            this.replayAtInput.step = micro ? '1' : '60';
+
+            const value = this.replayAtInput.value;
+
+            if (value) {
+                if (micro && value.length === 16) {
+                    this.replayAtInput.value = `${value}:00`;
+                } else if (!micro && value.length > 16) {
+                    this.replayAtInput.value = value.slice(0, 16);
+                }
+            }
+        }
+
+        if (this.replayMsInput && !micro) {
+            this.replayMsInput.value = '0';
+        }
+    }
+
+    async loadReplayAvailability(atValue) {
         if (!this.instrument || !this.replayAvailabilityUrl) {
             return null;
         }
 
-        const payload = await fetchReplayAvailability(this.replayAvailabilityUrl, this.instrument, at);
+        const micro = this.isMicroReplayMode();
+        const value = Math.floor(Number(atValue));
+        const payload = await fetchReplayAvailability(
+            this.replayAvailabilityUrl,
+            this.instrument,
+            micro ? Math.floor(value / 1000) : value,
+            {
+                atMs: micro ? value : null,
+                candleType: micro ? this.candleType : 'time',
+                candleSize: micro ? this.candleSize : null,
+            },
+        );
 
         if (payload?.instrument?.key && payload.instrument.key !== this.instrument) {
             return null;
@@ -3171,8 +3446,12 @@ export class ChartWorkspace {
             return null;
         }
 
-        const at = Number(payload.at);
-        const candidates = [payload.nearest_before, payload.nearest_after]
+        const ms = payload.unit === 'ms';
+        const at = Number(ms ? payload.at_ms : payload.at);
+        const values = ms
+            ? [payload.nearest_before_ms, payload.nearest_after_ms]
+            : [payload.nearest_before, payload.nearest_after];
+        const candidates = values
             .filter((value) => value !== null && value !== undefined && Number.isFinite(Number(value)));
 
         if (candidates.length === 0) {
@@ -3185,17 +3464,22 @@ export class ChartWorkspace {
     }
 
     replayMissingDataMessage(payload) {
+        const ms = payload?.unit === 'ms';
+        const before = ms ? payload?.nearest_before_ms : payload?.nearest_before;
+        const after = ms ? payload?.nearest_after_ms : payload?.nearest_after;
         const parts = [];
 
-        if (payload?.nearest_before !== null && payload?.nearest_before !== undefined) {
-            parts.push(`before ${this.formatReplayUtc(payload.nearest_before)}`);
+        if (before !== null && before !== undefined) {
+            parts.push(`before ${ms ? this.formatReplayUtcMs(before) : this.formatReplayUtc(before)}`);
         }
 
-        if (payload?.nearest_after !== null && payload?.nearest_after !== undefined) {
-            parts.push(`after ${this.formatReplayUtc(payload.nearest_after)}`);
+        if (after !== null && after !== undefined) {
+            parts.push(`after ${ms ? this.formatReplayUtcMs(after) : this.formatReplayUtc(after)}`);
         }
 
-        let message = 'Selected time par candle data nahi hai.';
+        let message = ms
+            ? 'Selected time par tick data nahi hai.'
+            : 'Selected time par candle data nahi hai.';
 
         if (parts.length > 0) {
             message += ` Nearest available: ${parts.join(' · ')}.`;
@@ -3213,20 +3497,27 @@ export class ChartWorkspace {
     }
 
     syncReplayTypeNote() {
+        this.syncReplayInputPrecision();
+
         if (!this.replayTypeNoteEl) {
             return;
         }
 
+        const micro = this.isMicroReplayMode();
         let note = '';
+        let info = false;
 
-        if (this.candleType !== 'time') {
-            note = `${this.candleType === 'ticks' ? 'Ticks' : 'Range'} candles par replay nahi chalta — Start karte hi chart Time par switch ho jayega.`;
+        if (micro) {
+            const label = this.candleType === 'ticks' ? 'Ticks' : 'Range';
+            note = `${label} replay · milliseconds precision — Step next ${label.toLowerCase()} bar reveal karta hai.`;
+            info = true;
         } else if (this.isSecondsTimeframe()) {
-            note = 'Seconds timeframe par replay nahi chalta — Start karte hi chart 1m Time par switch ho jayega.';
+            note = 'Seconds timeframe par replay nahi chalta — Start karte hi chart 1m par switch ho jayega.';
         }
 
         if (note) {
             this.replayTypeNoteEl.textContent = note;
+            this.replayTypeNoteEl.className = `chart-replay-note${info ? ' is-info' : ''}`;
             this.replayTypeNoteEl.hidden = false;
         } else {
             this.replayTypeNoteEl.textContent = '';
@@ -3266,14 +3557,20 @@ export class ChartWorkspace {
             return;
         }
 
-        if (payload.min === null || payload.min === undefined || payload.max === null || payload.max === undefined) {
+        const ms = payload.unit === 'ms';
+        const min = ms ? payload.min_ms : payload.min;
+        const max = ms ? payload.max_ms : payload.max;
+        const at = ms ? payload.at_ms : payload.at;
+        const format = (value) => (ms ? this.formatReplayUtcMs(value) : this.formatReplayUtc(value));
+
+        if (min === null || min === undefined || max === null || max === undefined) {
             this.renderReplayAvailabilityState('is-outside', 'Is instrument ka replay history data available nahi hai.');
 
             return;
         }
 
         if (!payload.in_bounds) {
-            this.renderReplayAvailabilityState('is-outside', `Selected time available range (${this.formatReplayUtc(payload.min)} → ${this.formatReplayUtc(payload.max)}) ke bahar hai.`);
+            this.renderReplayAvailabilityState('is-outside', `Selected time available range (${format(min)} → ${format(max)}) ke bahar hai.`);
 
             return;
         }
@@ -3281,7 +3578,9 @@ export class ChartWorkspace {
         if (payload.available) {
             this.replayAvailabilityEl.hidden = false;
             this.replayAvailabilityEl.className = 'chart-replay-availability is-available';
-            this.replayAvailabilityEl.textContent = `✓ Data available · ${this.formatReplayUtc(payload.at)}`;
+            this.replayAvailabilityEl.textContent = ms
+                ? `✓ Tick data available · ${format(at)}`
+                : `✓ Data available · ${format(at)}`;
 
             if (this.replayUseNearestBtn) {
                 this.replayUseNearestBtn.hidden = true;
@@ -3295,17 +3594,21 @@ export class ChartWorkspace {
             return;
         }
 
+        const before = ms ? payload.nearest_before_ms : payload.nearest_before;
+        const after = ms ? payload.nearest_after_ms : payload.nearest_after;
         const parts = [];
 
-        if (payload.nearest_before !== null && payload.nearest_before !== undefined) {
-            parts.push(`before ${this.formatReplayUtc(payload.nearest_before)}`);
+        if (before !== null && before !== undefined) {
+            parts.push(`before ${format(before)}`);
         }
 
-        if (payload.nearest_after !== null && payload.nearest_after !== undefined) {
-            parts.push(`after ${this.formatReplayUtc(payload.nearest_after)}`);
+        if (after !== null && after !== undefined) {
+            parts.push(`after ${format(after)}`);
         }
 
-        let text = 'Selected time par candle data nahi hai.';
+        let text = ms
+            ? 'Selected time par tick data nahi hai.'
+            : 'Selected time par candle data nahi hai.';
 
         if (parts.length > 0) {
             text += ` Nearest available: ${parts.join(' · ')}.`;
@@ -3321,9 +3624,9 @@ export class ChartWorkspace {
     }
 
     async checkReplayAvailability() {
-        const picked = this.epochFromReplayInput(this.replayAtInput?.value);
+        const pickedMs = this.replayInputMs();
 
-        if (picked === null) {
+        if (pickedMs === null) {
             this.replayAvailability = null;
             this.renderReplayAvailabilityState('is-missing', 'Valid date aur time select karo.');
 
@@ -3338,9 +3641,11 @@ export class ChartWorkspace {
         }
 
         const seq = ++this.replayAvailabilitySeq;
+        const micro = this.isMicroReplayMode();
+        const atValue = micro ? pickedMs : Math.floor(pickedMs / 1000);
 
         try {
-            const payload = await this.loadReplayAvailability(picked);
+            const payload = await this.loadReplayAvailability(atValue);
 
             if (seq !== this.replayAvailabilitySeq) {
                 return null;
@@ -3373,13 +3678,22 @@ export class ChartWorkspace {
     }
 
     useNearestReplayTime() {
-        const candidate = this.nearestReplayCandidate(this.replayAvailability);
+        const payload = this.replayAvailability;
+        const candidate = this.nearestReplayCandidate(payload);
 
         if (candidate === null || !this.replayAtInput) {
             return;
         }
 
-        this.replayAtInput.value = this.datetimeLocalFromEpoch(candidate);
+        if (payload?.unit === 'ms') {
+            this.setReplayInputFromMs(candidate, true);
+        } else {
+            this.replayAtInput.value = this.datetimeLocalFromEpoch(candidate);
+            if (this.replayMsInput) {
+                this.replayMsInput.value = '0';
+            }
+        }
+
         this.hideReplayError();
         this.checkReplayAvailability();
     }
@@ -3431,12 +3745,23 @@ export class ChartWorkspace {
                 }
 
                 if (!this.replayAtInput.value) {
-                    const base = this.replayState.active && this.replayState.cursor
-                        ? this.replayState.cursor - REPLAY_BASE_STEP_SECONDS
-                        : this.defaultReplayStartTime(bounds);
+                    let base = this.defaultReplayStartValue(bounds);
+
+                    if (this.replayState.active) {
+                        base = this.isMicroReplayActive()
+                            ? this.replayState.cursorMs
+                            : (this.replayState.cursor ? this.replayState.cursor - REPLAY_BASE_STEP_SECONDS : base);
+                    }
 
                     if (base !== null && base !== undefined) {
-                        this.replayAtInput.value = this.datetimeLocalFromEpoch(base);
+                        if (bounds.unit === 'ms') {
+                            this.setReplayInputFromMs(base, true);
+                        } else {
+                            this.replayAtInput.value = this.datetimeLocalFromEpoch(base);
+                            if (this.replayMsInput) {
+                                this.replayMsInput.value = '0';
+                            }
+                        }
                     }
                 }
 
@@ -3446,9 +3771,10 @@ export class ChartWorkspace {
     }
 
     loadReplayBounds(force = false) {
+        const micro = this.isMicroReplayMode();
         const existing = this.replayState.bounds;
 
-        if (!force && existing && existing.instrument?.key === this.instrument) {
+        if (!force && existing && existing.instrument?.key === this.instrument && ((existing.unit === 'ms') === micro)) {
             return Promise.resolve(existing);
         }
 
@@ -3461,9 +3787,13 @@ export class ChartWorkspace {
         }
 
         const instrument = this.instrument;
-        const request = fetchReplayBounds(this.replayBoundsUrl, instrument)
+        const requestMode = micro;
+        const request = fetchReplayBounds(this.replayBoundsUrl, instrument, {
+            candleType: micro ? this.candleType : 'time',
+            candleSize: micro ? this.candleSize : null,
+        })
             .then((payload) => {
-                if (instrument !== this.instrument) {
+                if (instrument !== this.instrument || requestMode !== this.isMicroReplayMode()) {
                     return null;
                 }
 
@@ -3482,6 +3812,33 @@ export class ChartWorkspace {
     }
 
     populateReplayBounds(bounds) {
+        if (bounds.unit === 'ms') {
+            if (this.replayRangeEl) {
+                if (bounds.min_ms !== null && bounds.max_ms !== null && bounds.min_ms !== undefined && bounds.max_ms !== undefined) {
+                    this.replayRangeEl.textContent = `Available tick history: ${this.formatReplayUtcMs(bounds.min_ms)} → ${this.formatReplayUtcMs(bounds.max_ms)}`;
+                } else {
+                    this.replayRangeEl.textContent = 'Is instrument ka tick history data available nahi hai.';
+                }
+            }
+
+            if (this.replayAtInput) {
+                if (bounds.min_ms !== null && bounds.min_ms !== undefined) {
+                    this.replayAtInput.min = this.datetimeLocalFromMs(bounds.min_ms);
+                }
+
+                if (bounds.max_ms !== null && bounds.max_ms !== undefined) {
+                    this.replayAtInput.max = this.datetimeLocalFromMs(bounds.max_ms);
+
+                    if (!this.replayAtInput.value) {
+                        const defaultMs = this.defaultReplayStartValue(bounds);
+                        this.setReplayInputFromMs(defaultMs, true);
+                    }
+                }
+            }
+
+            return;
+        }
+
         if (this.replayRangeEl) {
             if (bounds.min !== null && bounds.max !== null && bounds.min !== undefined && bounds.max !== undefined) {
                 this.replayRangeEl.textContent = `Available history: ${this.formatReplayUtc(bounds.min)} → ${this.formatReplayUtc(bounds.max)}`;
@@ -3505,6 +3862,27 @@ export class ChartWorkspace {
         }
     }
 
+    defaultReplayStartValue(bounds = this.replayState.bounds) {
+        if (!bounds) {
+            return null;
+        }
+
+        if (bounds.unit === 'ms') {
+            if (bounds.max_ms === null || bounds.max_ms === undefined) {
+                return null;
+            }
+
+            const previous = bounds.previous_ms !== null && bounds.previous_ms !== undefined
+                ? Number(bounds.previous_ms)
+                : Number(bounds.max_ms) - 1000;
+            const min = bounds.min_ms !== null && bounds.min_ms !== undefined ? Number(bounds.min_ms) : previous;
+
+            return Math.max(min, previous);
+        }
+
+        return this.defaultReplayStartTime(bounds);
+    }
+
     defaultReplayStartTime(bounds = this.replayState.bounds) {
         if (!bounds || bounds.max === null || bounds.max === undefined) {
             return null;
@@ -3524,7 +3902,31 @@ export class ChartWorkspace {
     applyReplayQuick(kind) {
         const bounds = this.replayState.bounds;
 
-        if (!bounds || bounds.min === null || bounds.max === null || bounds.min === undefined || bounds.max === undefined) {
+        if (!bounds) {
+            return;
+        }
+
+        if (bounds.unit === 'ms') {
+            if (bounds.min_ms === null || bounds.max_ms === null || bounds.min_ms === undefined || bounds.max_ms === undefined) {
+                return;
+            }
+
+            let target = this.defaultReplayStartValue(bounds);
+
+            if (kind === 'oldest') {
+                target = bounds.min_ms;
+            } else if (kind === '1y') {
+                target = Math.max(bounds.min_ms, bounds.max_ms - 365 * 86400 * 1000);
+            }
+
+            this.setReplayInputFromMs(target, true);
+            this.hideReplayError();
+            this.queueReplayAvailabilityCheck(0);
+
+            return;
+        }
+
+        if (bounds.min === null || bounds.max === null || bounds.min === undefined || bounds.max === undefined) {
             return;
         }
 
@@ -3538,6 +3940,9 @@ export class ChartWorkspace {
 
         if (this.replayAtInput) {
             this.replayAtInput.value = this.datetimeLocalFromEpoch(target);
+            if (this.replayMsInput) {
+                this.replayMsInput.value = '0';
+            }
             this.hideReplayError();
             this.queueReplayAvailabilityCheck(0);
         }
@@ -3550,9 +3955,10 @@ export class ChartWorkspace {
 
         this.hideReplayError();
 
-        const picked = this.epochFromReplayInput(this.replayAtInput?.value);
+        const micro = this.isMicroReplayMode();
+        const pickedMs = this.replayInputMs();
 
-        if (picked === null) {
+        if (pickedMs === null) {
             this.showReplayError('Valid date aur time select karo.');
             this.renderReplayAvailabilityState('is-missing', 'Valid date aur time select karo.');
 
@@ -3560,7 +3966,9 @@ export class ChartWorkspace {
         }
 
         try {
-            await this.performReplayStart(picked);
+            await this.performReplayStart(micro ? Math.floor(pickedMs / 1000) : pickedMs / 1000, {
+                asMs: micro ? pickedMs : null,
+            });
         } catch (error) {
             if (error.name === 'AbortError') {
                 return;
@@ -3571,14 +3979,21 @@ export class ChartWorkspace {
         }
     }
 
-    async loadReplaySnapshot({ limit = INITIAL_LIMIT, asOf = null, before = null, initial = false } = {}) {
+    async loadReplaySnapshot({ limit = INITIAL_LIMIT, asOf = null, asOfMs = null, before = null, initial = false } = {}) {
         if (!this.instrument) {
             return null;
         }
 
-        const targetAsOf = Number(asOf ?? this.replayState.cursor);
+        const micro = this.isMicroReplayMode() || this.isMicroReplayActive();
+        const mode = micro
+            ? (['ticks', 'range'].includes(this.replayState.mode) ? this.replayState.mode : this.candleType)
+            : 'time';
+        const targetAsOfMs = micro ? Number(asOfMs ?? this.replayState.cursorMs) : null;
+        const targetAsOf = micro
+            ? Math.floor(targetAsOfMs / 1000)
+            : Number(asOf ?? this.replayState.cursor);
 
-        if (!Number.isFinite(targetAsOf) || targetAsOf <= 0) {
+        if (micro ? (!Number.isFinite(targetAsOfMs) || targetAsOfMs <= 0) : (!Number.isFinite(targetAsOf) || targetAsOf <= 0)) {
             throw new Error('Replay time missing hai.');
         }
 
@@ -3610,7 +4025,10 @@ export class ChartWorkspace {
                     timeframe: this.timeframe,
                     limit,
                     asOf: targetAsOf,
+                    asOfMs: micro ? targetAsOfMs : null,
                     before,
+                    candleType: micro ? mode : 'time',
+                    candleSize: micro ? this.candleSize : null,
                 },
                 this.abortController.signal
             );
@@ -3621,11 +4039,32 @@ export class ChartWorkspace {
 
             const meta = payload.replay || {};
 
-            this.replayState.cursor = Number(meta.as_of ?? targetAsOf);
-            this.replayState.bucketStart = meta.bucket_start ?? null;
-            this.replayState.bucketEnd = meta.bucket_end ?? null;
-            this.replayState.remainingSeconds = Number(meta.remaining_seconds ?? 0);
-            this.replayState.partial = !!meta.partial;
+            if (micro) {
+                const metaCursorMs = Number(meta.as_of_ms ?? targetAsOfMs);
+
+                this.replayState.mode = meta.mode || mode;
+                this.replayState.cursor = null;
+                this.replayState.cursorMs = Number.isFinite(metaCursorMs) ? metaCursorMs : targetAsOfMs;
+                this.replayState.nextTimeMs = meta.next_time_ms !== null && meta.next_time_ms !== undefined ? Number(meta.next_time_ms) : null;
+                this.replayState.bucketStartMs = meta.bucket_start_ms ?? null;
+                this.replayState.bucketEndMs = meta.bucket_end_ms ?? null;
+                this.replayState.bucketStart = null;
+                this.replayState.bucketEnd = null;
+                this.replayState.remainingSeconds = 0;
+                this.replayState.partial = false;
+            } else {
+                this.replayState.mode = 'time';
+                this.replayState.cursor = Number(meta.as_of ?? targetAsOf);
+                this.replayState.cursorMs = null;
+                this.replayState.nextTimeMs = null;
+                this.replayState.bucketStart = meta.bucket_start ?? null;
+                this.replayState.bucketEnd = meta.bucket_end ?? null;
+                this.replayState.bucketStartMs = null;
+                this.replayState.bucketEndMs = null;
+                this.replayState.remainingSeconds = Number(meta.remaining_seconds ?? 0);
+                this.replayState.partial = !!meta.partial;
+            }
+
             this.replayState.atEnd = false;
 
             this.candles = (payload.candles || []).map((candle) => ({ ...candle }));
@@ -3742,7 +4181,15 @@ export class ChartWorkspace {
     }
 
     async stepReplay() {
-        if (!this.replayState.active || this.replayState.busy || this.replayState.atEnd || !this.replayState.cursor || !this.instrument) {
+        if (!this.replayState.active || this.replayState.busy || this.replayState.atEnd || !this.instrument) {
+            return;
+        }
+
+        if (this.isMicroReplayActive()) {
+            return this.stepMicroReplay();
+        }
+
+        if (!this.replayState.cursor) {
             return;
         }
 
@@ -3895,6 +4342,187 @@ export class ChartWorkspace {
         }
     }
 
+    async stepMicroReplay() {
+        const seq = this.requestSeq;
+        const previous = {
+            cursorMs: this.replayState.cursorMs,
+            nextTimeMs: this.replayState.nextTimeMs,
+            bucketStartMs: this.replayState.bucketStartMs,
+            bucketEndMs: this.replayState.bucketEndMs,
+            mode: this.replayState.mode,
+        };
+        const lastBefore = this.candles.length ? this.candles[this.candles.length - 1] : null;
+        const lastCloseMs = lastBefore && lastBefore.close_msc !== undefined && lastBefore.close_msc !== null
+            ? Number(lastBefore.close_msc)
+            : (lastBefore ? Number(lastBefore.time) * 1000 : -1);
+        let nextCursorMs = Number(this.replayState.nextTimeMs);
+        const mode = this.replayState.mode;
+        const normalizeIncoming = (candles) => (candles || [])
+            .map((candle) => ({ ...candle }))
+            .sort((a, b) => a.time - b.time);
+        const hasAdvance = (candles) => candles.some((candle) => {
+            if (candle.close_msc !== undefined && candle.close_msc !== null) {
+                return Number(candle.close_msc) > lastCloseMs;
+            }
+
+            return !lastBefore || candle.time > lastBefore.time;
+        });
+
+        const restorePrevious = () => {
+            this.replayState.cursorMs = previous.cursorMs;
+            this.replayState.nextTimeMs = previous.nextTimeMs;
+            this.replayState.bucketStartMs = previous.bucketStartMs;
+            this.replayState.bucketEndMs = previous.bucketEndMs;
+            this.replayState.mode = previous.mode;
+        };
+
+        const markAtEnd = () => {
+            restorePrevious();
+            this.replayState.atEnd = true;
+            this.replayState.playing = false;
+
+            if (this.replayState.timer) {
+                clearTimeout(this.replayState.timer);
+                this.replayState.timer = null;
+            }
+
+            this.replayState.clockBaseCursor = null;
+            this.replayState.clockBaseReal = null;
+            this.syncReplayUi();
+            this.updateReplayCountdown();
+            this.showDrawToast(`Replay history end — aage ${this.replayTypeLabel(mode).toLowerCase()} bar available nahi hai.`);
+        };
+
+        if (!Number.isFinite(nextCursorMs) || nextCursorMs <= 0) {
+            markAtEnd();
+
+            return;
+        }
+
+        this.replayState.busy = true;
+        this.syncReplayUi();
+
+        try {
+            let payload = await fetchReplay(this.replayUrl, {
+                instrument: this.instrument,
+                timeframe: this.timeframe,
+                limit: 2,
+                asOf: Math.floor(nextCursorMs / 1000),
+                asOfMs: nextCursorMs,
+                candleType: mode,
+                candleSize: this.candleSize,
+            });
+
+            if (!this.replayState.active || seq !== this.requestSeq) {
+                return;
+            }
+
+            let meta = payload.replay || {};
+            let incoming = normalizeIncoming(payload.candles);
+
+            if (!hasAdvance(incoming) && meta.next_time_ms !== null && meta.next_time_ms !== undefined) {
+                const jumpCursorMs = Number(meta.next_time_ms);
+
+                if (Number.isFinite(jumpCursorMs) && jumpCursorMs > nextCursorMs) {
+                    nextCursorMs = jumpCursorMs;
+                    payload = await fetchReplay(this.replayUrl, {
+                        instrument: this.instrument,
+                        timeframe: this.timeframe,
+                        limit: 2,
+                        asOf: Math.floor(nextCursorMs / 1000),
+                        asOfMs: nextCursorMs,
+                        candleType: mode,
+                        candleSize: this.candleSize,
+                    });
+
+                    if (!this.replayState.active || seq !== this.requestSeq) {
+                        return;
+                    }
+
+                    meta = payload.replay || {};
+                    incoming = normalizeIncoming(payload.candles);
+                }
+            }
+
+            if (!hasAdvance(incoming)) {
+                markAtEnd();
+
+                return;
+            }
+
+            this.replayState.atEnd = false;
+            this.replayState.mode = meta.mode || mode;
+            const metaCursorMs = Number(meta.as_of_ms ?? nextCursorMs);
+            this.replayState.cursorMs = Number.isFinite(metaCursorMs) ? metaCursorMs : nextCursorMs;
+            this.replayState.nextTimeMs = meta.next_time_ms !== null && meta.next_time_ms !== undefined ? Number(meta.next_time_ms) : null;
+            this.replayState.bucketStartMs = meta.bucket_start_ms ?? null;
+            this.replayState.bucketEndMs = meta.bucket_end_ms ?? null;
+            this.replayState.cursor = null;
+
+            incoming.forEach((candle) => {
+                const index = this.candles.findIndex((existing) => {
+                    if (candle.open_msc !== undefined && candle.open_msc !== null && existing.open_msc !== undefined && existing.open_msc !== null) {
+                        return Number(existing.open_msc) === Number(candle.open_msc);
+                    }
+
+                    return existing.time === candle.time;
+                });
+
+                if (index !== -1) {
+                    this.candles[index] = candle;
+                } else {
+                    this.candles.push(candle);
+                }
+            });
+
+            this.candles.sort((a, b) => {
+                if (a.time !== b.time) {
+                    return a.time - b.time;
+                }
+
+                return Number(a.open_msc || 0) - Number(b.open_msc || 0);
+            });
+
+            incoming.forEach((candle) => {
+                const isNew = !lastBefore
+                    || (candle.open_msc !== undefined && lastBefore.open_msc !== undefined
+                        ? Number(candle.open_msc) > Number(lastBefore.open_msc)
+                        : candle.time > lastBefore.time);
+
+                if (!isNew) {
+                    return;
+                }
+
+                this.candleSeries.update(this.toCandlePoint(candle));
+                this.volumeSeries.update(this.toVolumePoint(candle));
+            });
+
+            this.refreshSwingLevels();
+            this.refreshFvgZones();
+            this.refreshBlockZones();
+            this.renderLastLegend();
+
+            if (this.autoScroll && !this.scrolledBack) {
+                this.focusRecent();
+            }
+
+            this.engine?.onCandlesChanged?.();
+            this.syncReplayUi();
+        } catch (error) {
+            if (error.name !== 'AbortError') {
+                this.pauseReplay();
+                this.showError(error.message || 'Replay step nahi hua.');
+            }
+        } finally {
+            this.replayState.busy = false;
+            this.syncReplayUi();
+
+            if (this.replayState.active && this.replayState.playing && !this.replayState.atEnd && seq === this.requestSeq) {
+                this.scheduleReplayTick();
+            }
+        }
+    }
+
     startReplayUiTimer() {
         this.stopReplayUiTimer();
         this.replayState.uiTimer = window.setInterval(() => {
@@ -3936,6 +4564,23 @@ export class ChartWorkspace {
             return;
         }
 
+        if (this.isMicroReplayActive()) {
+            if (this.replayCountdownEl) {
+                const nextMs = Number(this.replayState.nextTimeMs);
+                const label = this.replayTypeLabel(this.replayState.mode).toLowerCase();
+
+                if (Number.isFinite(nextMs) && nextMs > 0) {
+                    this.replayCountdownEl.textContent = `next ${this.formatReplayClockSecMs(nextMs)}`;
+                    this.replayCountdownEl.title = `Next ${label} bar close · ${this.formatReplayUtcMs(nextMs)}`;
+                } else {
+                    this.replayCountdownEl.textContent = 'End';
+                    this.replayCountdownEl.title = `Replay history end — aage ${label} bars available nahi hai`;
+                }
+            }
+
+            return;
+        }
+
         let effectiveCursor = Number(this.replayState.cursor) || 0;
         const baseCursor = Number(this.replayState.clockBaseCursor) || 0;
 
@@ -3965,6 +4610,12 @@ export class ChartWorkspace {
         this.replayToggleBtn?.classList.toggle('is-active', active);
         this.replayToggleBtn?.setAttribute('aria-pressed', active ? 'true' : 'false');
 
+        if (this.replayBadgeLabelEl) {
+            this.replayBadgeLabelEl.textContent = this.isMicroReplayActive()
+                ? this.replayTypeLabel(this.replayState.mode)
+                : 'Replay';
+        }
+
         if (this.replayBarEl) {
             this.replayBarEl.classList.toggle('hidden', !active);
         }
@@ -3981,14 +4632,32 @@ export class ChartWorkspace {
 
         if (this.replayStepBtn) {
             this.replayStepBtn.disabled = !active || this.replayState.busy || atEnd;
+
+            if (this.isMicroReplayActive()) {
+                this.replayStepBtn.setAttribute('aria-label', `Step next ${this.replayTypeLabel(this.replayState.mode).toLowerCase()} bar`);
+            } else {
+                this.replayStepBtn.setAttribute('aria-label', 'Step one minute');
+            }
         }
 
         if (this.replayTimeEl) {
-            const cursor = Number(this.replayState.cursor) || 0;
+            if (this.isMicroReplayActive()) {
+                const cursorMs = Number(this.replayState.cursorMs) || 0;
 
-            this.replayTimeEl.textContent = active && cursor > 0
-                ? `${this.timeframe} · ${this.formatReplayUtc(cursor - REPLAY_BASE_STEP_SECONDS)}`
-                : '—';
+                this.replayTimeEl.textContent = active && cursorMs > 0
+                    ? this.formatReplayUtcMsCompact(cursorMs)
+                    : '—';
+                this.replayTimeEl.title = active && cursorMs > 0
+                    ? `${this.replayTypeLabel(this.replayState.mode)} replay · ${this.formatReplayUtcMs(cursorMs)}`
+                    : '';
+            } else {
+                const cursor = Number(this.replayState.cursor) || 0;
+
+                this.replayTimeEl.textContent = active && cursor > 0
+                    ? `${this.timeframe} · ${this.formatReplayUtc(cursor - REPLAY_BASE_STEP_SECONDS)}`
+                    : '—';
+                this.replayTimeEl.title = active ? 'Minute replay cursor' : '';
+            }
         }
 
         if (active) {
@@ -4435,9 +5104,14 @@ export class ChartWorkspace {
         this.replayState.active = false;
         this.replayState.playing = false;
         this.replayState.atEnd = false;
+        this.replayState.mode = 'time';
         this.replayState.cursor = null;
+        this.replayState.cursorMs = null;
+        this.replayState.nextTimeMs = null;
         this.replayState.bucketStart = null;
         this.replayState.bucketEnd = null;
+        this.replayState.bucketStartMs = null;
+        this.replayState.bucketEndMs = null;
         this.replayState.remainingSeconds = 0;
         this.replayState.partial = false;
         this.replayState.busy = false;

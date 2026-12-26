@@ -6,6 +6,7 @@ use App\Enums\BidAskSource;
 use App\Models\MarketCandle;
 use App\Models\Symbol;
 use App\Models\User;
+use App\Services\MarketData\TickStore;
 use Carbon\CarbonImmutable;
 use Database\Seeders\MarketDataSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -292,5 +293,211 @@ class ChartReplayTest extends TestCase
         $this->assertFalse($outside['in_bounds']);
         $this->assertNull($outside['nearest_before']);
         $this->assertSame($start->getTimestamp(), $outside['nearest_after']);
+    }
+
+    private function gold(): Symbol
+    {
+        return Symbol::with('source')->where('code', 'XAUUSD')->firstOrFail();
+    }
+
+    /**
+     * @param  array<int, int>  $offsetsMs
+     */
+    private function storeGoldTicks(int $baseMs, array $offsetsMs): void
+    {
+        $ticks = [];
+
+        foreach ($offsetsMs as $index => $offset) {
+            $price = 100 + $index * 0.1;
+            $ticks[] = [$baseMs + $offset, $price, $price + 0.2, 0.0, 1, 134, 0.0];
+        }
+
+        app(TickStore::class)->store($this->gold()->id, $ticks);
+    }
+
+    /**
+     * @param  array<int, float>  $prices
+     */
+    private function storeGoldPrices(int $baseMs, array $prices): void
+    {
+        $ticks = [];
+
+        foreach ($prices as $index => $price) {
+            $ticks[] = [$baseMs + $index * 250, $price, $price + 0.2, 0.0, 1, 134, 0.0];
+        }
+
+        app(TickStore::class)->store($this->gold()->id, $ticks);
+    }
+
+    public function test_ticks_replay_bounds_availability_and_millisecond_snapshot(): void
+    {
+        $baseMs = CarbonImmutable::parse('2026-12-23 12:00:00', 'UTC')->getTimestamp() * 1000;
+        $this->storeGoldTicks($baseMs, [0, 250, 500, 750, 1000, 1250, 1500, 1750, 2000, 2250, 2500, 2750]);
+        $instrument = 'symbol:'.$this->gold()->id;
+
+        $bounds = $this->actingAs($this->trader)->getJson(route('chart.data.replay.bounds', [
+            'instrument' => $instrument,
+            'candle_type' => 'ticks',
+            'candle_size' => 5,
+        ]))->assertOk()->json();
+
+        $this->assertSame('ms', $bounds['unit']);
+        $this->assertSame($baseMs, $bounds['min_ms']);
+        $this->assertSame($baseMs + 2750, $bounds['max_ms']);
+        $this->assertSame($baseMs + 1750, $bounds['previous_ms']);
+
+        $availability = $this->actingAs($this->trader)->getJson(route('chart.data.replay.availability').'?'.http_build_query([
+            'instrument' => $instrument,
+            'at' => intdiv($baseMs + 2250, 1000),
+            'at_ms' => $baseMs + 2250,
+            'candle_type' => 'ticks',
+            'candle_size' => 5,
+        ]))->assertOk()->json();
+
+        $this->assertSame('ms', $availability['unit']);
+        $this->assertTrue($availability['available']);
+        $this->assertTrue($availability['in_bounds']);
+        $this->assertSame($baseMs + 2250, $availability['at_ms']);
+        $this->assertSame($baseMs, $availability['min_ms']);
+        $this->assertSame($baseMs + 2750, $availability['max_ms']);
+
+        $snapshot = $this->actingAs($this->trader)->getJson(route('chart.data.replay', [
+            'instrument' => $instrument,
+            'timeframe' => '1m',
+            'as_of' => intdiv($baseMs + 2250, 1000),
+            'as_of_ms' => $baseMs + 2250,
+            'candle_type' => 'ticks',
+            'candle_size' => 5,
+            'limit' => 10,
+        ]))->assertOk()->json();
+
+        $this->assertSame('ticks', $snapshot['candle_type']);
+        $this->assertSame('ticks', $snapshot['replay']['mode']);
+        $this->assertSame('ms', $snapshot['replay']['unit']);
+        $this->assertSame($baseMs + 2250, $snapshot['replay']['as_of_ms']);
+        $this->assertSame($baseMs + 2750, $snapshot['replay']['next_time_ms']);
+        $this->assertCount(2, $snapshot['candles']);
+        $this->assertSame(5, (int) $snapshot['candles'][0]['volume']);
+        $this->assertSame($baseMs, $snapshot['candles'][0]['open_msc']);
+        $this->assertSame($baseMs + 1000, $snapshot['candles'][0]['close_msc']);
+        $this->assertSame($baseMs + 1250, $snapshot['candles'][1]['open_msc']);
+        $this->assertSame($baseMs + 2250, $snapshot['candles'][1]['close_msc']);
+
+        $step = $this->actingAs($this->trader)->getJson(route('chart.data.replay', [
+            'instrument' => $instrument,
+            'timeframe' => '1m',
+            'as_of' => intdiv($baseMs + 2750, 1000),
+            'as_of_ms' => $baseMs + 2750,
+            'candle_type' => 'ticks',
+            'candle_size' => 5,
+            'limit' => 10,
+        ]))->assertOk()->json();
+
+        $this->assertCount(3, $step['candles']);
+        $this->assertSame(2, (int) $step['candles'][2]['volume']);
+        $this->assertNull($step['replay']['next_time_ms']);
+
+        $older = $this->actingAs($this->trader)->getJson(route('chart.data.replay', [
+            'instrument' => $instrument,
+            'timeframe' => '1m',
+            'as_of' => intdiv($baseMs + 2750, 1000),
+            'as_of_ms' => $baseMs + 2750,
+            'before_ms' => $baseMs + 2500,
+            'candle_type' => 'ticks',
+            'candle_size' => 5,
+            'limit' => 10,
+        ]))->assertOk()->json();
+
+        $this->assertCount(2, $older['candles']);
+        $this->assertSame($baseMs, $older['candles'][0]['open_msc']);
+        $this->assertSame($baseMs + 1250, $older['candles'][1]['open_msc']);
+    }
+
+    public function test_range_replay_reveals_completed_bars_as_of_millisecond_cursor(): void
+    {
+        $baseMs = CarbonImmutable::parse('2026-12-23 12:00:00', 'UTC')->getTimestamp() * 1000;
+        $this->storeGoldPrices($baseMs, [100.0, 100.5, 101.2, 101.0, 100.3, 100.8]);
+        $instrument = 'symbol:'.$this->gold()->id;
+
+        $snapshot = $this->actingAs($this->trader)->getJson(route('chart.data.replay', [
+            'instrument' => $instrument,
+            'timeframe' => '1m',
+            'as_of' => intdiv($baseMs + 500, 1000),
+            'as_of_ms' => $baseMs + 500,
+            'candle_type' => 'range',
+            'candle_size' => 1.0,
+            'limit' => 10,
+        ]))->assertOk()->json();
+
+        $this->assertSame('range', $snapshot['candle_type']);
+        $this->assertSame('range', $snapshot['replay']['mode']);
+        $this->assertSame(1.0, (float) $snapshot['candle_size']);
+        $this->assertCount(1, $snapshot['candles']);
+        $this->assertSame(101.2, (float) $snapshot['candles'][0]['close']);
+        $this->assertSame($baseMs + 500, $snapshot['candles'][0]['close_msc']);
+        $this->assertGreaterThan($baseMs + 500, $snapshot['replay']['next_time_ms']);
+
+        $next = $this->actingAs($this->trader)->getJson(route('chart.data.replay', [
+            'instrument' => $instrument,
+            'timeframe' => '1m',
+            'as_of' => intdiv($snapshot['replay']['next_time_ms'], 1000),
+            'as_of_ms' => $snapshot['replay']['next_time_ms'],
+            'candle_type' => 'range',
+            'candle_size' => 1.0,
+            'limit' => 10,
+        ]))->assertOk()->json();
+
+        $this->assertCount(2, $next['candles']);
+        $this->assertSame(100.8, (float) $next['candles'][1]['close']);
+        $this->assertSame($baseMs + 1250, $next['candles'][1]['close_msc']);
+    }
+
+    public function test_micro_replay_availability_reports_millisecond_gaps_and_out_of_bounds(): void
+    {
+        $baseMs = CarbonImmutable::parse('2026-12-23 12:00:00', 'UTC')->getTimestamp() * 1000;
+        $this->storeGoldTicks($baseMs, [0, 1000, 10000, 10250]);
+        $instrument = 'symbol:'.$this->gold()->id;
+        $url = route('chart.data.replay.availability');
+
+        $gap = $this->actingAs($this->trader)->getJson($url.'?'.http_build_query([
+            'instrument' => $instrument,
+            'at' => intdiv($baseMs + 5000, 1000),
+            'at_ms' => $baseMs + 5000,
+            'candle_type' => 'ticks',
+            'candle_size' => 5,
+        ]))->assertOk()->json();
+
+        $this->assertSame('ms', $gap['unit']);
+        $this->assertFalse($gap['available']);
+        $this->assertTrue($gap['in_bounds']);
+        $this->assertSame($baseMs + 5000, $gap['at_ms']);
+        $this->assertSame($baseMs + 1000, $gap['nearest_before_ms']);
+        $this->assertSame($baseMs + 10000, $gap['nearest_after_ms']);
+        $this->assertSame($baseMs, $gap['min_ms']);
+        $this->assertSame($baseMs + 10250, $gap['max_ms']);
+
+        $exact = $this->actingAs($this->trader)->getJson($url.'?'.http_build_query([
+            'instrument' => $instrument,
+            'at' => intdiv($baseMs + 1000, 1000),
+            'at_ms' => $baseMs + 1000,
+            'candle_type' => 'ticks',
+            'candle_size' => 5,
+        ]))->assertOk()->json();
+
+        $this->assertTrue($exact['available']);
+        $this->assertSame($baseMs + 1000, $exact['at_ms']);
+
+        $outside = $this->actingAs($this->trader)->getJson($url.'?'.http_build_query([
+            'instrument' => $instrument,
+            'at' => intdiv($baseMs - 5000, 1000),
+            'at_ms' => $baseMs - 5000,
+            'candle_type' => 'ticks',
+            'candle_size' => 5,
+        ]))->assertOk()->json();
+
+        $this->assertFalse($outside['available']);
+        $this->assertFalse($outside['in_bounds']);
+        $this->assertNull($outside['nearest_before_ms']);
+        $this->assertSame($baseMs, $outside['nearest_after_ms']);
     }
 }

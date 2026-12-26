@@ -3,6 +3,7 @@
 namespace App\Services\Chart;
 
 use App\Models\Symbol;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
 
@@ -18,6 +19,13 @@ class MicroCandleService
     private const DAY_MS = 86_400_000;
 
     private const CHUNK_SIZE = 20000;
+
+    /**
+     * Per-request memo of full-day micro bars used by replay/availability lookups.
+     *
+     * @var array<string, array<int, array<string, mixed>>>
+     */
+    private array $dayCache = [];
 
     /**
      * @return array{candles: array<int, array<string, mixed>>, has_more: bool, has_more_newer: bool, candle_size: int|float}
@@ -165,6 +173,190 @@ class MicroCandleService
             'has_more_newer' => $hasMoreNewer,
             'candle_size' => $size,
         ];
+    }
+
+    /**
+     * @return array{min_ms: int, max_ms: int}
+     */
+    public function replayBounds(Symbol $symbol): array
+    {
+        $row = DB::table('market_ticks')
+            ->where('symbol_id', $symbol->id)
+            ->selectRaw('MIN(time_msc) as min_ms, MAX(time_msc) as max_ms')
+            ->first();
+
+        if (! $row || $row->min_ms === null || $row->max_ms === null) {
+            throw new InvalidArgumentException('Ticks/Range replay is only available for symbols with imported raw ticks.');
+        }
+
+        return ['min_ms' => (int) $row->min_ms, 'max_ms' => (int) $row->max_ms];
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    public function replayAvailability(Symbol $symbol, int $atMs): array
+    {
+        $bounds = $this->replayBounds($symbol);
+        $minMs = $bounds['min_ms'];
+        $maxMs = $bounds['max_ms'];
+        $inBounds = $atMs >= $minMs && $atMs <= $maxMs;
+        $exact = DB::table('market_ticks')
+            ->where('symbol_id', $symbol->id)
+            ->where('time_msc', $atMs)
+            ->exists();
+
+        $before = DB::table('market_ticks')
+            ->where('symbol_id', $symbol->id)
+            ->where('time_msc', '<', $atMs)
+            ->orderByDesc('time_msc')
+            ->orderByDesc('seq')
+            ->value('time_msc');
+        $after = DB::table('market_ticks')
+            ->where('symbol_id', $symbol->id)
+            ->where('time_msc', '>', $atMs)
+            ->orderBy('time_msc')
+            ->orderBy('seq')
+            ->value('time_msc');
+
+        $beforeMs = $before !== null ? (int) $before : null;
+        $afterMs = $after !== null ? (int) $after : null;
+        $tolerance = max(100, (int) config('market.candle_types.replay_tick_tolerance_ms', 2000));
+        $available = $exact
+            || ($beforeMs !== null && ($atMs - $beforeMs) <= $tolerance)
+            || ($afterMs !== null && ($afterMs - $atMs) <= $tolerance);
+
+        return [
+            'min_ms' => $minMs,
+            'max_ms' => $maxMs,
+            'in_bounds' => $inBounds,
+            'available' => $available && $inBounds,
+            'nearest_before_ms' => $beforeMs,
+            'nearest_after_ms' => $afterMs,
+            'tolerance_ms' => $tolerance,
+        ];
+    }
+
+    /**
+     * Bar-close replay for tick/range candles up to the selected millisecond cursor.
+     * Only completed micro bars (close_msc <= as_of_ms) are revealed.
+     *
+     * @return array<string, mixed>
+     */
+    public function replayCandles(
+        Symbol $symbol,
+        string $type,
+        int|float|string|null $size,
+        int $asOfMs,
+        int $limit = 300,
+        ?int $beforeMs = null,
+    ): array {
+        $type = strtolower(trim($type));
+
+        if (! in_array($type, ['ticks', 'range'], true)) {
+            throw new InvalidArgumentException("Unsupported replay candle type [{$type}].");
+        }
+
+        $config = (array) config('market.candle_types', []);
+        $size = $this->normalizeSize($symbol, $type, $size, $config);
+        $limit = max(1, min($limit, (int) config('market.candles.max_limit', 1500)));
+        $bounds = $this->replayBounds($symbol);
+        $minMs = $bounds['min_ms'];
+        $maxMs = $bounds['max_ms'];
+
+        if ($asOfMs < $minMs || $asOfMs > $maxMs) {
+            throw new InvalidArgumentException('Replay time is outside the available tick history range.');
+        }
+
+        $latestDay = $this->dayStart($maxMs);
+        $minDay = $this->dayStart($minMs);
+        $cutoffMs = $beforeMs !== null ? min($beforeMs, $asOfMs) : $asOfMs;
+        $bars = [];
+        $day = $this->dayStart($cutoffMs);
+
+        while ($day >= $minDay && count($bars) < $limit) {
+            $dayBars = $this->fullDayBars($symbol->id, $day, $type, $size);
+
+            if ($dayBars !== []) {
+                $eligible = [];
+
+                foreach ($dayBars as $bar) {
+                    if ((int) $bar['close_msc'] <= $cutoffMs) {
+                        $eligible[] = $bar;
+                    }
+                }
+
+                if ($eligible !== []) {
+                    if (count($eligible) > $limit) {
+                        $eligible = array_slice($eligible, -$limit);
+                    }
+
+                    $bars = array_merge($eligible, $bars);
+
+                    if (count($bars) > $limit) {
+                        $bars = array_slice($bars, -$limit);
+                    }
+                }
+            }
+
+            $day -= self::DAY_MS;
+        }
+
+        $hasMore = $bars !== [] && $this->tickExistsBefore($symbol->id, (int) $bars[0]['open_msc']);
+        $nextTimeMs = null;
+
+        if ($beforeMs === null) {
+            for ($cursorDay = $this->dayStart($asOfMs); $cursorDay <= $latestDay && $nextTimeMs === null; $cursorDay += self::DAY_MS) {
+                $dayBars = $this->fullDayBars($symbol->id, $cursorDay, $type, $size);
+
+                foreach ($dayBars as $bar) {
+                    if ((int) $bar['close_msc'] > $asOfMs) {
+                        $nextTimeMs = (int) $bar['close_msc'];
+
+                        break;
+                    }
+                }
+            }
+        }
+
+        $candles = [];
+
+        foreach ($bars as $bar) {
+            unset($bar['_start_msc'], $bar['_end_msc']);
+            $candles[] = $bar;
+        }
+
+        return [
+            'candles' => $candles,
+            'has_more' => $hasMore,
+            'next_time_ms' => $nextTimeMs,
+            'candle_size' => $size,
+        ];
+    }
+
+    /**
+     * @return array<int, array<string, mixed>>
+     */
+    protected function fullDayBars(int $symbolId, int $dayStartMs, string $type, int|float $size): array
+    {
+        $key = $symbolId.'|'.$type.'|'.number_format((float) $size, 8, '.', '').'|'.$dayStartMs;
+
+        if (isset($this->dayCache[$key])) {
+            return $this->dayCache[$key];
+        }
+
+        $cacheKey = 'micro_day_v2:'.$key;
+        $bars = Cache::get($cacheKey);
+
+        if (! is_array($bars)) {
+            $bars = $this->buildDayBars($symbolId, $dayStartMs, $type, $size, true, PHP_INT_MAX, true);
+
+            if (count($bars) <= 15000) {
+                Cache::put($cacheKey, $bars, 300);
+            }
+        }
+
+        return $this->dayCache[$key] = $bars;
     }
 
     public function defaultRangeSize(Symbol $symbol): float
@@ -373,6 +565,8 @@ class MicroCandleService
                 'close' => $state['close'],
                 'volume' => $state['volume'],
                 'is_final' => $isFinal,
+                'open_msc' => $state['start_msc'],
+                'close_msc' => $state['end_msc'],
                 '_start_msc' => $state['start_msc'],
                 '_end_msc' => $state['end_msc'],
             ]);

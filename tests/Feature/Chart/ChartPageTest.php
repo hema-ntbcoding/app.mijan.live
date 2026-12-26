@@ -77,6 +77,23 @@ class ChartPageTest extends TestCase
         $this->assertStringContainsString("this.timeframe = '1m';", $workspace);
     }
 
+    public function test_millisecond_replay_support_is_wired_for_ticks_and_range(): void
+    {
+        $workspace = file_get_contents(resource_path('js/chart/workspace.js'));
+        $api = file_get_contents(resource_path('js/chart/api.js'));
+        $blade = file_get_contents(resource_path('views/livewire/common/chart/chart-page.blade.php'));
+
+        $this->assertStringContainsString('asOfMs', $api);
+        $this->assertStringContainsString('candleType', $api);
+        $this->assertStringContainsString('stepMicroReplay()', $workspace);
+        $this->assertStringContainsString('isMicroReplayMode()', $workspace);
+        $this->assertStringContainsString('formatReplayUtcMs(', $workspace);
+        $this->assertStringContainsString('replayMsInput', $workspace);
+        $this->assertStringContainsString('data-chart-replay-ms', $blade);
+        $this->assertStringContainsString('data-chart-replay-badge-label', $blade);
+        $this->assertStringNotContainsString('candles par replay nahi chalta', $workspace);
+    }
+
     public function test_quote_pill_countdown_supports_time_tick_and_range_candles(): void
     {
         $quoteLayer = file_get_contents(resource_path('js/chart/quote-layer.js'));
@@ -283,6 +300,9 @@ class ChartPageTest extends TestCase
             ->assertSee('data-chart-replay-availability', false)
             ->assertSee('data-chart-replay-use-nearest', false)
             ->assertSee('data-chart-replay-type-note', false)
+            ->assertSee('data-chart-replay-ms', false)
+            ->assertSee('data-chart-replay-ms-wrap', false)
+            ->assertSee('data-chart-replay-badge-label', false)
             ->assertSee('data-chart-timeframe-label>1 Minute</span>', false)
             ->assertSee('data-chart-tf-current class="text-emerald-700 dark:text-emerald-400">1 Minute</span>', false)
             ->assertSee('data-chart-tf-preset="1s"', false)

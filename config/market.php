@@ -52,6 +52,7 @@ return [
     | Range presets are multipliers of an instrument-aware auto base range.
     */
     'candle_types' => [
+        'replay_tick_tolerance_ms' => 2000,
         'ticks' => [
             'enabled' => true,
             'default' => 100,

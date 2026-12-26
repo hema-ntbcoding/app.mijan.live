@@ -4099,6 +4099,12 @@ html[data-draw-dock-collapsed] [data-chart-dock-expand-icon] {
     color: #92400e;
 }
 
+.chart-replay-note.is-info {
+    border-color: #bfdbfe;
+    background-color: #eff6ff;
+    color: #1d4ed8;
+}
+
 .dark .chart-replay-availability.is-available {
     border-color: rgb(16 185 129 / 0.35);
     background-color: rgb(16 185 129 / 0.12);
@@ -4110,6 +4116,12 @@ html[data-draw-dock-collapsed] [data-chart-dock-expand-icon] {
     border-color: rgb(245 158 11 / 0.35);
     background-color: rgb(245 158 11 / 0.12);
     color: #fcd34d;
+}
+
+.dark .chart-replay-note.is-info {
+    border-color: rgb(59 130 246 / 0.35);
+    background-color: rgb(59 130 246 / 0.12);
+    color: #93c5fd;
 }
 
 .dark .chart-replay-availability.is-outside {

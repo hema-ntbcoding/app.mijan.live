@@ -1141,9 +1141,52 @@ class ChartDataService
      *
      * @return array<string, mixed>
      */
-    public function replayBounds(string $instrumentKey, ?User $user = null): array
+    public function replayBounds(string $instrumentKey, ?User $user = null, string $candleType = 'time', int|float|string|null $candleSize = null): array
     {
         [$type, $id] = $this->parseKey($instrumentKey);
+        $candleType = strtolower(trim($candleType ?: 'time'));
+
+        if (! in_array($candleType, ['time', 'ticks', 'range'], true)) {
+            throw new InvalidArgumentException("Invalid candle type [{$candleType}]. Use time, ticks or range.");
+        }
+
+        if ($candleType !== 'time') {
+            if ($type !== 'symbol') {
+                throw new InvalidArgumentException('Ticks/Range replay is only available for live market symbols.');
+            }
+
+            $symbol = Symbol::with('source')->find($id);
+
+            if (! $symbol) {
+                throw new InvalidArgumentException("Unknown instrument [{$instrumentKey}].");
+            }
+
+            if ($symbol->market_type && ! in_array($symbol->market_type->value, $this->allowedMarketTypes($user), true)) {
+                throw new InvalidArgumentException("Unknown or inaccessible instrument [{$instrumentKey}].");
+            }
+
+            $bounds = $this->micro->replayBounds($symbol);
+            $minMs = $bounds['min_ms'];
+            $maxMs = $bounds['max_ms'];
+            $previousMs = $maxMs > $minMs ? $maxMs - 1000 : $minMs;
+            $minUtc = CarbonImmutable::createFromTimestampUTC(intdiv($minMs, 1000));
+            $maxUtc = CarbonImmutable::createFromTimestampUTC(intdiv($maxMs, 1000));
+            $previousUtc = CarbonImmutable::createFromTimestampUTC(intdiv($previousMs, 1000));
+
+            return [
+                'instrument' => $this->instrumentPayload($symbol),
+                'unit' => 'ms',
+                'min' => $minUtc->getTimestamp(),
+                'max' => $maxUtc->getTimestamp(),
+                'previous' => $previousUtc->getTimestamp(),
+                'min_ms' => $minMs,
+                'max_ms' => $maxMs,
+                'previous_ms' => $previousMs,
+                'min_iso' => $minUtc->toIso8601String(),
+                'max_iso' => $maxUtc->toIso8601String(),
+                'previous_iso' => $previousUtc->toIso8601String(),
+            ];
+        }
 
         if ($type === 'symbol') {
             $symbol = Symbol::with('source')->find($id);
@@ -1214,10 +1257,71 @@ class ChartDataService
      *
      * @return array<string, mixed>
      */
-    public function replayAvailability(string $instrumentKey, CarbonInterface $asOf, ?User $user = null): array
-    {
+    public function replayAvailability(
+        string $instrumentKey,
+        CarbonInterface $asOf,
+        ?User $user = null,
+        string $candleType = 'time',
+        int|float|string|null $candleSize = null,
+        ?int $atMs = null,
+    ): array {
         [$type, $id] = $this->parseKey($instrumentKey);
         $asOfUtc = CarbonImmutable::instance($asOf)->utc();
+        $candleType = strtolower(trim($candleType ?: 'time'));
+
+        if (! in_array($candleType, ['time', 'ticks', 'range'], true)) {
+            throw new InvalidArgumentException("Invalid candle type [{$candleType}]. Use time, ticks or range.");
+        }
+
+        if ($candleType !== 'time') {
+            if ($type !== 'symbol') {
+                throw new InvalidArgumentException('Ticks/Range replay is only available for live market symbols.');
+            }
+
+            $symbol = Symbol::with('source')->find($id);
+
+            if (! $symbol) {
+                throw new InvalidArgumentException("Unknown instrument [{$instrumentKey}].");
+            }
+
+            if ($symbol->market_type && ! in_array($symbol->market_type->value, $this->allowedMarketTypes($user), true)) {
+                throw new InvalidArgumentException("Unknown or inaccessible instrument [{$instrumentKey}].");
+            }
+
+            $ms = $atMs ?? $asOfUtc->getTimestamp() * 1000;
+            $data = $this->micro->replayAvailability($symbol, $ms);
+            $atUtc = CarbonImmutable::createFromTimestampUTC(intdiv($ms, 1000));
+            $minUtc = CarbonImmutable::createFromTimestampUTC(intdiv($data['min_ms'], 1000));
+            $maxUtc = CarbonImmutable::createFromTimestampUTC(intdiv($data['max_ms'], 1000));
+            $beforeMs = $data['nearest_before_ms'];
+            $afterMs = $data['nearest_after_ms'];
+            $beforeUtc = $beforeMs !== null ? CarbonImmutable::createFromTimestampUTC(intdiv($beforeMs, 1000)) : null;
+            $afterUtc = $afterMs !== null ? CarbonImmutable::createFromTimestampUTC(intdiv($afterMs, 1000)) : null;
+
+            return [
+                'instrument' => $this->instrumentPayload($symbol),
+                'unit' => 'ms',
+                'at' => $atUtc->getTimestamp(),
+                'at_ms' => $ms,
+                'at_iso' => $atUtc->toIso8601String(),
+                'available' => $data['available'],
+                'in_bounds' => $data['in_bounds'],
+                'min' => $minUtc->getTimestamp(),
+                'max' => $maxUtc->getTimestamp(),
+                'min_ms' => $data['min_ms'],
+                'max_ms' => $data['max_ms'],
+                'min_iso' => $minUtc->toIso8601String(),
+                'max_iso' => $maxUtc->toIso8601String(),
+                'nearest_before' => $beforeUtc?->getTimestamp(),
+                'nearest_before_ms' => $beforeMs,
+                'nearest_before_iso' => $beforeUtc?->toIso8601String(),
+                'nearest_after' => $afterUtc?->getTimestamp(),
+                'nearest_after_ms' => $afterMs,
+                'nearest_after_iso' => $afterUtc?->toIso8601String(),
+                'tolerance_ms' => $data['tolerance_ms'],
+            ];
+        }
+
         $timeString = $asOfUtc->format('Y-m-d H:i:s');
 
         if ($type === 'symbol') {
@@ -1262,6 +1366,7 @@ class ChartDataService
 
         return [
             'instrument' => $instrument,
+            'unit' => 's',
             'at' => $asOfUtc->getTimestamp(),
             'at_iso' => $asOfUtc->toIso8601String(),
             'available' => $exact,
@@ -1290,16 +1395,74 @@ class ChartDataService
         int $limit = 300,
         ?CarbonInterface $before = null,
         ?User $user = null,
+        string $candleType = 'time',
+        int|float|string|null $candleSize = null,
+        ?int $asOfMs = null,
+        ?int $beforeMs = null,
     ): array {
         [$type, $id] = $this->parseKey($instrumentKey);
 
         $tf = Timeframe::parse($timeframeToken);
+        $candleType = strtolower(trim($candleType ?: 'time'));
+
+        if (! in_array($candleType, ['time', 'ticks', 'range'], true)) {
+            throw new InvalidArgumentException("Invalid candle type [{$candleType}]. Use time, ticks or range.");
+        }
+
+        $limit = max(1, min($limit, (int) config('market.candles.max_limit', 1500)));
+
+        if ($candleType !== 'time') {
+            if ($type !== 'symbol') {
+                throw new InvalidArgumentException('Ticks/Range replay is only available for live market symbols.');
+            }
+
+            $symbol = Symbol::with('source')->find($id);
+
+            if (! $symbol) {
+                throw new InvalidArgumentException("Unknown instrument [{$instrumentKey}].");
+            }
+
+            if ($symbol->market_type && ! in_array($symbol->market_type->value, $this->allowedMarketTypes($user), true)) {
+                throw new InvalidArgumentException("Unknown or inaccessible instrument [{$instrumentKey}].");
+            }
+
+            $cursorMs = $asOfMs ?? CarbonImmutable::instance($asOf)->utc()->getTimestamp() * 1000;
+            $beforeCursorMs = $beforeMs ?? ($before ? CarbonImmutable::instance($before)->utc()->getTimestamp() * 1000 : null);
+            $result = $this->micro->replayCandles($symbol, $candleType, $candleSize, $cursorMs, $limit, $beforeCursorMs);
+            $last = $result['candles'] !== [] ? $result['candles'][count($result['candles']) - 1] : null;
+            $asOfUtc = CarbonImmutable::createFromTimestampUTC(intdiv($cursorMs, 1000));
+
+            return [
+                'instrument' => $this->instrumentPayload($symbol),
+                'timeframe' => $tf->token,
+                'candle_type' => $candleType,
+                'candle_size' => $result['candle_size'],
+                'candles' => $result['candles'],
+                'has_more' => $result['has_more'],
+                'has_more_newer' => false,
+                'quote' => null,
+                'replay' => [
+                    'mode' => $candleType,
+                    'unit' => 'ms',
+                    'as_of' => $asOfUtc->getTimestamp(),
+                    'as_of_ms' => $cursorMs,
+                    'bucket_start' => isset($last['open_msc']) ? intdiv((int) $last['open_msc'], 1000) : null,
+                    'bucket_end' => isset($last['close_msc']) ? intdiv((int) $last['close_msc'], 1000) : null,
+                    'bucket_start_ms' => $last['open_msc'] ?? null,
+                    'bucket_end_ms' => $last['close_msc'] ?? null,
+                    'remaining_seconds' => 0,
+                    'partial' => false,
+                    'base_step_seconds' => 0,
+                    'timeframe_minutes' => 0,
+                    'next_time' => $result['next_time_ms'] !== null ? intdiv((int) $result['next_time_ms'], 1000) : null,
+                    'next_time_ms' => $result['next_time_ms'],
+                ],
+            ];
+        }
 
         if ($tf->isSeconds()) {
             throw new InvalidArgumentException('Replay is only available for minute or higher timeframes.');
         }
-
-        $limit = max(1, min($limit, (int) config('market.candles.max_limit', 1500)));
 
         $asOfUtc = CarbonImmutable::instance($asOf)->utc();
         $beforeUtc = $before ? CarbonImmutable::instance($before)->utc() : null;

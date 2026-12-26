@@ -86,6 +86,10 @@ class ChartDataController extends Controller
             'instrument' => ['required', 'string', 'max:40'],
             'timeframe' => ['required', 'string', 'max:8'],
             'as_of' => ['required'],
+            'as_of_ms' => ['sometimes', 'nullable', 'integer', 'min:1'],
+            'before_ms' => ['sometimes', 'nullable', 'integer', 'min:1'],
+            'candle_type' => ['sometimes', 'nullable', 'string', 'in:time,ticks,range'],
+            'candle_size' => ['sometimes', 'nullable', 'numeric', 'gt:0'],
             'limit' => ['sometimes', 'nullable', 'integer', 'min:1'],
             'before' => ['sometimes', 'nullable'],
         ]);
@@ -104,6 +108,10 @@ class ChartDataController extends Controller
                 (int) ($data['limit'] ?? config('market.candles.default_limit', 300)),
                 $this->parseTimestamp($data['before'] ?? null),
                 $request->user(),
+                (string) ($data['candle_type'] ?? 'time'),
+                $data['candle_size'] ?? null,
+                isset($data['as_of_ms']) ? (int) $data['as_of_ms'] : null,
+                isset($data['before_ms']) ? (int) $data['before_ms'] : null,
             );
         } catch (UnsupportedTimeframeException|InvalidArgumentException $e) {
             throw ValidationException::withMessages(['timeframe' => $e->getMessage()]);
@@ -118,10 +126,17 @@ class ChartDataController extends Controller
 
         $data = $request->validate([
             'instrument' => ['required', 'string', 'max:40'],
+            'candle_type' => ['sometimes', 'nullable', 'string', 'in:time,ticks,range'],
+            'candle_size' => ['sometimes', 'nullable', 'numeric', 'gt:0'],
         ]);
 
         try {
-            $payload = $service->replayBounds($data['instrument'], $request->user());
+            $payload = $service->replayBounds(
+                $data['instrument'],
+                $request->user(),
+                (string) ($data['candle_type'] ?? 'time'),
+                $data['candle_size'] ?? null,
+            );
         } catch (InvalidArgumentException $e) {
             throw ValidationException::withMessages(['instrument' => $e->getMessage()]);
         }
@@ -136,6 +151,9 @@ class ChartDataController extends Controller
         $data = $request->validate([
             'instrument' => ['required', 'string', 'max:40'],
             'at' => ['required'],
+            'at_ms' => ['sometimes', 'nullable', 'integer', 'min:1'],
+            'candle_type' => ['sometimes', 'nullable', 'string', 'in:time,ticks,range'],
+            'candle_size' => ['sometimes', 'nullable', 'numeric', 'gt:0'],
         ]);
 
         try {
@@ -145,7 +163,14 @@ class ChartDataController extends Controller
                 throw new InvalidArgumentException('Replay timestamp is required.');
             }
 
-            $payload = $service->replayAvailability($data['instrument'], $at, $request->user());
+            $payload = $service->replayAvailability(
+                $data['instrument'],
+                $at,
+                $request->user(),
+                (string) ($data['candle_type'] ?? 'time'),
+                $data['candle_size'] ?? null,
+                isset($data['at_ms']) ? (int) $data['at_ms'] : null,
+            );
         } catch (InvalidArgumentException $e) {
             throw ValidationException::withMessages(['at' => $e->getMessage()]);
         }

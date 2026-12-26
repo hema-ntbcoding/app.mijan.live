@@ -53,7 +53,7 @@ export async function fetchCandles(dataUrl, { instrument, timeframe, limit = 300
     return payload;
 }
 
-export async function fetchReplay(url, { instrument, timeframe, limit = 300, asOf, before = null }, signal) {
+export async function fetchReplay(url, { instrument, timeframe, limit = 300, asOf, asOfMs = null, before = null, beforeMs = null, candleType = 'time', candleSize = null }, signal) {
     const params = new URLSearchParams({
         instrument,
         timeframe,
@@ -63,6 +63,22 @@ export async function fetchReplay(url, { instrument, timeframe, limit = 300, asO
 
     if (before !== null && before !== undefined) {
         params.set('before', String(before));
+    }
+
+    if (asOfMs !== null && asOfMs !== undefined) {
+        params.set('as_of_ms', String(asOfMs));
+    }
+
+    if (beforeMs !== null && beforeMs !== undefined) {
+        params.set('before_ms', String(beforeMs));
+    }
+
+    if (candleType && candleType !== 'time') {
+        params.set('candle_type', candleType);
+
+        if (candleSize !== null && candleSize !== undefined && candleSize !== '') {
+            params.set('candle_size', String(candleSize));
+        }
     }
 
     const response = await fetch(`${url}?${params.toString()}`, {
@@ -94,14 +110,34 @@ export async function fetchReplay(url, { instrument, timeframe, limit = 300, asO
     return payload;
 }
 
-export function fetchReplayBounds(url, instrument) {
+export function fetchReplayBounds(url, instrument, { candleType = 'time', candleSize = null } = {}) {
     const params = new URLSearchParams({ instrument });
+
+    if (candleType && candleType !== 'time') {
+        params.set('candle_type', candleType);
+
+        if (candleSize !== null && candleSize !== undefined && candleSize !== '') {
+            params.set('candle_size', String(candleSize));
+        }
+    }
 
     return requestJson(`${url}?${params.toString()}`);
 }
 
-export function fetchReplayAvailability(url, instrument, at) {
+export function fetchReplayAvailability(url, instrument, at, { atMs = null, candleType = 'time', candleSize = null } = {}) {
     const params = new URLSearchParams({ instrument, at: String(at) });
+
+    if (atMs !== null && atMs !== undefined) {
+        params.set('at_ms', String(atMs));
+    }
+
+    if (candleType && candleType !== 'time') {
+        params.set('candle_type', candleType);
+
+        if (candleSize !== null && candleSize !== undefined && candleSize !== '') {
+            params.set('candle_size', String(candleSize));
+        }
+    }
 
     return requestJson(`${url}?${params.toString()}`);
 }
