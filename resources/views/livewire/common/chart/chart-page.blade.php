@@ -4,6 +4,7 @@
     $timeframes = $chartConfig['timeframes'] ?? [];
     $defaultTimeframe = $chartConfig['default_timeframe'] ?? '1m';
     $tfPresetGroups = [
+        'Seconds' => ['1s', '5s', '15s', '30s'],
         'Minutes' => ['1m', '2m', '3m', '5m', '10m', '15m', '30m', '45m'],
         'Hours' => ['1h', '2h', '3h', '4h', '6h', '8h', '12h'],
         'Days' => ['1D', '2D', '3D'],
@@ -1533,10 +1534,11 @@
 
                         <section class="chart-tf-section chart-tf-custom">
                             <p class="chart-tf-label">Custom timeframe</p>
-                            <p class="chart-tf-hint">Enter a number and choose Minute / Hour / Day / Week / Month / Year — it is saved here for next time.</p>
+                            <p class="chart-tf-hint">Enter a number and choose Second / Minute / Hour / Day / Week / Month / Year — it is saved here for next time.</p>
                             <div class="chart-tf-custom-row">
                                 <input data-chart-tf-amount type="number" inputmode="numeric" min="1" max="9999" step="1" placeholder="e.g. 7" autocomplete="off" aria-label="Custom timeframe amount" class="chart-tf-input" />
                                 <select data-chart-tf-unit aria-label="Custom timeframe unit" class="chart-tf-select">
+                                    <option value="s">Second</option>
                                     <option value="m">Minute</option>
                                     <option value="h">Hour</option>
                                     <option value="D">Day</option>

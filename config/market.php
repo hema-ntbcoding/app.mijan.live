@@ -31,6 +31,16 @@ return [
     ],
 
     /*
+    | Native second timeframes built from raw broker ticks (market_second_candles).
+    */
+    'second_timeframes' => [
+        '1s' => 1,
+        '5s' => 5,
+        '15s' => 15,
+        '30s' => 30,
+    ],
+
+    /*
     | Canonical timeframe stored in the database — every higher timeframe is
     | aggregated from it so live, replay and backtests always see same data.
     */
@@ -38,6 +48,8 @@ return [
 
     'custom_timeframes' => [
         'enabled' => true,
+        'min_seconds' => 1,
+        'max_seconds' => 300,
         'min_minutes' => 1,
         'max_minutes' => 525600, // 1 year worth of m/h/d/w (e.g. up to 52W / 365D)
         'max_months' => 120,     // up to 10 years of calendar months (1M, 2M, 3M ...)

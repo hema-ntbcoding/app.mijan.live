@@ -657,6 +657,10 @@ export class ChartWorkspace {
         this.syncToolbar();
 
         if (this.replayState.active && this.instrument) {
+            if (this.isSecondsTimeframe(next)) {
+                return this.exitReplay();
+            }
+
             const wasPlaying = this.replayState.playing;
 
             this.pauseReplay();
@@ -1108,6 +1112,10 @@ export class ChartWorkspace {
             throw new Error('Replay feature is not enabled for this account.');
         }
 
+        if (this.isSecondsTimeframe()) {
+            throw new Error('Seconds timeframe par replay available nahi hai — 1m ya higher timeframe select karo.');
+        }
+
         if (picked === null || picked === undefined || !Number.isFinite(Number(picked))) {
             throw new Error('Valid date and time required for replay.');
         }
@@ -1510,8 +1518,8 @@ export class ChartWorkspace {
             return this.timeframePicker.resolveToken(raw);
         }
 
-        if (!/^\d{1,4}\s*[mMhHdDwWyY]$/.test(raw)) {
-            throw new Error(`Invalid timeframe "${raw}". Use tokens like 15m, 1h, 4h, 1D, 1W.`);
+        if (!/^\d{1,4}\s*[smMhHdDwWyY]$/.test(raw)) {
+            throw new Error(`Invalid timeframe "${raw}". Use tokens like 1s, 5s, 15m, 1h, 4h, 1D, 1W.`);
         }
 
         return raw.replace(/\s+/g, '');
@@ -1556,7 +1564,7 @@ export class ChartWorkspace {
             next = picker.resolveToken(tokenOrAmount, unit);
         } else {
             const raw = String(tokenOrAmount ?? '').trim();
-            const match = /^(\d{1,4})\s*([mMhHdDwWyY])$/.exec(raw);
+            const match = /^(\d{1,4})\s*([smMhHdDwWyY])$/.exec(raw);
 
             if (!match) {
                 throw new Error(`Unsupported timeframe: ${raw || '(empty)'}`);
@@ -1738,8 +1746,13 @@ export class ChartWorkspace {
 
     syncToolbar() {
         this.timeframePicker?.setValue(this.timeframe);
+        this.chart?.applyOptions({ timeScale: { secondsVisible: this.isSecondsTimeframe() } });
         this.magicPrompt?.syncContext();
         window.requestAnimationFrame(() => this.updateToolbarScroll());
+    }
+
+    isSecondsTimeframe(token = this.timeframe) {
+        return /^\d+s$/i.test(String(token || '').trim());
     }
 
     setLoading(show) {
@@ -1800,7 +1813,7 @@ export class ChartWorkspace {
     // ---------------------------------------------------------------- trading-day helpers
 
     timeframeMinutes() {
-        const match = /^(\d+)([mMhHdDwWyY])$/.exec(this.timeframe || '');
+        const match = /^(\d+)([smMhHdDwWyY])$/.exec(this.timeframe || '');
 
         if (!match) {
             return 1;
@@ -1808,9 +1821,15 @@ export class ChartWorkspace {
 
         const rawUnit = match[2];
         const unit = rawUnit === 'M' || rawUnit === 'Y' ? rawUnit : rawUnit.toLowerCase();
-        const multiplier = { m: 1, h: 60, d: 1440, w: 10080, M: 43200, Y: 525600 }[unit] || 1;
+        const multiplier = { s: 1 / 60, m: 1, h: 60, d: 1440, w: 10080, M: 43200, Y: 525600 }[unit] || 1;
 
         return parseInt(match[1], 10) * multiplier;
+    }
+
+    timeframeSeconds() {
+        const match = /^(\d+)s$/i.exec(this.timeframe || '');
+
+        return match ? parseInt(match[1], 10) : Math.round(this.timeframeMinutes() * 60);
     }
 
     /**
@@ -1819,7 +1838,7 @@ export class ChartWorkspace {
      * intraday / day / week tokens keep the fixed elapsed-minutes step.
      */
     timeframeCloseAt(lastTime) {
-        const match = /^(\d+)([mMhHdDwWyY])$/.exec(this.timeframe || '');
+        const match = /^(\d+)([smMhHdDwWyY])$/.exec(this.timeframe || '');
 
         if (match && (match[2] === 'M' || match[2] === 'Y')) {
             const amount = parseInt(match[1], 10);
@@ -1832,10 +1851,24 @@ export class ChartWorkspace {
             return Math.floor(Date.UTC(date.getUTCFullYear() + amount, 0, 1) / 1000);
         }
 
+        if (match && String(match[2]).toLowerCase() === 's') {
+            return lastTime + parseInt(match[1], 10);
+        }
+
         return lastTime + this.timeframeMinutes() * 60;
     }
 
     liveDelay() {
+        const seconds = this.timeframeSeconds();
+
+        if (seconds < 60) {
+            if (seconds <= 1) return 1000;
+            if (seconds <= 5) return 1500;
+            if (seconds <= 15) return 2500;
+
+            return 4000;
+        }
+
         const minutes = this.timeframeMinutes();
 
         if (minutes >= 1440) return 30000;

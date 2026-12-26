@@ -316,9 +316,10 @@ class ChartDataApiTest extends TestCase
 
         $response->assertOk()
             ->assertJsonStructure(['symbols', 'datasets', 'timeframes', 'default_instrument', 'default_timeframe', 'limits', 'custom_timeframes' => ['enabled', 'limits' => ['m', 'h', 'd', 'w', 'M', 'Y']]])
-            ->assertJsonPath('timeframes', array_keys(config('market.timeframes')))
+            ->assertJsonPath('timeframes', array_merge(array_keys(config('market.second_timeframes')), array_keys(config('market.timeframes'))))
             ->assertJsonPath('default_timeframe', '1m')
             ->assertJsonPath('custom_timeframes.enabled', true)
+            ->assertJsonPath('custom_timeframes.limits.s', 300)
             ->assertJsonPath('custom_timeframes.limits.M', 120)
             ->assertJsonPath('custom_timeframes.limits.Y', 20);
 

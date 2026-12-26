@@ -114,6 +114,24 @@ class ExnessProvider implements MarketDataProvider
             ->values();
     }
 
+    /**
+     * Raw broker ticks (bid/ask changes) for a millisecond UTC range.
+     *
+     * @return array<int, array<int, int|float>>
+     */
+    public function fetchTicks(Symbol $symbol, int $fromMs, int $toMs): array
+    {
+        $payload = $this->request('/ticks', [
+            'symbol' => $this->brokerSymbol($symbol),
+            'from_msc' => $fromMs,
+            'to_msc' => $toMs,
+        ]);
+
+        $rows = $payload['ticks'] ?? [];
+
+        return is_array($rows) ? $rows : [];
+    }
+
     public function fetchQuote(Symbol $symbol): ?QuoteData
     {
         $brokerSymbol = $this->brokerSymbol($symbol);

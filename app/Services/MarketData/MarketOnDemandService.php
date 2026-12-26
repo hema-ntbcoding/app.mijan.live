@@ -342,6 +342,10 @@ class MarketOnDemandService
 
     public function refreshLiveForInstrument(string $instrumentKey, ?string $timeframe = null): void
     {
+        if ($timeframe && preg_match('/^\d+s$/i', trim($timeframe))) {
+            return;
+        }
+
         if (! preg_match('/^symbol:(\d+)$/', $instrumentKey, $matches)) {
             return;
         }

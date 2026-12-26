@@ -9,6 +9,7 @@ localhost JSON API that Laravel's ExnessProvider talks to:
     GET /symbols/<name>
     GET /quote?symbol=XAUUSDm
     GET /rates?symbol=XAUUSDm&timeframe=1m&from=<unix>&to=<unix>&count=5000
+    GET /ticks?symbol=XAUUSDm&from_msc=<ms>&to_msc=<ms>
 
 Environment:
     MT5_TERMINAL_PATH   terminal64.exe of the logged-in terminal (default: Program Files\\MetaTrader 5)
@@ -276,6 +277,59 @@ def api_rates(params: dict) -> dict:
     return {"ok": True, "symbol": name, "timeframe": token, "count": len(rows), "rates": rows}
 
 
+def api_ticks(params: dict) -> dict:
+    name = params.get("symbol") or ""
+
+    try:
+        from_msc = int(params["from_msc"])
+    except (KeyError, TypeError, ValueError):
+        raise BridgeError(400, "Missing or invalid 'from_msc' (unix milliseconds)")
+
+    try:
+        to_msc = int(params.get("to_msc") or int(time.time() * 1000))
+    except (TypeError, ValueError):
+        raise BridgeError(400, "Invalid 'to_msc' (unix milliseconds)")
+
+    if from_msc < 0 or to_msc <= from_msc:
+        raise BridgeError(400, "Tick range must satisfy 0 <= from_msc < to_msc")
+
+    ensure_symbol(name)
+    # Pad the range by a second and filter strictly by time_msc afterwards so boundary ticks are not lost.
+    start = local_naive(int(from_msc // 1000) - 1)
+    end = local_naive(int(to_msc // 1000) + 2)
+    ticks = mt5.copy_ticks_range(name, start, end, mt5.COPY_TICKS_ALL)
+
+    if ticks is None:
+        raise BridgeError(502, f"copy_ticks_range failed for [{name}]: {mt5.last_error()}")
+
+    rows = []
+
+    for tick in ticks:
+        time_msc = int(tick["time_msc"])
+
+        if time_msc < from_msc or time_msc > to_msc:
+            continue
+
+        rows.append([
+            time_msc,
+            float(tick["bid"]),
+            float(tick["ask"]),
+            float(tick["last"]),
+            int(tick["volume"]),
+            int(tick["flags"]),
+            float(tick["volume_real"]),
+        ])
+
+    return {
+        "ok": True,
+        "symbol": name,
+        "from_msc": from_msc,
+        "to_msc": to_msc,
+        "count": len(rows),
+        "ticks": rows,
+    }
+
+
 class Handler(BaseHTTPRequestHandler):
     server_version = "MijanMT5Bridge/1.0"
 
@@ -299,6 +353,8 @@ class Handler(BaseHTTPRequestHandler):
                     payload = api_quote(params)
                 elif path == "/rates":
                     payload = api_rates(params)
+                elif path == "/ticks":
+                    payload = api_ticks(params)
                 else:
                     raise BridgeError(404, f"Unknown endpoint [{path}]")
 

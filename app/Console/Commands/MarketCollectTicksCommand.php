@@ -1,0 +1,136 @@
+<?php
+
+namespace App\Console\Commands;
+
+use App\Models\Symbol;
+use App\Services\MarketData\MarketDataManager;
+use App\Services\MarketData\Providers\ExnessProvider;
+use App\Services\MarketData\SecondCandleService;
+use App\Services\MarketData\TickStore;
+use Illuminate\Console\Command;
+use Illuminate\Support\Facades\DB;
+use Throwable;
+
+class MarketCollectTicksCommand extends Command
+{
+    protected $signature = 'market:collect-ticks
+        {symbol=XAUUSD : Symbol code}
+        {--interval=1 : Seconds between tick polls}
+        {--once : Run a single polling cycle and exit}
+        {--no-rollup : Skip incremental 1s candle rollup}';
+
+    protected $description = 'Live Exness tick collector → market_ticks + incremental 1s candles';
+
+    public function handle(MarketDataManager $manager, TickStore $store, SecondCandleService $seconds): int
+    {
+        $code = strtoupper(trim((string) $this->argument('symbol')));
+        $symbol = Symbol::with('source')->where('code', $code)->first();
+
+        if (! $symbol) {
+            $this->error("Symbol [{$code}] not found.");
+
+            return self::FAILURE;
+        }
+
+        if (strtolower((string) $symbol->source?->code) !== 'exness') {
+            $this->error("Live tick collector is only wired for Exness symbols; [{$code}] source is [{$symbol->source?->code}].");
+
+            return self::FAILURE;
+        }
+
+        try {
+            $provider = $manager->forSource($symbol->source);
+        } catch (Throwable $e) {
+            $this->error('Exness provider unavailable: '.$e->getMessage());
+
+            return self::FAILURE;
+        }
+
+        if (! $provider instanceof ExnessProvider) {
+            $this->error('Exness provider driver does not support ticks.');
+
+            return self::FAILURE;
+        }
+
+        $interval = max(1, (int) $this->option('interval'));
+        $once = (bool) $this->option('once');
+        $rollup = ! $this->option('no-rollup');
+        $symbolId = (int) $symbol->id;
+
+        $this->line("Live tick collector {$code} · poll {$interval}s".($once ? ' · once' : ''));
+
+        do {
+            $nowMs = (int) floor(microtime(true) * 1000);
+
+            try {
+                $last = DB::table('market_ticks')
+                    ->where('symbol_id', $symbolId)
+                    ->orderByDesc('time_msc')
+                    ->orderByDesc('seq')
+                    ->first(['time_msc', 'seq']);
+
+                $lastMs = $last ? (int) $last->time_msc : null;
+                // After a long outage only catch up the last 10 minutes here; older gaps use market:import-ticks.
+                $fromMs = $lastMs !== null ? max($lastMs, $nowMs - 600_000) : $nowMs - 60_000;
+                $toMs = max($fromMs + 1, $nowMs);
+
+                $ticks = $provider->fetchTicks($symbol, $fromMs, $toMs);
+                $inserted = 0;
+
+                if ($ticks !== []) {
+                    $seqOffsets = [];
+
+                    if ($lastMs !== null && $fromMs === $lastMs) {
+                        $existingAtBoundary = (int) DB::table('market_ticks')
+                            ->where('symbol_id', $symbolId)
+                            ->where('time_msc', $lastMs)
+                            ->count();
+
+                        if ($existingAtBoundary > 0) {
+                            $skipped = 0;
+                            $filtered = [];
+
+                            foreach ($ticks as $tick) {
+                                if ((int) $tick[0] === $lastMs && $skipped < $existingAtBoundary) {
+                                    $skipped++;
+
+                                    continue;
+                                }
+
+                                $filtered[] = $tick;
+                            }
+
+                            $ticks = $filtered;
+                            $seqOffsets[$lastMs] = $existingAtBoundary;
+                        }
+                    }
+
+                    $inserted = $store->store($symbolId, $ticks, $seqOffsets);
+                }
+
+                if ($rollup && ($inserted > 0 || $lastMs === null)) {
+                    $rollupFrom = intdiv($fromMs, 1000) * 1000 - 1000;
+                    $seconds->rollup($symbolId, max(0, $rollupFrom), $nowMs + 500, 1, 'live', 1);
+                }
+
+                if ($once || $inserted > 0) {
+                    $this->line('['.now('UTC')->format('H:i:s').' UTC] fetched='.count($ticks).' stored='.$inserted);
+                }
+            } catch (Throwable $e) {
+                $this->error('['.now('UTC')->format('H:i:s').' UTC] poll failed: '.$e->getMessage());
+
+                if ($once) {
+                    return self::FAILURE;
+                }
+            }
+
+            if ($once) {
+                break;
+            }
+
+            usleep($interval * 1_000_000);
+        } while (true);
+
+        return self::SUCCESS;
+    }
+}

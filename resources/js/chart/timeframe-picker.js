@@ -10,10 +10,11 @@
 const STORAGE_KEY = 'mijan:chart:custom-timeframes';
 const MAX_SAVED = 24;
 const POPUP_NAME = 'chart-timeframe-picker';
-const TOKEN_RE = /^(\d{1,4})([mMhHdDwWyY])$/;
+const TOKEN_RE = /^(\d{1,4})([smMhHdDwWyY])$/;
 
-const UNIT_MINUTES = { m: 1, h: 60, d: 1440, w: 10080, M: 43200, Y: 525600 };
-const UNIT_LABELS = { m: 'minute', h: 'hour', d: 'day', w: 'week', M: 'month', Y: 'year' };
+const UNIT_MINUTES = { s: 1 / 60, m: 1, h: 60, d: 1440, w: 10080, M: 43200, Y: 525600 };
+const UNIT_SECONDS = { s: 1, m: 60, h: 3600, d: 86400, w: 604800, M: 2592000, Y: 31536000 };
+const UNIT_LABELS = { s: 'second', m: 'minute', h: 'hour', d: 'day', w: 'week', M: 'month', Y: 'year' };
 
 function escapeHtml(value) {
     return String(value ?? '')
@@ -29,13 +30,13 @@ function isValidToken(token) {
 }
 
 function tokenUnit(token) {
-    const match = /^(\d+)([mMhHdDwWyY])$/.exec(token || '');
+    const match = /^(\d+)([smMhHdDwWyY])$/.exec(token || '');
 
     return match ? match[2] : null;
 }
 
 function tokenMinutes(token) {
-    const match = /^(\d+)([mMhHdDwWyY])$/.exec(token || '');
+    const match = /^(\d+)([smMhHdDwWyY])$/.exec(token || '');
 
     if (!match) {
         return 0;
@@ -45,6 +46,19 @@ function tokenMinutes(token) {
     const unit = rawUnit === 'M' || rawUnit === 'Y' ? rawUnit : rawUnit.toLowerCase();
 
     return parseInt(match[1], 10) * (UNIT_MINUTES[unit] || 1);
+}
+
+function tokenSeconds(token) {
+    const match = /^(\d+)([smMhHdDwWyY])$/.exec(token || '');
+
+    if (!match) {
+        return 0;
+    }
+
+    const rawUnit = match[2];
+    const unit = rawUnit === 'M' || rawUnit === 'Y' ? rawUnit : rawUnit.toLowerCase();
+
+    return parseInt(match[1], 10) * (UNIT_SECONDS[unit] || 1);
 }
 
 function normalizeUnit(unit) {
@@ -87,7 +101,7 @@ export class TimeframePicker {
         this.presetEls = this.popupEl ? Array.from(this.popupEl.querySelectorAll('[data-chart-tf-preset]')) : [];
 
         this.onSelect = onSelect;
-        this.limits = { m: 9999, h: 8760, d: 365, w: 52, M: 120, Y: 20, ...(limits || {}) };
+        this.limits = { s: 300, m: 9999, h: 8760, d: 365, w: 52, M: 120, Y: 20, ...(limits || {}) };
         this.enabled = enabled !== false;
         this.standards = new Set(Array.isArray(standards) ? standards.map(String) : []);
         this.selected = initial || '1m';
@@ -98,8 +112,8 @@ export class TimeframePicker {
             ...this.presetEls.map((btn) => btn.dataset.chartTfPreset || ''),
             ...this.standards,
         ]))
-            .filter((token) => ['m', 'h', 'd', 'w'].includes(tokenUnit(token)))
-            .map((token) => ({ token, minutes: tokenMinutes(token) }));
+            .filter((token) => ['s', 'm', 'h', 'd', 'w'].includes(tokenUnit(token)))
+            .map((token) => ({ token, minutes: tokenMinutes(token), seconds: tokenSeconds(token) }));
 
         this.onTriggerClick = () => this.toggle();
         this.onPresetClick = (event) => this.select(event.currentTarget.dataset.chartTfPreset);
@@ -268,12 +282,18 @@ export class TimeframePicker {
     canonicalToken(amount, unit) {
         const normalized = normalizeUnit(unit);
 
+        if (normalized === 's') {
+            const preset = this.presetMinutes.find((item) => item.seconds === amount);
+
+            return preset ? preset.token : `${amount}s`;
+        }
+
         if (!['m', 'h', 'd', 'w'].includes(normalized)) {
             return `${amount}${tokenSuffix(normalized)}`;
         }
 
         const minutes = amount * (UNIT_MINUTES[normalized] || 1);
-        const preset = this.presetMinutes.find((item) => item.minutes === minutes);
+        const preset = this.presetMinutes.find((item) => item.seconds === minutes * 60);
 
         return preset ? preset.token : `${amount}${tokenSuffix(normalized)}`;
     }
@@ -286,6 +306,10 @@ export class TimeframePicker {
         }
 
         const lower = raw.toLowerCase();
+
+        if (['s', 'sec', 'secs', 'second', 'seconds'].includes(lower)) {
+            return 's';
+        }
 
         if (['m', 'min', 'mins', 'minute', 'minutes'].includes(lower)) {
             return 'm';
@@ -328,18 +352,18 @@ export class TimeframePicker {
             }
         } else {
             const raw = String(value ?? '').trim();
-            const match = /^(\d{1,4})\s*([mMhHdDwWyY])$/.exec(raw);
+            const match = /^(\d{1,4})\s*([smMhHdDwWyY])$/.exec(raw);
 
             if (!match) {
-                throw new Error(`Invalid timeframe "${raw || '(empty)'}". Use tokens like 1m, 5m, 15m, 1h, 4h, 1D, 1W or custom like 7m, 90m, 2D, 2M, 1Y.`);
+                throw new Error(`Invalid timeframe "${raw || '(empty)'}". Use tokens like 1s, 5s, 1m, 15m, 1h, 4h, 1D, 1W or custom like 7s, 7m, 90m, 2D, 2M, 1Y.`);
             }
 
             amount = parseInt(match[1], 10);
             normalizedUnit = match[2] === 'M' ? 'M' : this.normalizeTokenUnit(match[2]);
         }
 
-        if (!['m', 'h', 'd', 'w', 'M', 'Y'].includes(normalizedUnit)) {
-            throw new Error('Timeframe unit must be one of m, h, d, w, M, Y.');
+        if (!['s', 'm', 'h', 'd', 'w', 'M', 'Y'].includes(normalizedUnit)) {
+            throw new Error('Timeframe unit must be one of s, m, h, d, w, M, Y.');
         }
 
         const token = this.canonicalToken(amount, normalizedUnit);

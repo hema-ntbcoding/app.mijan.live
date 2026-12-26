@@ -16,6 +16,7 @@ final readonly class Timeframe
         public int $minutes,
         public string $unit,
         public int $amount,
+        public int $durationSeconds = 0,
     ) {}
 
     public static function parse(string $value): self
@@ -23,14 +24,15 @@ final readonly class Timeframe
         $raw = trim($value);
 
         // Case matters for m (minute) vs M (month); other units are case-insensitive (1d == 1D).
-        if (! preg_match('/^(\d{1,4})\s*([mMhHdDwWyY])$/', $raw, $parts)) {
+        if (! preg_match('/^(\d{1,4})\s*([smMhHdDwWyY])$/', $raw, $parts)) {
             throw new UnsupportedTimeframeException(
-                "Invalid timeframe [$value]. Use tokens like 1m, 15m, 1h, 4h, 1D, 1W or custom ones like 7m, 90m, 3D, 2M, 1Y."
+                "Invalid timeframe [$value]. Use tokens like 1s, 5s, 1m, 15m, 1h, 4h, 1D, 1W or custom ones like 7s, 7m, 90m, 3D, 2M, 1Y."
             );
         }
 
         $amount = (int) $parts[1];
         $unit = match ($parts[2]) {
+            's', 'S' => 's',
             'm' => 'm',
             'M' => 'M',
             'h', 'H' => 'h',
@@ -41,6 +43,29 @@ final readonly class Timeframe
 
         if ($amount < 1) {
             throw new UnsupportedTimeframeException("Invalid timeframe [$value]: amount must be at least 1.");
+        }
+
+        if ($unit === 's') {
+            $token = $amount.'s';
+            $standardSeconds = (array) config('market.second_timeframes', []);
+
+            if (array_key_exists($token, $standardSeconds)) {
+                return new self($token, 0, 's', $amount, $amount);
+            }
+
+            $limits = (array) config('market.custom_timeframes', []);
+            $min = max(1, (int) ($limits['min_seconds'] ?? 1));
+            $max = max($min, (int) ($limits['max_seconds'] ?? 300));
+
+            if (empty($limits['enabled'])) {
+                throw new UnsupportedTimeframeException("Timeframe [$value] is not standard and custom timeframes are disabled.");
+            }
+
+            if ($amount < $min || $amount > $max) {
+                throw new UnsupportedTimeframeException("Custom timeframe [$value] is outside the allowed range ({$min}-{$max} seconds).");
+            }
+
+            return new self($token, 0, 's', $amount, $amount);
         }
 
         $multiplier = match ($unit) {
@@ -66,7 +91,7 @@ final readonly class Timeframe
         $standard = (array) config('market.timeframes', []);
 
         if (array_key_exists($token, $standard)) {
-            return new self($token, (int) $standard[$token], $unit, $amount);
+            return new self($token, (int) $standard[$token], $unit, $amount, (int) $standard[$token] * 60);
         }
 
         // Alias to an existing standard timeframe (e.g. 60m -> 1h, 24h -> 1D, 240m -> 4h)
@@ -90,7 +115,7 @@ final readonly class Timeframe
                 throw new UnsupportedTimeframeException("Custom timeframe [$value] is outside the allowed range (1-{$max} {$label}).");
             }
 
-            return new self($token, $minutes, $unit, $amount);
+            return new self($token, $minutes, $unit, $amount, $minutes * 60);
         }
 
         $min = (int) ($limits['min_minutes'] ?? 1);
@@ -100,14 +125,21 @@ final readonly class Timeframe
             throw new UnsupportedTimeframeException("Custom timeframe [$value] is outside the allowed range ({$min}-{$max} minutes).");
         }
 
-        return new self($token, $minutes, $unit, $amount);
+        return new self($token, $minutes, $unit, $amount, $minutes * 60);
     }
 
     public static function fromStandardToken(string $token): self
     {
         $standard = (array) config('market.timeframes', []);
+        $seconds = (array) config('market.second_timeframes', []);
 
         if (! array_key_exists($token, $standard)) {
+            if (array_key_exists($token, $seconds)) {
+                $amount = (int) $seconds[$token];
+
+                return new self($token, 0, 's', $amount, $amount);
+            }
+
             throw new UnsupportedTimeframeException("Unknown standard timeframe [$token].");
         }
 
@@ -125,7 +157,7 @@ final readonly class Timeframe
             'w' => 10080,
         };
 
-        return new self($token, $minutes, $unit, intdiv($minutes, $multiplier));
+        return new self($token, $minutes, $unit, intdiv($minutes, $multiplier), $minutes * 60);
     }
 
     public static function base(): self
@@ -136,5 +168,15 @@ final readonly class Timeframe
     public function isIntraday(): bool
     {
         return in_array($this->unit, ['m', 'h'], true);
+    }
+
+    public function isSeconds(): bool
+    {
+        return $this->unit === 's';
+    }
+
+    public function seconds(): int
+    {
+        return $this->durationSeconds > 0 ? $this->durationSeconds : $this->minutes * 60;
     }
 }

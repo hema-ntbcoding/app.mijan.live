@@ -22,6 +22,7 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
+use Throwable;
 
 /**
  * Single source of chart payloads for the UI (symbols + synthetic datasets, any standard/custom timeframe).
@@ -63,7 +64,7 @@ class ChartDataService
         return [
             'symbols' => $symbols->all(),
             'datasets' => $datasets->all(),
-            'timeframes' => array_keys((array) config('market.timeframes', [])),
+            'timeframes' => $this->timeframeTokens(),
             'default_instrument' => $this->defaultInstrument($symbols, $datasets),
             'default_timeframe' => (string) config('market.chart.default_timeframe', '1m'),
             'limits' => [
@@ -119,7 +120,7 @@ class ChartDataService
             'datasets' => $datasets->all(),
             'market_types' => $allowedTypes,
             'special_features' => $this->allowedSpecialFeatures($user),
-            'timeframes' => array_keys((array) config('market.timeframes', [])),
+            'timeframes' => $this->timeframeTokens(),
             'default_instrument' => $defaultInstrument,
             'default_timeframe' => (string) config('market.chart.default_timeframe', '1m'),
             'limits' => [
@@ -128,6 +129,17 @@ class ChartDataService
             ],
             'custom_timeframes' => $this->customTimeframeConfig(),
         ];
+    }
+
+    /**
+     * @return array<int, string>
+     */
+    protected function timeframeTokens(): array
+    {
+        return array_values(array_unique(array_merge(
+            array_keys((array) config('market.second_timeframes', [])),
+            array_keys((array) config('market.timeframes', [])),
+        )));
     }
 
     /**
@@ -565,6 +577,7 @@ class ChartDataService
         return [
             'enabled' => ! empty($limits['enabled']),
             'limits' => [
+                's' => min(300, max(1, (int) ($limits['max_seconds'] ?? 300))),
                 'm' => min(9999, max(1, $maxMinutes)),
                 'h' => min(9999, max(1, intdiv($maxMinutes, 60))),
                 'd' => min(9999, max(1, intdiv($maxMinutes, 1440))),
@@ -676,6 +689,10 @@ class ChartDataService
 
         if ($beforeUtc && $afterUtc) {
             throw new InvalidArgumentException('Use either "before" or "after", not both.');
+        }
+
+        if ($tf->isSeconds()) {
+            return $this->secondCandles($type, $id, $tf, $limit, $beforeUtc, $afterUtc, $user);
         }
 
         if ($type === 'symbol') {
@@ -860,6 +877,162 @@ class ChartDataService
     }
 
     /**
+     * Seconds timeframes are served from the 1s base table (built from raw broker ticks).
+     * Any supported second token is aggregated on the fly from those 1s candles.
+     *
+     * @return array<string, mixed>
+     */
+    protected function secondCandles(
+        string $type,
+        int $id,
+        Timeframe $tf,
+        int $limit,
+        ?CarbonImmutable $beforeUtc,
+        ?CarbonImmutable $afterUtc,
+        ?User $user,
+    ): array {
+        if ($type !== 'symbol') {
+            throw new InvalidArgumentException('Seconds timeframes are only available for live market symbols.');
+        }
+
+        $symbol = Symbol::with('source')->find($id);
+
+        if (! $symbol) {
+            throw new InvalidArgumentException("Unknown instrument [{$type}:{$id}].");
+        }
+
+        if ($symbol->market_type && ! in_array($symbol->market_type->value, $this->allowedMarketTypes($user), true)) {
+            throw new InvalidArgumentException("Unknown or inaccessible instrument [{$type}:{$id}].");
+        }
+
+        $interval = max(1, $tf->seconds());
+        $columns = ['time', 'open', 'high', 'low', 'close', 'tick_volume'];
+        $query = DB::table('market_second_candles')
+            ->where('symbol_id', $symbol->id)
+            ->where('interval_seconds', 1);
+        $rawLimit = min(500000, max(100, $limit * $interval + $interval * 2 + 10));
+
+        try {
+            if ($afterUtc) {
+                $rows = $query
+                    ->where('time', '>', gmdate('Y-m-d H:i:s', $afterUtc->getTimestamp()))
+                    ->orderBy('time')
+                    ->limit($rawLimit)
+                    ->get($columns);
+            } elseif ($beforeUtc) {
+                $rows = $query
+                    ->where('time', '<', gmdate('Y-m-d H:i:s', $beforeUtc->getTimestamp()))
+                    ->orderByDesc('time')
+                    ->limit($rawLimit)
+                    ->get($columns)
+                    ->reverse()
+                    ->values();
+            } else {
+                $rows = $query
+                    ->orderByDesc('time')
+                    ->limit($rawLimit)
+                    ->get($columns)
+                    ->reverse()
+                    ->values();
+            }
+        } catch (Throwable) {
+            $rows = collect();
+        }
+
+        $buckets = [];
+
+        foreach ($rows as $row) {
+            $ts = strtotime($row->time.' UTC');
+
+            if ($ts === false) {
+                continue;
+            }
+
+            $bucketStart = intdiv($ts, $interval) * $interval;
+            $open = (float) $row->open;
+            $high = (float) $row->high;
+            $low = (float) $row->low;
+            $close = (float) $row->close;
+            $volume = (float) ($row->tick_volume ?? 0);
+
+            if (! isset($buckets[$bucketStart])) {
+                $buckets[$bucketStart] = [
+                    'open' => $open,
+                    'high' => $high,
+                    'low' => $low,
+                    'close' => $close,
+                    'volume' => $volume,
+                ];
+
+                continue;
+            }
+
+            $buckets[$bucketStart]['high'] = max($buckets[$bucketStart]['high'], $high);
+            $buckets[$bucketStart]['low'] = min($buckets[$bucketStart]['low'], $low);
+            $buckets[$bucketStart]['close'] = $close;
+            $buckets[$bucketStart]['volume'] += $volume;
+        }
+
+        ksort($buckets);
+
+        if ($afterUtc) {
+            $buckets = array_slice($buckets, 0, $limit, true);
+        } else {
+            $buckets = array_slice($buckets, -$limit, null, true);
+        }
+
+        $nowTs = CarbonImmutable::now('UTC')->getTimestamp();
+        $candles = [];
+
+        foreach ($buckets as $bucketStart => $bucket) {
+            $candles[] = [
+                'time' => (int) $bucketStart,
+                'open' => $bucket['open'],
+                'high' => $bucket['high'],
+                'low' => $bucket['low'],
+                'close' => $bucket['close'],
+                'volume' => $bucket['volume'],
+                'is_final' => ((int) $bucketStart + $interval) <= $nowTs,
+            ];
+        }
+
+        $hasMore = false;
+        $hasMoreNewer = false;
+
+        if ($candles !== []) {
+            if ($afterUtc) {
+                $hasMoreNewer = DB::table('market_second_candles')
+                    ->where('symbol_id', $symbol->id)
+                    ->where('interval_seconds', 1)
+                    ->where('time', '>=', gmdate('Y-m-d H:i:s', (int) end($candles)['time'] + $interval))
+                    ->exists();
+            } else {
+                $hasMore = DB::table('market_second_candles')
+                    ->where('symbol_id', $symbol->id)
+                    ->where('interval_seconds', 1)
+                    ->where('time', '<', gmdate('Y-m-d H:i:s', (int) $candles[0]['time']))
+                    ->exists();
+            }
+        }
+
+        $quote = MarketQuote::where('symbol_id', $symbol->id)->first();
+
+        return [
+            'instrument' => $this->instrumentPayload($symbol),
+            'timeframe' => $tf->token,
+            'candles' => $candles,
+            'has_more' => $hasMore,
+            'has_more_newer' => $hasMoreNewer,
+            'quote' => $quote ? [
+                'bid' => (float) $quote->bid,
+                'ask' => (float) $quote->ask,
+                'spread' => (float) $quote->spread,
+                'time' => $quote->quoted_at->getTimestamp(),
+            ] : null,
+        ];
+    }
+
+    /**
      * Available base-history bounds for replay/date jump.
      *
      * @return array<string, mixed>
@@ -930,6 +1103,11 @@ class ChartDataService
         [$type, $id] = $this->parseKey($instrumentKey);
 
         $tf = Timeframe::parse($timeframeToken);
+
+        if ($tf->isSeconds()) {
+            throw new InvalidArgumentException('Replay is only available for minute or higher timeframes.');
+        }
+
         $limit = max(1, min($limit, (int) config('market.candles.max_limit', 1500)));
 
         $asOfUtc = CarbonImmutable::instance($asOf)->utc();
