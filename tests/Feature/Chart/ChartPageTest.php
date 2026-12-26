@@ -92,6 +92,21 @@ class ChartPageTest extends TestCase
         $this->assertStringContainsString('instrument: this.instrument', $workspace);
     }
 
+    public function test_drawing_labels_stay_anchored_to_their_drawing_instead_of_pane_edges(): void
+    {
+        $painter = file_get_contents(resource_path('js/chart/drawings/painter.js'));
+
+        $this->assertStringNotContainsString('paneWidth - width - 2', $painter);
+        $this->assertStringNotContainsString('paneWidth - w - 2', $painter);
+        $this->assertStringNotContainsString('env.paneWidth - width - 2', $painter);
+        $this->assertStringNotContainsString('paneHeight - h - 2', $painter);
+        $this->assertStringNotContainsString('paneHeight - chipHeight - 2', $painter);
+        $this->assertStringContainsString('const chipTop = top - chipHeight - 6;', $painter);
+        $this->assertStringContainsString('const left = boxLeft + 6;', $painter);
+        $this->assertStringContainsString('const left = point.x + 12;', $painter);
+        $this->assertStringContainsString('const left = x - width / 2;', $painter);
+    }
+
     public function test_millisecond_replay_support_is_wired_for_ticks_and_range(): void
     {
         $workspace = file_get_contents(resource_path('js/chart/workspace.js'));

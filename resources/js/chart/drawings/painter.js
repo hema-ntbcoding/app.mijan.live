@@ -97,7 +97,6 @@ function drawChip(ctx, text, x, y, options = {}) {
         bold = true,
         padX = 5,
         padY = 3,
-        paneWidth = 0,
         radius = 4,
     } = options;
 
@@ -111,10 +110,6 @@ function drawChip(ctx, text, x, y, options = {}) {
         left = x - width / 2;
     } else if (align === 'right') {
         left = x - width;
-    }
-
-    if (paneWidth > 0) {
-        left = clamp(left, 2, Math.max(2, paneWidth - width - 2));
     }
 
     roundRectPath(ctx, left, y, width, height, radius);
@@ -206,11 +201,7 @@ function paintHorizontalLine(ctx, drawing, points, color, lineWidth, env) {
     const safeLeft = Math.max(2, (Number(env.insetLeft) || 0) + 6);
     const safeRight = Math.max(safeLeft, env.paneWidth - 6);
     const x = align === 'left' ? safeLeft : align === 'center' ? Math.max(safeLeft, env.paneWidth / 2) : safeRight;
-    let top = y - 21;
-
-    if (top < 2) {
-        top = Math.min(Math.max(2, env.paneHeight - 18), y + 4);
-    }
+    const top = y - 21;
 
     paintLineTextChip(ctx, text, color, env, x, top, align);
 }
@@ -229,8 +220,8 @@ function paintVerticalLine(ctx, drawing, points, color, lineWidth, env) {
 
     const label = env.timeLabel(points[0].time);
     const width = ctx.measureText(label).width + 10;
-    const left = clamp(x - width / 2, 2, Math.max(2, env.paneWidth - width - 2));
-    const top = Math.max(2, env.paneHeight - 20);
+    const left = x - width / 2;
+    const top = env.paneHeight - 20;
 
     roundRectPath(ctx, left, top, width, 15, 3);
     ctx.fillStyle = color;
@@ -249,7 +240,7 @@ function paintVerticalLine(ctx, drawing, points, color, lineWidth, env) {
     const align = customTextAlign(drawing.settings);
     const chipX = align === 'left' ? x - 6 : align === 'center' ? x : x + 6;
     const chipAlign = align === 'left' ? 'right' : align === 'center' ? 'center' : 'left';
-    const chipTop = clamp(6, 2, Math.max(2, env.paneHeight - 18));
+    const chipTop = 6;
 
     paintLineTextChip(ctx, text, color, env, chipX, chipTop, chipAlign);
 }
@@ -264,7 +255,6 @@ function drawMeasureChip(ctx, primary, secondary, x, y, options = {}) {
         border = null,
         primaryColor = '#ffffff',
         secondaryColor = '#cbd5e1',
-        paneWidth = 0,
         align = 'center',
     } = options;
 
@@ -281,10 +271,6 @@ function drawMeasureChip(ctx, primary, secondary, x, y, options = {}) {
     const width = Math.max(primaryWidth, secondaryWidth) + padX * 2;
     const height = padY * 2 + lineHeight * 2 + lineGap;
     let left = align === 'center' ? x - width / 2 : align === 'right' ? x - width : x;
-
-    if (paneWidth > 0) {
-        left = clamp(left, 2, Math.max(2, paneWidth - width - 2));
-    }
 
     roundRectPath(ctx, left, y, width, height, 5);
     ctx.fillStyle = bg;
@@ -388,15 +374,7 @@ function paintPriceRange(ctx, drawing, points, env, state = {}) {
     const primary = `${sign}${Math.abs(pct).toFixed(2)}%  ·  ${sign}${formatGroupedNumber(pointsCount)} pts`;
     const secondary = `${sign}${Math.abs(diff).toFixed(env.digits)}  ·  ${bars} ${bars === 1 ? 'bar' : 'bars'}  ·  ${formatDuration(Math.abs(b.time - a.time))}`;
     const chipHeight = 32;
-    let chipTop = top - chipHeight - 6;
-
-    if (chipTop < 2) {
-        chipTop = top + 6;
-    }
-
-    if (chipTop + chipHeight > env.paneHeight - 2) {
-        chipTop = Math.max(2, env.paneHeight - chipHeight - 2);
-    }
+    const chipTop = top - chipHeight - 6;
 
     drawMeasureChip(ctx, primary, secondary, left + width / 2, chipTop, {
         bg: env.dark ? 'rgba(15, 23, 42, 0.94)' : 'rgba(255, 255, 255, 0.96)',
@@ -534,14 +512,10 @@ function positionPillSize(ctx, lines, pill) {
     };
 }
 
-function drawPositionPill(ctx, lines, centerX, top, bg, paneWidth, minLeft, pill) {
+function drawPositionPill(ctx, lines, centerX, top, bg, pill) {
     const { size, padY, lineGap, radius } = pill;
     const { width, height } = positionPillSize(ctx, lines, pill);
-    let left = centerX - width / 2;
-
-    if (paneWidth > 0) {
-        left = clamp(left, minLeft, Math.max(minLeft, paneWidth - width - 2));
-    }
+    const left = centerX - width / 2;
 
     roundRectPath(ctx, left, top, width, height, radius);
     ctx.fillStyle = bg;
@@ -588,13 +562,11 @@ function paintPosition(ctx, drawing, points, env) {
     ctx.stroke();
 
     const digits = Math.max(0, Number(env.digits) || 0);
-    const insetLeft = Math.max(0, Number(env.insetLeft) || 0);
-    const minLeft = insetLeft > 0 ? insetLeft + 2 : 2;
     const pill = positionPillMetrics(right - left);
     // Never squeeze labels below the compact tier: small boxes still show them (they may overhang the box).
     const maxTextWidth = Math.max(
         POSITION_MIN_TEXT_WIDTH,
-        Math.min(right - left - pill.padX * 2 - 2, env.paneWidth - insetLeft - pill.padX * 2 - 8)
+        right - left - pill.padX * 2 - 2
     );
     const onPaneY = (value) => value >= 0 && value <= env.paneHeight;
     const onPaneX = right >= 0 && left <= env.paneWidth;
@@ -625,13 +597,13 @@ function paintPosition(ctx, drawing, points, env) {
     let belowCursor = bottom + pill.edgeGap;
     const placeOutside = (above, height) => {
         if (above) {
-            const y = Math.max(2, aboveCursor - height);
+            const y = aboveCursor - height;
             aboveCursor = y - 2;
 
             return y;
         }
 
-        const y = Math.min(Math.max(2, env.paneHeight - height - 2), belowCursor);
+        const y = belowCursor;
         belowCursor = y + height + 2;
 
         return y;
@@ -644,8 +616,6 @@ function paintPosition(ctx, drawing, points, env) {
             centerX,
             placeOutside(target.y <= entry.y, positionPillSize(ctx, targetLines, pill).height),
             POSITION_GREEN,
-            env.paneWidth,
-            minLeft,
             pill
         );
     }
@@ -657,8 +627,6 @@ function paintPosition(ctx, drawing, points, env) {
             centerX,
             placeOutside(stop.y <= entry.y, positionPillSize(ctx, stopLines, pill).height),
             POSITION_RED,
-            env.paneWidth,
-            minLeft,
             pill
         );
     }
@@ -685,9 +653,9 @@ function paintPosition(ctx, drawing, points, env) {
 
     // The info pill stays centred on the entry line (vertically centred on the line as well).
     const infoHeight = positionPillSize(ctx, infoLines, pill).height;
-    const infoTop = clamp(entry.y - infoHeight / 2, 2, Math.max(2, env.paneHeight - infoHeight - 2));
+    const infoTop = entry.y - infoHeight / 2;
 
-    drawPositionPill(ctx, infoLines, centerX, infoTop, m.direction > 0 ? POSITION_GREEN : POSITION_RED, env.paneWidth, minLeft, pill);
+    drawPositionPill(ctx, infoLines, centerX, infoTop, m.direction > 0 ? POSITION_GREEN : POSITION_RED, pill);
 }
 
 function formatRatio(ratio) {
@@ -746,12 +714,10 @@ function paintFib(ctx, points, color, env, fill, levels) {
         ctx.stroke();
 
         const label = `${formatRatio(ratio)}  ${env.priceLabel(price)}`;
-        const labelWidth = ctx.measureText(label).width;
-        const fitsRight = right + 6 + labelWidth <= env.paneWidth - 2;
 
         ctx.fillStyle = color;
-        ctx.textAlign = fitsRight ? 'left' : 'right';
-        ctx.fillText(label, fitsRight ? right + 6 : Math.max(4, right - 6), y - 6 < 8 ? y + 8 : y - 6);
+        ctx.textAlign = 'left';
+        ctx.fillText(label, right + 6, y - 6);
     }
 }
 
@@ -954,16 +920,7 @@ export function pinPointLayout(ctx, point, env, settings = {}) {
         top = point.y - 9 - h / 2;
     }
 
-    const minLeft = Math.max(2, (Number(env.insetLeft) || 0) + 2);
-
-    if (env.paneWidth > 0) {
-        left = clamp(Math.round(left), minLeft, Math.max(minLeft, env.paneWidth - w - 2));
-    }
-
-    const maxTop = env.paneHeight > 0 ? Math.max(2, env.paneHeight - h - 2) : 2;
-    top = clamp(Math.round(top), 2, maxTop);
-
-    return { x: left, y: top, w, h, padX, padY, gap, lines, bg: labelBg, light, position };
+    return { x: Math.round(left), y: Math.round(top), w, h, padX, padY, gap, lines, bg: labelBg, light, position };
 }
 
 function paintPinPoint(ctx, drawing, point, color, env) {
@@ -1106,9 +1063,9 @@ export function fvgLabelLayout(ctx, drawing, points, env) {
 
     const width = ctx.measureText(text).width + 12;
     const height = 17;
-    const left = clamp(Math.max(boxLeft, 0) + 6, 2, Math.max(2, env.paneWidth - width - 2));
+    const left = boxLeft + 6;
     const preferredTop = boxTop + 6;
-    const top = clamp(preferredTop + height > boxBottom ? boxTop - height - 4 : preferredTop, 2, Math.max(2, env.paneHeight - height - 2));
+    const top = preferredTop + height > boxBottom ? boxTop - height - 4 : preferredTop;
 
     return { x: left, y: top, w: width, h: height, text, boxLeft, boxRight, boxTop, boxBottom };
 }
@@ -1179,8 +1136,8 @@ export function candleMarkerLayout(ctx, drawing, point, env) {
 
     const width = ctx.measureText(text).width + 12;
     const height = 17;
-    const left = clamp(point.x + 12, 2, Math.max(2, env.paneWidth - width - 2));
-    const top = clamp(point.y - 30, 2, Math.max(2, env.paneHeight - height - 2));
+    const left = point.x + 12;
+    const top = point.y - 30;
 
     return { x: left, y: top, w: width, h: height, text };
 }
