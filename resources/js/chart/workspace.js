@@ -6,7 +6,7 @@ import {
     LineStyle,
     createChart,
 } from 'lightweight-charts';
-import { fetchCandles, fetchReplay, fetchReplayBounds } from './api';
+import { fetchCandles, fetchReplay, fetchReplayAvailability, fetchReplayBounds } from './api';
 import { DrawingEngine } from './drawings/engine';
 import { drawingColor } from './drawings/painter';
 import { distanceFromValue, formatMoney, normalizePositionSettings, positionMetrics, stopPriceFor, targetPriceFor, valueFromDistance } from './drawings/position';
@@ -136,6 +136,7 @@ export class ChartWorkspace {
         this.liveUrl = this.config.liveUrl || '/chart/data/live';
         this.replayUrl = this.config.replayUrl || '/chart/data/replay';
         this.replayBoundsUrl = this.config.replayBoundsUrl || '/chart/data/replay/bounds';
+        this.replayAvailabilityUrl = this.config.replayAvailabilityUrl || '/chart/data/replay/availability';
         this.aiChatUrl = this.config.aiChatUrl || '/ai/chat';
         this.digits = 2;
 
@@ -220,6 +221,12 @@ export class ChartWorkspace {
         this.replayAtInput = root.querySelector('[data-chart-replay-at]');
         this.replayRangeEl = root.querySelector('[data-chart-replay-range]');
         this.replayErrorEl = root.querySelector('[data-chart-replay-error]');
+        this.replayAvailabilityEl = root.querySelector('[data-chart-replay-availability]');
+        this.replayUseNearestBtn = root.querySelector('[data-chart-replay-use-nearest]');
+        this.replayTypeNoteEl = root.querySelector('[data-chart-replay-type-note]');
+        this.replayAvailabilityTimer = null;
+        this.replayAvailabilitySeq = 0;
+        this.replayAvailability = null;
         this.replayStartBtn = root.querySelector('[data-chart-replay-start]');
         this.replayQuickBtns = Array.from(root.querySelectorAll('[data-chart-replay-quick]'));
         this.replayPlayBtn = root.querySelector('[data-chart-replay-play]');
@@ -1202,14 +1209,6 @@ export class ChartWorkspace {
             throw new Error('Replay feature is not enabled for this account.');
         }
 
-        if (this.isSecondsTimeframe()) {
-            throw new Error('Seconds timeframe par replay available nahi hai — 1m ya higher timeframe select karo.');
-        }
-
-        if (this.candleType !== 'time') {
-            throw new Error('Replay sirf Time candles par available hai — Time candle type select karo.');
-        }
-
         if (picked === null || picked === undefined || !Number.isFinite(Number(picked))) {
             throw new Error('Valid date and time required for replay.');
         }
@@ -1224,6 +1223,34 @@ export class ChartWorkspace {
         if (bounds && bounds.min !== null && bounds.max !== null && bounds.min !== undefined && bounds.max !== undefined
             && (startAt < Number(bounds.min) || startAt > Number(bounds.max))) {
             throw new Error(`Replay time available range (${this.formatReplayUtc(bounds.min)} → ${this.formatReplayUtc(bounds.max)}) ke andar choose karo.`);
+        }
+
+        const availability = await this.loadReplayAvailability(startAt).catch(() => null);
+
+        if (availability && !availability.in_bounds) {
+            throw new Error(`Replay time available range (${this.formatReplayUtc(availability.min)} → ${this.formatReplayUtc(availability.max)}) ke andar choose karo.`);
+        }
+
+        if (availability && !availability.available) {
+            throw new Error(this.replayMissingDataMessage(availability));
+        }
+
+        let switchedForReplay = false;
+
+        if (this.candleType !== 'time') {
+            this.candleType = 'time';
+            this.candleSize = null;
+            switchedForReplay = true;
+        }
+
+        if (this.isSecondsTimeframe()) {
+            this.timeframe = '1m';
+            this.timeframeToken = '1m';
+            switchedForReplay = true;
+        }
+
+        if (switchedForReplay) {
+            this.syncToolbar();
         }
 
         this.pauseReplay();
@@ -1252,6 +1279,11 @@ export class ChartWorkspace {
             this.replayState.playing = false;
             this.stopReplayTimers();
             this.syncReplayUi();
+
+            if (switchedForReplay) {
+                this.loadInitial().catch(() => {});
+            }
+
             throw error;
         }
 
@@ -1264,6 +1296,11 @@ export class ChartWorkspace {
             this.replayState.playing = false;
             this.stopReplayTimers();
             this.syncReplayUi();
+
+            if (switchedForReplay) {
+                this.loadInitial().catch(() => {});
+            }
+
             throw new Error('Is time par koi candle available nahi hai. Dusra time choose karo.');
         }
 
@@ -3009,6 +3046,15 @@ export class ChartWorkspace {
 
         this.replayToggleBtn?.addEventListener('click', () => this.openReplayPopup());
         this.replayStartBtn?.addEventListener('click', () => this.startReplayFromInput());
+        this.replayAtInput?.addEventListener('input', () => {
+            this.hideReplayError();
+            this.queueReplayAvailabilityCheck();
+        });
+        this.replayAtInput?.addEventListener('change', () => {
+            this.hideReplayError();
+            this.queueReplayAvailabilityCheck(0);
+        });
+        this.replayUseNearestBtn?.addEventListener('click', () => this.useNearestReplayTime());
         this.replayPlayBtn?.addEventListener('click', () => this.toggleReplayPlayback());
         this.replayStepBtn?.addEventListener('click', () => {
             this.pauseReplay();
@@ -3104,6 +3150,240 @@ export class ChartWorkspace {
         return Math.floor(parsed / 1000);
     }
 
+    async loadReplayAvailability(at) {
+        if (!this.instrument || !this.replayAvailabilityUrl) {
+            return null;
+        }
+
+        const payload = await fetchReplayAvailability(this.replayAvailabilityUrl, this.instrument, at);
+
+        if (payload?.instrument?.key && payload.instrument.key !== this.instrument) {
+            return null;
+        }
+
+        this.replayAvailability = payload;
+
+        return payload;
+    }
+
+    nearestReplayCandidate(payload) {
+        if (!payload) {
+            return null;
+        }
+
+        const at = Number(payload.at);
+        const candidates = [payload.nearest_before, payload.nearest_after]
+            .filter((value) => value !== null && value !== undefined && Number.isFinite(Number(value)));
+
+        if (candidates.length === 0) {
+            return null;
+        }
+
+        return candidates.reduce((best, value) => (
+            Math.abs(Number(value) - at) < Math.abs(Number(best) - at) ? value : best
+        ), candidates[0]);
+    }
+
+    replayMissingDataMessage(payload) {
+        const parts = [];
+
+        if (payload?.nearest_before !== null && payload?.nearest_before !== undefined) {
+            parts.push(`before ${this.formatReplayUtc(payload.nearest_before)}`);
+        }
+
+        if (payload?.nearest_after !== null && payload?.nearest_after !== undefined) {
+            parts.push(`after ${this.formatReplayUtc(payload.nearest_after)}`);
+        }
+
+        let message = 'Selected time par candle data nahi hai.';
+
+        if (parts.length > 0) {
+            message += ` Nearest available: ${parts.join(' · ')}.`;
+        }
+
+        if (this.nearestReplayCandidate(payload) !== null) {
+            message += ' "Use nearest" se valid time select karo.';
+        }
+
+        return message;
+    }
+
+    isReplayPopupOpen() {
+        return !!window.Alpine?.store?.('popup')?.isOpen?.(REPLAY_POPUP);
+    }
+
+    syncReplayTypeNote() {
+        if (!this.replayTypeNoteEl) {
+            return;
+        }
+
+        let note = '';
+
+        if (this.candleType !== 'time') {
+            note = `${this.candleType === 'ticks' ? 'Ticks' : 'Range'} candles par replay nahi chalta — Start karte hi chart Time par switch ho jayega.`;
+        } else if (this.isSecondsTimeframe()) {
+            note = 'Seconds timeframe par replay nahi chalta — Start karte hi chart 1m Time par switch ho jayega.';
+        }
+
+        if (note) {
+            this.replayTypeNoteEl.textContent = note;
+            this.replayTypeNoteEl.hidden = false;
+        } else {
+            this.replayTypeNoteEl.textContent = '';
+            this.replayTypeNoteEl.hidden = true;
+        }
+    }
+
+    queueReplayAvailabilityCheck(delay = 150) {
+        clearTimeout(this.replayAvailabilityTimer);
+        this.replayAvailabilityTimer = window.setTimeout(() => {
+            this.replayAvailabilityTimer = null;
+            this.checkReplayAvailability();
+        }, delay);
+    }
+
+    renderReplayAvailabilityState(state, text) {
+        if (!this.replayAvailabilityEl) {
+            return;
+        }
+
+        this.replayAvailabilityEl.hidden = false;
+        this.replayAvailabilityEl.className = `chart-replay-availability ${state}`;
+        this.replayAvailabilityEl.textContent = text;
+
+        if (this.replayUseNearestBtn) {
+            this.replayUseNearestBtn.hidden = true;
+            this.replayUseNearestBtn.disabled = true;
+        }
+
+        if (this.replayStartBtn) {
+            this.replayStartBtn.disabled = true;
+        }
+    }
+
+    renderReplayAvailability(payload) {
+        if (!payload || !this.replayAvailabilityEl) {
+            return;
+        }
+
+        if (payload.min === null || payload.min === undefined || payload.max === null || payload.max === undefined) {
+            this.renderReplayAvailabilityState('is-outside', 'Is instrument ka replay history data available nahi hai.');
+
+            return;
+        }
+
+        if (!payload.in_bounds) {
+            this.renderReplayAvailabilityState('is-outside', `Selected time available range (${this.formatReplayUtc(payload.min)} → ${this.formatReplayUtc(payload.max)}) ke bahar hai.`);
+
+            return;
+        }
+
+        if (payload.available) {
+            this.replayAvailabilityEl.hidden = false;
+            this.replayAvailabilityEl.className = 'chart-replay-availability is-available';
+            this.replayAvailabilityEl.textContent = `✓ Data available · ${this.formatReplayUtc(payload.at)}`;
+
+            if (this.replayUseNearestBtn) {
+                this.replayUseNearestBtn.hidden = true;
+                this.replayUseNearestBtn.disabled = true;
+            }
+
+            if (this.replayStartBtn) {
+                this.replayStartBtn.disabled = false;
+            }
+
+            return;
+        }
+
+        const parts = [];
+
+        if (payload.nearest_before !== null && payload.nearest_before !== undefined) {
+            parts.push(`before ${this.formatReplayUtc(payload.nearest_before)}`);
+        }
+
+        if (payload.nearest_after !== null && payload.nearest_after !== undefined) {
+            parts.push(`after ${this.formatReplayUtc(payload.nearest_after)}`);
+        }
+
+        let text = 'Selected time par candle data nahi hai.';
+
+        if (parts.length > 0) {
+            text += ` Nearest available: ${parts.join(' · ')}.`;
+        }
+
+        this.renderReplayAvailabilityState('is-missing', text);
+        const nearest = this.nearestReplayCandidate(payload);
+
+        if (this.replayUseNearestBtn) {
+            this.replayUseNearestBtn.hidden = nearest === null;
+            this.replayUseNearestBtn.disabled = nearest === null;
+        }
+    }
+
+    async checkReplayAvailability() {
+        const picked = this.epochFromReplayInput(this.replayAtInput?.value);
+
+        if (picked === null) {
+            this.replayAvailability = null;
+            this.renderReplayAvailabilityState('is-missing', 'Valid date aur time select karo.');
+
+            return null;
+        }
+
+        if (!this.instrument) {
+            this.replayAvailability = null;
+            this.renderReplayAvailabilityState('is-outside', 'Pehle instrument select karo.');
+
+            return null;
+        }
+
+        const seq = ++this.replayAvailabilitySeq;
+
+        try {
+            const payload = await this.loadReplayAvailability(picked);
+
+            if (seq !== this.replayAvailabilitySeq) {
+                return null;
+            }
+
+            if (this.isReplayPopupOpen()) {
+                this.renderReplayAvailability(payload);
+            }
+
+            return payload;
+        } catch (error) {
+            if (seq === this.replayAvailabilitySeq) {
+                this.replayAvailability = null;
+
+                if (this.replayAvailabilityEl) {
+                    this.replayAvailabilityEl.hidden = true;
+                }
+
+                if (this.replayUseNearestBtn) {
+                    this.replayUseNearestBtn.hidden = true;
+                }
+
+                if (this.replayStartBtn) {
+                    this.replayStartBtn.disabled = false;
+                }
+            }
+
+            return null;
+        }
+    }
+
+    useNearestReplayTime() {
+        const candidate = this.nearestReplayCandidate(this.replayAvailability);
+
+        if (candidate === null || !this.replayAtInput) {
+            return;
+        }
+
+        this.replayAtInput.value = this.datetimeLocalFromEpoch(candidate);
+        this.hideReplayError();
+        this.checkReplayAvailability();
+    }
+
     showReplayError(message) {
         if (!this.replayErrorEl) {
             return;
@@ -3138,6 +3418,7 @@ export class ChartWorkspace {
         }
 
         this.hideReplayError();
+        this.syncReplayTypeNote();
         this.replayToggleBtn?.setAttribute('aria-expanded', 'true');
         store.open(REPLAY_POPUP);
 
@@ -3158,6 +3439,8 @@ export class ChartWorkspace {
                         this.replayAtInput.value = this.datetimeLocalFromEpoch(base);
                     }
                 }
+
+                this.queueReplayAvailabilityCheck(0);
             })
             .catch(() => this.showReplayError('History range load nahi hua.'));
     }
@@ -3227,7 +3510,9 @@ export class ChartWorkspace {
             return null;
         }
 
-        const previous = Number(bounds.max) - REPLAY_BASE_STEP_SECONDS;
+        const previous = bounds.previous !== null && bounds.previous !== undefined
+            ? Number(bounds.previous)
+            : Number(bounds.max) - REPLAY_BASE_STEP_SECONDS;
 
         if (bounds.min !== null && bounds.min !== undefined) {
             return Math.max(Number(bounds.min), previous);
@@ -3253,6 +3538,8 @@ export class ChartWorkspace {
 
         if (this.replayAtInput) {
             this.replayAtInput.value = this.datetimeLocalFromEpoch(target);
+            this.hideReplayError();
+            this.queueReplayAvailabilityCheck(0);
         }
     }
 
@@ -3267,6 +3554,7 @@ export class ChartWorkspace {
 
         if (picked === null) {
             this.showReplayError('Valid date aur time select karo.');
+            this.renderReplayAvailabilityState('is-missing', 'Valid date aur time select karo.');
 
             return;
         }

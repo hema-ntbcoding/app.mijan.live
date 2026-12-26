@@ -100,6 +100,12 @@ export function fetchReplayBounds(url, instrument) {
     return requestJson(`${url}?${params.toString()}`);
 }
 
+export function fetchReplayAvailability(url, instrument, at) {
+    const params = new URLSearchParams({ instrument, at: String(at) });
+
+    return requestJson(`${url}?${params.toString()}`);
+}
+
 export function csrfHeaders(method) {
     const headers = { Accept: 'application/json', 'X-Requested-With': 'XMLHttpRequest' };
 

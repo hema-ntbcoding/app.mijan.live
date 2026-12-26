@@ -25,6 +25,7 @@ Route::middleware('auth')->prefix('chart/data')->name('chart.data.')->group(func
     Route::get('/candles', [ChartDataController::class, 'candles'])->name('candles');
     Route::get('/replay', [ChartDataController::class, 'replay'])->name('replay');
     Route::get('/replay/bounds', [ChartDataController::class, 'replayBounds'])->name('replay.bounds');
+    Route::get('/replay/availability', [ChartDataController::class, 'replayAvailability'])->name('replay.availability');
     Route::get('/levels', [ChartDataController::class, 'levels'])->name('levels');
     Route::get('/fvg', [ChartDataController::class, 'fvg'])->name('fvg');
     Route::get('/blocks', [ChartDataController::class, 'blocks'])->name('blocks');

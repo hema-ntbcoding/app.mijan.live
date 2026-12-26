@@ -136,6 +136,7 @@ class ChartReplayTest extends TestCase
 
         $this->assertSame($start->getTimestamp(), $bounds['min']);
         $this->assertSame($start->addMinutes(29)->getTimestamp(), $bounds['max']);
+        $this->assertSame($start->addMinutes(28)->getTimestamp(), $bounds['previous']);
 
         $page = $this->actingAs($this->trader)->getJson(route('chart.data.replay', [
             'instrument' => $this->instrumentKey(),
@@ -246,5 +247,50 @@ class ChartReplayTest extends TestCase
         ]))->assertOk()->json();
 
         $this->assertNull($endStep['replay']['next_time']);
+    }
+
+    public function test_replay_availability_reports_exact_gaps_and_nearest_candles(): void
+    {
+        $start = CarbonImmutable::parse('2025-01-01 10:50:00', 'UTC');
+        $this->seedMinuteSeries($start, 5);
+
+        $symbol = $this->btc();
+        MarketCandle::query()
+            ->where('symbol_id', $symbol->id)
+            ->where('timeframe', '1m')
+            ->where('time', $start->addMinutes(2)->format('Y-m-d H:i:s'))
+            ->delete();
+
+        $url = route('chart.data.replay.availability');
+
+        $exact = $this->actingAs($this->trader)->getJson($url.'?'.http_build_query([
+            'instrument' => $this->instrumentKey(),
+            'at' => $start->addMinute()->getTimestamp(),
+        ]))->assertOk()->json();
+
+        $this->assertTrue($exact['available']);
+        $this->assertTrue($exact['in_bounds']);
+        $this->assertSame($start->getTimestamp(), $exact['min']);
+        $this->assertSame($start->addMinutes(4)->getTimestamp(), $exact['max']);
+
+        $missing = $this->actingAs($this->trader)->getJson($url.'?'.http_build_query([
+            'instrument' => $this->instrumentKey(),
+            'at' => $start->addMinutes(2)->getTimestamp(),
+        ]))->assertOk()->json();
+
+        $this->assertFalse($missing['available']);
+        $this->assertTrue($missing['in_bounds']);
+        $this->assertSame($start->addMinute()->getTimestamp(), $missing['nearest_before']);
+        $this->assertSame($start->addMinutes(3)->getTimestamp(), $missing['nearest_after']);
+
+        $outside = $this->actingAs($this->trader)->getJson($url.'?'.http_build_query([
+            'instrument' => $this->instrumentKey(),
+            'at' => $start->subMinutes(10)->getTimestamp(),
+        ]))->assertOk()->json();
+
+        $this->assertFalse($outside['available']);
+        $this->assertFalse($outside['in_bounds']);
+        $this->assertNull($outside['nearest_before']);
+        $this->assertSame($start->getTimestamp(), $outside['nearest_after']);
     }
 }

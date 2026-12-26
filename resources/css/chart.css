@@ -4062,3 +4062,64 @@ html[data-draw-dock-collapsed] [data-chart-dock-expand-icon] {
     width: 0.65rem;
     height: 0.65rem;
 }
+
+.chart-replay-availability,
+.chart-replay-note {
+    flex: 1;
+    min-width: 0;
+    padding: 0.5rem 0.65rem;
+    border: 1px solid #e2e8f0;
+    border-radius: 0.75rem;
+    font-size: 10px;
+    font-weight: 700;
+    line-height: 1.4;
+}
+
+.chart-replay-availability.is-available {
+    border-color: #a7f3d0;
+    background-color: #ecfdf5;
+    color: #047857;
+}
+
+.chart-replay-availability.is-missing {
+    border-color: #fde68a;
+    background-color: #fffbeb;
+    color: #92400e;
+}
+
+.chart-replay-availability.is-outside {
+    border-color: #fecaca;
+    background-color: #fef2f2;
+    color: #b91c1c;
+}
+
+.chart-replay-note {
+    border-color: #fde68a;
+    background-color: #fffbeb;
+    color: #92400e;
+}
+
+.dark .chart-replay-availability.is-available {
+    border-color: rgb(16 185 129 / 0.35);
+    background-color: rgb(16 185 129 / 0.12);
+    color: #6ee7b7;
+}
+
+.dark .chart-replay-availability.is-missing,
+.dark .chart-replay-note {
+    border-color: rgb(245 158 11 / 0.35);
+    background-color: rgb(245 158 11 / 0.12);
+    color: #fcd34d;
+}
+
+.dark .chart-replay-availability.is-outside {
+    border-color: rgb(244 63 94 / 0.35);
+    background-color: rgb(244 63 94 / 0.12);
+    color: #fda4af;
+}
+
+.chart-replay-availability[hidden],
+.chart-replay-note[hidden],
+[data-chart-replay-use-nearest][hidden] {
+    display: none !important;
+}

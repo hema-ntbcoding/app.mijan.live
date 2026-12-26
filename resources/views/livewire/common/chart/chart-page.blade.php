@@ -1281,6 +1281,14 @@
                                    class="h-9 w-full rounded-xl border border-slate-200 bg-slate-50 px-2.5 text-[11px] font-bold text-slate-700 outline-none focus:border-amber-500 focus:ring-2 focus:ring-amber-500/20 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100" />
                         </label>
 
+                        <div class="flex items-start gap-2">
+                            <p data-chart-replay-availability class="chart-replay-availability" role="status" aria-live="polite" hidden></p>
+                            <button type="button" data-chart-replay-use-nearest hidden
+                                    class="h-7 shrink-0 cursor-pointer rounded-lg border border-amber-300 bg-amber-50 px-2 text-[10px] font-bold text-amber-800 transition hover:bg-amber-100 dark:border-amber-500/40 dark:bg-amber-500/15 dark:text-amber-300">Use nearest</button>
+                        </div>
+
+                        <p data-chart-replay-type-note class="chart-replay-note" hidden></p>
+
                         <div class="flex flex-wrap items-center gap-1.5">
                             <button type="button" data-chart-replay-quick="oldest" class="h-7 rounded-lg border border-slate-200 bg-white px-2 text-[10px] font-bold text-slate-600 transition hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300">Oldest</button>
                             <button type="button" data-chart-replay-quick="1y" class="h-7 rounded-lg border border-slate-200 bg-white px-2 text-[10px] font-bold text-slate-600 transition hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300">1Y ago</button>
@@ -1290,13 +1298,13 @@
                         <p data-chart-replay-error class="hidden rounded-xl border border-rose-200 bg-rose-50 px-2.5 py-2 text-[10px] font-bold text-rose-700 dark:border-rose-500/30 dark:bg-rose-500/10 dark:text-rose-300" role="alert"></p>
 
                         <p class="text-[10px] leading-relaxed font-medium text-slate-400 dark:text-slate-500">
-                            Replay paused state me start hota hai. Play dabao ya Step se ek-ek 1m candle aage badho. Replay ke waqt timeframe badalne par bhi same replay time aur forming candle sync rahega.
+                            Replay paused state me start hota hai. Play dabao ya Step se ek-ek 1m candle aage badho. Replay Time candles par chalta hai — Ticks/Range ya Seconds par Start karte hi chart Time par switch ho jayega.
                         </p>
                     </div>
 
                     <x-slot:footer>
                         <button type="button" data-chart-replay-start
-                                class="flex h-9 w-full cursor-pointer items-center justify-center gap-1.5 rounded-xl bg-gradient-to-r from-amber-500 to-orange-600 text-[11px] font-black text-white shadow-md shadow-amber-500/20 transition hover:brightness-105">
+                                class="flex h-9 w-full cursor-pointer items-center justify-center gap-1.5 rounded-xl bg-gradient-to-r from-amber-500 to-orange-600 text-[11px] font-black text-white shadow-md shadow-amber-500/20 transition hover:brightness-105 disabled:cursor-not-allowed disabled:opacity-50">
                             <svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 4.5v15l14-7.5-14-7.5Z" /></svg>
                             Start replay at this candle
                         </button>

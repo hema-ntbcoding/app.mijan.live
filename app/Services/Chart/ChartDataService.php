@@ -1164,6 +1164,14 @@ class ChartDataService
                 ->where('symbol_id', $symbol->id)
                 ->where('timeframe', '1m')
                 ->max('time');
+            $previous = $max
+                ? MarketCandle::query()
+                    ->where('symbol_id', $symbol->id)
+                    ->where('timeframe', '1m')
+                    ->where('time', '<', $max)
+                    ->orderByDesc('time')
+                    ->value('time')
+                : null;
 
             $instrument = $this->instrumentPayload($symbol);
         } else {
@@ -1175,18 +1183,97 @@ class ChartDataService
 
             $min = ChartDatasetCandle::query()->where('chart_dataset_id', $dataset->id)->min('time');
             $max = ChartDatasetCandle::query()->where('chart_dataset_id', $dataset->id)->max('time');
+            $previous = $max
+                ? ChartDatasetCandle::query()
+                    ->where('chart_dataset_id', $dataset->id)
+                    ->where('time', '<', $max)
+                    ->orderByDesc('time')
+                    ->value('time')
+                : null;
             $instrument = $this->datasetPayload($dataset);
         }
 
         $minUtc = $min ? CarbonImmutable::parse((string) $min, 'UTC') : null;
         $maxUtc = $max ? CarbonImmutable::parse((string) $max, 'UTC') : null;
+        $previousUtc = $previous ? CarbonImmutable::parse((string) $previous, 'UTC') : null;
 
         return [
             'instrument' => $instrument,
             'min' => $minUtc?->getTimestamp(),
             'max' => $maxUtc?->getTimestamp(),
+            'previous' => $previousUtc?->getTimestamp(),
             'min_iso' => $minUtc?->toIso8601String(),
             'max_iso' => $maxUtc?->toIso8601String(),
+            'previous_iso' => $previousUtc?->toIso8601String(),
+        ];
+    }
+
+    /**
+     * Check whether replay has an exact 1m base candle at the selected date/time and expose the
+     * closest available neighbours so the UI can guide the user to a valid replay point.
+     *
+     * @return array<string, mixed>
+     */
+    public function replayAvailability(string $instrumentKey, CarbonInterface $asOf, ?User $user = null): array
+    {
+        [$type, $id] = $this->parseKey($instrumentKey);
+        $asOfUtc = CarbonImmutable::instance($asOf)->utc();
+        $timeString = $asOfUtc->format('Y-m-d H:i:s');
+
+        if ($type === 'symbol') {
+            $symbol = Symbol::with('source')->find($id);
+
+            if (! $symbol) {
+                throw new InvalidArgumentException("Unknown instrument [{$instrumentKey}].");
+            }
+
+            if ($symbol->market_type && ! in_array($symbol->market_type->value, $this->allowedMarketTypes($user), true)) {
+                throw new InvalidArgumentException("Unknown or inaccessible instrument [{$instrumentKey}].");
+            }
+
+            $base = fn () => MarketCandle::query()
+                ->where('symbol_id', $symbol->id)
+                ->where('timeframe', '1m');
+            $instrument = $this->instrumentPayload($symbol);
+        } else {
+            $dataset = $this->accessibleDatasets($user)->find($id);
+
+            if (! $dataset) {
+                throw new InvalidArgumentException("Unknown or inaccessible instrument [{$instrumentKey}].");
+            }
+
+            $base = fn () => ChartDatasetCandle::query()->where('chart_dataset_id', $dataset->id);
+            $instrument = $this->datasetPayload($dataset);
+        }
+
+        $minTime = $base()->min('time');
+        $maxTime = $base()->max('time');
+        $exact = $base()->where('time', $timeString)->exists();
+        $beforeTime = $base()->where('time', '<', $timeString)->orderByDesc('time')->value('time');
+        $afterTime = $base()->where('time', '>', $timeString)->orderBy('time')->value('time');
+
+        $minUtc = $minTime ? CarbonImmutable::parse((string) $minTime, 'UTC') : null;
+        $maxUtc = $maxTime ? CarbonImmutable::parse((string) $maxTime, 'UTC') : null;
+        $beforeUtc = $beforeTime ? CarbonImmutable::parse((string) $beforeTime, 'UTC') : null;
+        $afterUtc = $afterTime ? CarbonImmutable::parse((string) $afterTime, 'UTC') : null;
+        $inBounds = $minUtc !== null && $maxUtc !== null
+            && $asOfUtc->greaterThanOrEqualTo($minUtc)
+            && $asOfUtc->lessThanOrEqualTo($maxUtc);
+
+        return [
+            'instrument' => $instrument,
+            'at' => $asOfUtc->getTimestamp(),
+            'at_iso' => $asOfUtc->toIso8601String(),
+            'available' => $exact,
+            'in_bounds' => $inBounds,
+            'min' => $minUtc?->getTimestamp(),
+            'max' => $maxUtc?->getTimestamp(),
+            'min_iso' => $minUtc?->toIso8601String(),
+            'max_iso' => $maxUtc?->toIso8601String(),
+            'nearest_before' => $beforeUtc?->getTimestamp(),
+            'nearest_before_iso' => $beforeUtc?->toIso8601String(),
+            'nearest_after' => $afterUtc?->getTimestamp(),
+            'nearest_after_iso' => $afterUtc?->toIso8601String(),
         ];
     }
 

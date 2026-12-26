@@ -65,6 +65,18 @@ class ChartPageTest extends TestCase
         $this->assertStringContainsString("toggleAttribute('data-draw-dock-collapsed', !open)", $js);
     }
 
+    public function test_replay_availability_status_and_non_time_switch_are_wired(): void
+    {
+        $workspace = file_get_contents(resource_path('js/chart/workspace.js'));
+        $api = file_get_contents(resource_path('js/chart/api.js'));
+
+        $this->assertStringContainsString('fetchReplayAvailability', $api);
+        $this->assertStringContainsString('replayAvailabilityUrl', $workspace);
+        $this->assertStringContainsString('replayMissingDataMessage(availability)', $workspace);
+        $this->assertStringContainsString('data-chart-replay-use-nearest', $workspace);
+        $this->assertStringContainsString("this.timeframe = '1m';", $workspace);
+    }
+
     public function test_quote_pill_countdown_supports_time_tick_and_range_candles(): void
     {
         $quoteLayer = file_get_contents(resource_path('js/chart/quote-layer.js'));
@@ -268,6 +280,9 @@ class ChartPageTest extends TestCase
             ->assertSee('data-chart-timeframe-popup', false)
             ->assertSee('chart-timeframe-picker', false)
             ->assertSee('data-chart-tf-close', false)
+            ->assertSee('data-chart-replay-availability', false)
+            ->assertSee('data-chart-replay-use-nearest', false)
+            ->assertSee('data-chart-replay-type-note', false)
             ->assertSee('data-chart-timeframe-label>1 Minute</span>', false)
             ->assertSee('data-chart-tf-current class="text-emerald-700 dark:text-emerald-400">1 Minute</span>', false)
             ->assertSee('data-chart-tf-preset="1s"', false)

@@ -606,6 +606,10 @@ class ChartDataApiTest extends TestCase
             'as_of' => $start->addMinutes(10)->getTimestamp(),
             'limit' => 2,
         ];
+        $availability = [
+            ...$base,
+            'at' => $start->getTimestamp(),
+        ];
 
         $trader = User::factory()->create(['feature_access' => ['levels', 'replay']]);
 
@@ -618,6 +622,7 @@ class ChartDataApiTest extends TestCase
         $this->actingAs($trader)->getJson(route('chart.data.blocks', $base))->assertForbidden();
         $this->actingAs($trader)->getJson(route('chart.data.replay', $replay))->assertOk();
         $this->actingAs($trader)->getJson(route('chart.data.replay.bounds', $base))->assertOk();
+        $this->actingAs($trader)->getJson(route('chart.data.replay.availability', $availability))->assertOk();
 
         $trader->update(['feature_access' => ['fvg', 'blocks']]);
 
@@ -627,6 +632,7 @@ class ChartDataApiTest extends TestCase
         $this->actingAs($trader)->getJson(route('chart.data.blocks', $base))->assertOk();
         $this->actingAs($trader)->getJson(route('chart.data.replay', $replay))->assertForbidden();
         $this->actingAs($trader)->getJson(route('chart.data.replay.bounds', $base))->assertForbidden();
+        $this->actingAs($trader)->getJson(route('chart.data.replay.availability', $availability))->assertForbidden();
 
         $none = User::factory()->create(['feature_access' => []]);
 
@@ -644,6 +650,7 @@ class ChartDataApiTest extends TestCase
         $this->actingAs($admin)->getJson(route('chart.data.fvg', $base))->assertOk();
         $this->actingAs($admin)->getJson(route('chart.data.blocks', $base))->assertOk();
         $this->actingAs($admin)->getJson(route('chart.data.replay.bounds', $base))->assertOk();
+        $this->actingAs($admin)->getJson(route('chart.data.replay.availability', $availability))->assertOk();
     }
 
     public function test_market_access_with_no_allowed_types_returns_empty_chart_config(): void

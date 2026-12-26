@@ -16,6 +16,7 @@ class ChartPage extends CorePanelComponent
         $config['liveUrl'] = route('chart.data.live');
         $config['replayUrl'] = route('chart.data.replay');
         $config['replayBoundsUrl'] = route('chart.data.replay.bounds');
+        $config['replayAvailabilityUrl'] = route('chart.data.replay.availability');
         $config['searchUrl'] = route('chart.data.search');
         $config['drawingsUrl'] = route('chart.data.drawings.index');
         $config['aiChatUrl'] = route('ai.chat');

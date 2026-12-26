@@ -129,6 +129,30 @@ class ChartDataController extends Controller
         return response()->json($payload);
     }
 
+    public function replayAvailability(Request $request, ChartDataService $service): JsonResponse
+    {
+        $this->ensureFeature($request, SpecialFeature::Replay);
+
+        $data = $request->validate([
+            'instrument' => ['required', 'string', 'max:40'],
+            'at' => ['required'],
+        ]);
+
+        try {
+            $at = $this->parseTimestamp($data['at'] ?? null);
+
+            if (! $at) {
+                throw new InvalidArgumentException('Replay timestamp is required.');
+            }
+
+            $payload = $service->replayAvailability($data['instrument'], $at, $request->user());
+        } catch (InvalidArgumentException $e) {
+            throw ValidationException::withMessages(['at' => $e->getMessage()]);
+        }
+
+        return response()->json($payload);
+    }
+
     public function levels(Request $request, ChartDataService $service, SwingLevelsService $swingLevels): JsonResponse
     {
         $this->ensureFeature($request, SpecialFeature::Levels);
