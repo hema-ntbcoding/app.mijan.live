@@ -10,11 +10,11 @@ export const POSITION_MODES = ['points', 'percent', 'amount'];
 export const DEFAULT_POSITION_AMOUNT = 1000;
 export const DEFAULT_POSITION_QTY = 0.01;
 export const DEFAULT_POSITION_LEVERAGE = 500;
-export const DEFAULT_POSITION_STOP_POINTS = 250;
-export const DEFAULT_POSITION_TARGET_RR = 2;
+export const DEFAULT_POSITION_STOP_POINTS = 2;
+export const DEFAULT_POSITION_TARGET_POINTS = 4;
 export const MAX_POSITION_LEVERAGE = 1000;
 
-/** Instrument points (ticks) → price distance: 250 points on a 3-digit symbol = 0.250 price. */
+/** Instrument points (ticks) → price distance: 2500 points on a 3-digit symbol = 2.500 price. */
 export function pointsToPriceDistance(points, digits = 0) {
     const value = Number(points);
 
@@ -25,7 +25,7 @@ export function pointsToPriceDistance(points, digits = 0) {
     return value / Math.pow(10, Math.max(0, Number(digits) || 0));
 }
 
-/** Price distance → instrument points (ticks): 0.250 price on a 3-digit symbol = 250 points. */
+/** Price distance → instrument points (ticks): 2.500 price on a 3-digit symbol = 2500 points. */
 export function priceDistanceToPoints(distance, digits = 0) {
     const value = Number(distance);
 
