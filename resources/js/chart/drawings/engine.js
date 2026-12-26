@@ -1,5 +1,9 @@
 import { createDrawing, createDrawingsBatch, deleteDrawing, deleteDrawingsBatch, fetchDrawings, updateDrawing } from '../api';
 import { paintBlockZones } from '../indicators/block-zones';
+
+function isDrawingLocked(drawing) {
+    return drawing?.settings?.locked === true;
+}
 import { paintFvgZones } from '../indicators/fvg-zones';
 import { paintSwingLevels } from '../indicators/swing-levels';
 import { distance, distanceToSegment, pointInEllipse, pointInRect, pointInRectBox, pointToPolyline } from './geometry';
@@ -339,6 +343,7 @@ export class DrawingEngine {
             selectedScope: selected ? (selected.timeframe ? 'timeframe' : 'all') : null,
             selectedTimeframe: selected?.timeframe || null,
             selectedTool: selected?.tool || null,
+            selectedLocked: selected ? isDrawingLocked(selected) : false,
             count: this.drawings.length,
             canClear: this.drawings.length > 0,
         };
@@ -554,7 +559,7 @@ export class DrawingEngine {
 
         const selected = this.selected;
 
-        if (selected && this.isVisible(selected)) {
+        if (selected && this.isVisible(selected) && !isDrawingLocked(selected)) {
             paintHandles(ctx, selected, env);
         }
 
@@ -771,7 +776,7 @@ export class DrawingEngine {
     hitTestAt(x, y, tol, handleTol) {
         const selected = this.selected;
 
-        if (selected && this.isVisible(selected)) {
+        if (selected && this.isVisible(selected) && !isDrawingLocked(selected)) {
             const points = projectPoints(selected.points, this.mapper);
 
             if (points) {
@@ -867,6 +872,10 @@ export class DrawingEngine {
      * Contextual cursor for a drawing body: axis lines resize on one axis, other shapes can be grabbed.
      */
     bodyCursor(drawing, dragging = false) {
+        if (isDrawingLocked(drawing)) {
+            return 'pointer';
+        }
+
         if (drawing?.tool === 'horizontal_line') {
             return 'ns-resize';
         }
@@ -884,7 +893,7 @@ export class DrawingEngine {
      * and free-moving handles (positions, brush ends, text) use move.
      */
     handleCursor(drawing, handleIndex) {
-        if (!drawing) {
+        if (!drawing || isDrawingLocked(drawing)) {
             return 'pointer';
         }
 
@@ -1140,6 +1149,14 @@ export class DrawingEngine {
         const drawing = this.findDrawing(hit.id);
 
         if (!drawing) {
+            return;
+        }
+
+        if (isDrawingLocked(drawing)) {
+            this.host.notify?.('Drawing locked hai — pehle unlock karo.');
+            this.redraw();
+            this.emit();
+
             return;
         }
 
@@ -1827,6 +1844,14 @@ export class DrawingEngine {
 
         this.selectedId = drawing.id;
 
+        if (isDrawingLocked(drawing)) {
+            this.host.notify?.('Drawing locked hai — pehle unlock karo.');
+            this.redraw();
+            this.emit();
+
+            return;
+        }
+
         if (drawing.tool !== 'text') {
             this.redraw();
             this.emit();
@@ -1892,6 +1917,12 @@ export class DrawingEngine {
 
         if (editor.drawing) {
             const drawing = this.findDrawing(editor.drawing.id) || editor.drawing;
+
+            if (isDrawingLocked(drawing)) {
+                this.redraw();
+
+                return;
+            }
 
             if (text === (drawing.settings?.text || '')) {
                 this.redraw();
@@ -2135,6 +2166,12 @@ export class DrawingEngine {
             return;
         }
 
+        if (isDrawingLocked(drawing)) {
+            this.host.notify?.('Drawing locked hai — delete se pehle unlock karo.');
+
+            return;
+        }
+
         this.removeDrawing(drawing, true);
     }
 
@@ -2150,7 +2187,10 @@ export class DrawingEngine {
         this.cancelDrag();
         this.settingsPreview = null;
 
-        return this.createDrawing(drawing.tool, this.duplicatePoints(drawing.points), { ...drawing.settings }, {
+        const settings = { ...(drawing.settings || {}) };
+        delete settings.locked;
+
+        return this.createDrawing(drawing.tool, this.duplicatePoints(drawing.points), settings, {
             timeframe: drawing.timeframe,
             source: 'user',
             group_id: null,
@@ -2252,10 +2292,33 @@ export class DrawingEngine {
      * Live preview while dragging a control (e.g. the font-size slider): repaint only,
      * keep the pre-edit snapshot so the final commit records a single undo step.
      */
+    toggleSelectedLock() {
+        const drawing = this.selected;
+
+        if (!drawing) {
+            return null;
+        }
+
+        this.cancelDrag();
+        this.settingsPreview = null;
+        const before = cloneDrawing(drawing);
+        const locked = !isDrawingLocked(drawing);
+
+        drawing.settings = { ...(drawing.settings || {}), locked };
+
+        this.pushAction({ type: 'update', id: drawing.id, before, after: cloneDrawing(drawing) });
+        this.redraw();
+        this.emit();
+        this.persistUpdate(drawing);
+        this.host.notify?.(locked ? 'Drawing locked · position fixed' : 'Drawing unlocked · ab move/edit kar sakte ho');
+
+        return locked;
+    }
+
     previewSelectedSettings(patch) {
         const drawing = this.selected;
 
-        if (!drawing || !patch) {
+        if (!drawing || !patch || isDrawingLocked(drawing)) {
             return;
         }
 
@@ -2274,7 +2337,7 @@ export class DrawingEngine {
     applySelectedSettings(patch, { preview = false } = {}) {
         const drawing = this.selected;
 
-        if (!drawing || !patch) {
+        if (!drawing || !patch || isDrawingLocked(drawing)) {
             return;
         }
 
@@ -2312,7 +2375,7 @@ export class DrawingEngine {
         const drawing = this.selected;
         const point = drawing?.points?.[index];
 
-        if (!drawing || !point || !patch) {
+        if (!drawing || !point || !patch || isDrawingLocked(drawing)) {
             return false;
         }
 
@@ -2371,6 +2434,13 @@ export class DrawingEngine {
             return;
         }
 
+        if (isDrawingLocked(drawing)) {
+            drawing.settings = { ...(preview.before.settings || {}) };
+            this.redraw();
+
+            return;
+        }
+
         this.recordSettingsChange(drawing, preview.before);
         this.redraw();
         this.emit();
@@ -2380,7 +2450,7 @@ export class DrawingEngine {
     resetSelectedSettings() {
         const drawing = this.selected;
 
-        if (!drawing) {
+        if (!drawing || isDrawingLocked(drawing)) {
             return;
         }
 

@@ -300,6 +300,7 @@ export class ChartWorkspace {
         this.textEditorEl = root.querySelector('[data-chart-text-editor]');
         this.quickEditBar = root.querySelector('[data-chart-quick-edit]');
         this.quickEditPropsBtn = root.querySelector('[data-chart-quick-edit-properties]');
+        this.quickEditLockBtn = root.querySelector('[data-chart-quick-edit-lock]');
         this.quickEditDuplicateBtn = root.querySelector('[data-chart-quick-edit-duplicate]');
         this.quickEditDeleteBtn = root.querySelector('[data-chart-quick-edit-delete]');
         this.quickEditRect = null;
@@ -4829,6 +4830,7 @@ export class ChartWorkspace {
         this.deleteBtn?.addEventListener('click', () => this.engine.deleteAll());
         this.propsBtn?.addEventListener('click', () => this.openDrawingProperties());
         this.quickEditPropsBtn?.addEventListener('click', () => this.openDrawingProperties());
+        this.quickEditLockBtn?.addEventListener('click', () => this.engine?.toggleSelectedLock());
         this.quickEditDuplicateBtn?.addEventListener('click', () => this.engine?.duplicateSelected());
         this.quickEditDeleteBtn?.addEventListener('click', () => this.engine?.deleteSelected());
         this.scopeBtn?.addEventListener('click', () => this.engine.toggleScope());
@@ -4961,8 +4963,36 @@ export class ChartWorkspace {
         }
 
         if (this.propsBtn) {
-            this.propsBtn.disabled = !state.hasSelection;
-            this.propsBtn.title = state.hasSelection ? 'Drawing properties' : 'Select a drawing to edit its properties';
+            const locked = state.hasSelection === true && state.selectedLocked === true;
+            this.propsBtn.disabled = !state.hasSelection || locked;
+            this.propsBtn.title = locked ? 'Unlock drawing to edit its properties' : state.hasSelection ? 'Drawing properties' : 'Select a drawing to edit its properties';
+        }
+
+        if (this.quickEditLockBtn) {
+            const locked = state.hasSelection === true && state.selectedLocked === true;
+            this.quickEditLockBtn.disabled = !state.hasSelection;
+            this.quickEditLockBtn.classList.toggle('is-locked', locked);
+            this.quickEditLockBtn.setAttribute('aria-pressed', locked ? 'true' : 'false');
+            const lockLabel = locked ? 'Unlock drawing position' : 'Lock drawing position';
+            this.quickEditLockBtn.title = state.hasSelection ? lockLabel : 'Select a drawing to lock its position';
+            this.quickEditLockBtn.setAttribute('aria-label', lockLabel);
+        }
+
+        if (this.quickEditPropsBtn) {
+            const locked = state.hasSelection === true && state.selectedLocked === true;
+            this.quickEditPropsBtn.disabled = !state.hasSelection || locked;
+            this.quickEditPropsBtn.title = locked ? 'Unlock drawing to edit settings' : 'Edit drawing settings';
+        }
+
+        if (this.quickEditDuplicateBtn) {
+            this.quickEditDuplicateBtn.disabled = !state.hasSelection;
+            this.quickEditDuplicateBtn.title = state.hasSelection ? 'Duplicate drawing (copy is unlocked)' : 'Select a drawing to duplicate';
+        }
+
+        if (this.quickEditDeleteBtn) {
+            const locked = state.hasSelection === true && state.selectedLocked === true;
+            this.quickEditDeleteBtn.disabled = !state.hasSelection || locked;
+            this.quickEditDeleteBtn.title = locked ? 'Unlock drawing to delete' : 'Delete drawing';
         }
 
         if (this.propsOpen) {
@@ -5183,6 +5213,15 @@ export class ChartWorkspace {
             titleRow.append(aiBadge);
         }
 
+        if (drawing.settings?.locked === true) {
+            const lockBadge = document.createElement('span');
+            lockBadge.className = 'chart-drawings-lock';
+            lockBadge.title = 'Locked in place';
+            lockBadge.setAttribute('aria-label', 'Locked in place');
+            lockBadge.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="10.5" width="14" height="10" rx="2.2" /><path d="M8.5 10.5V7.8a3.5 3.5 0 0 1 7 0v2.7" /></svg>';
+            titleRow.append(lockBadge);
+        }
+
         if (drawing.timeframe) {
             const tfBadge = document.createElement('span');
             tfBadge.className = 'chart-drawings-tf';
@@ -5208,7 +5247,8 @@ export class ChartWorkspace {
         remove.className = 'chart-drawings-row-delete';
         remove.dataset.chartDrawingDelete = String(drawing.id);
         remove.setAttribute('aria-label', `Delete ${this.drawingListTitle(drawing)}`);
-        remove.title = 'Delete drawing';
+        remove.title = drawing.settings?.locked === true ? 'Unlock drawing to delete' : 'Delete drawing';
+        remove.disabled = drawing.settings?.locked === true;
         remove.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16" /><path d="M9 7V4.5h6V7" /><path d="M6.5 7l.9 12.5h9.2L17.5 7" /><path d="M10 11v5M14 11v5" /></svg>';
 
         row.append(main, remove);
@@ -5335,6 +5375,13 @@ export class ChartWorkspace {
         const drawing = this.engine.findDrawing(id);
 
         if (!drawing) {
+            this.syncDrawingsList();
+
+            return;
+        }
+
+        if (drawing.settings?.locked === true) {
+            this.showDrawToast('Drawing locked hai — delete se pehle unlock karo.');
             this.syncDrawingsList();
 
             return;
@@ -6677,7 +6724,15 @@ export class ChartWorkspace {
     }
 
     openDrawingProperties() {
-        if (!this.engine?.selected || !this.propEls?.popupEl) {
+        const drawing = this.engine?.selected;
+
+        if (!drawing || !this.propEls?.popupEl) {
+            return;
+        }
+
+        if (drawing.settings?.locked === true) {
+            this.showDrawToast('Drawing locked hai — pehle unlock karo.');
+
             return;
         }
 

@@ -3915,3 +3915,50 @@ html[data-draw-dock-collapsed] [data-chart-dock-expand-icon] {
         bottom: calc(max(12px, env(safe-area-inset-bottom)) + 70px);
     }
 }
+
+/* Drawing lock — quick actions + drawings list */
+.chart-quick-edit button:disabled {
+    opacity: 0.35;
+    cursor: not-allowed;
+}
+
+.chart-quick-edit button:disabled:hover {
+    background: transparent;
+    color: inherit;
+}
+
+.chart-quick-edit [data-chart-quick-edit-lock].is-locked {
+    color: #b45309;
+    background: rgb(245 158 11 / 0.16);
+    box-shadow: inset 0 0 0 1px rgb(245 158 11 / 0.38);
+}
+
+.dark .chart-quick-edit [data-chart-quick-edit-lock].is-locked {
+    color: #fbbf24;
+    background: rgb(245 158 11 / 0.18);
+    box-shadow: inset 0 0 0 1px rgb(245 158 11 / 0.4);
+}
+
+.chart-drawings-lock {
+    flex: 0 0 auto;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 1.05rem;
+    height: 1.05rem;
+    border-radius: 999px;
+    color: #b45309;
+    background: rgb(245 158 11 / 0.14);
+    box-shadow: inset 0 0 0 1px rgb(245 158 11 / 0.28);
+}
+
+.dark .chart-drawings-lock {
+    color: #fbbf24;
+    background: rgb(245 158 11 / 0.18);
+    box-shadow: inset 0 0 0 1px rgb(245 158 11 / 0.32);
+}
+
+.chart-drawings-lock svg {
+    width: 0.65rem;
+    height: 0.65rem;
+}

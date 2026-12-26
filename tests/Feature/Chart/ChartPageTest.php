@@ -80,6 +80,8 @@ class ChartPageTest extends TestCase
             ->assertSee('aria-label="Refresh — hold 3 seconds for hard reset"', false)
             ->assertSee('data-chart-quick-edit', false)
             ->assertSee('data-chart-quick-edit-properties', false)
+            ->assertSee('data-chart-quick-edit-lock', false)
+            ->assertSee('aria-label="Lock drawing position"', false)
             ->assertSee('data-chart-quick-edit-duplicate', false)
             ->assertSee('data-chart-quick-edit-delete', false)
             ->assertSee('aria-label="Edit drawing settings"', false)

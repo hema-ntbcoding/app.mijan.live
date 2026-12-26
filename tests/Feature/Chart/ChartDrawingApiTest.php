@@ -195,6 +195,30 @@ class ChartDrawingApiTest extends TestCase
             ->assertJsonPath('drawing.settings.fill', false);
     }
 
+    public function test_drawing_lock_flag_is_validated_and_persisted_for_any_tool(): void
+    {
+        $created = $this->actingAs($this->trader)->postJson(route('chart.data.drawings.store'), $this->payload([
+            'settings' => ['color' => '#3b82f6', 'width' => 2, 'locked' => true],
+        ]));
+
+        $created->assertCreated()
+            ->assertJsonPath('drawing.settings.locked', true)
+            ->assertJsonPath('drawing.settings.color', '#3b82f6');
+
+        $id = $created->json('drawing.id');
+
+        $this->actingAs($this->trader)
+            ->putJson(route('chart.data.drawings.update', $id), ['settings' => ['locked' => false]])
+            ->assertOk()
+            ->assertJsonPath('drawing.settings.locked', false)
+            ->assertJsonPath('drawing.settings.color', '#3b82f6');
+
+        $this->actingAs($this->trader)
+            ->putJson(route('chart.data.drawings.update', $id), ['settings' => ['locked' => 'maybe']])
+            ->assertStatus(422)
+            ->assertJsonValidationErrors('settings.locked');
+    }
+
     public function test_rectangle_extend_and_price_label_settings_are_validated_and_persisted(): void
     {
         $id = $this->actingAs($this->trader)
