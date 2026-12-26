@@ -77,6 +77,21 @@ class ChartPageTest extends TestCase
         $this->assertStringContainsString("this.timeframe = '1m';", $workspace);
     }
 
+    public function test_custom_ticks_and_range_size_builders_are_wired(): void
+    {
+        $picker = file_get_contents(resource_path('js/chart/timeframe-picker.js'));
+        $workspace = file_get_contents(resource_path('js/chart/workspace.js'));
+
+        $this->assertStringContainsString('TICKS_STORAGE_KEY', $picker);
+        $this->assertStringContainsString('RANGE_STORAGE_KEY', $picker);
+        $this->assertStringContainsString('applyCustomTicks()', $picker);
+        $this->assertStringContainsString('applyCustomRange()', $picker);
+        $this->assertStringContainsString('rangeLimits()', $picker);
+        $this->assertStringContainsString('renderSavedTicks()', $picker);
+        $this->assertStringContainsString('renderSavedRange()', $picker);
+        $this->assertStringContainsString('instrument: this.instrument', $workspace);
+    }
+
     public function test_millisecond_replay_support_is_wired_for_ticks_and_range(): void
     {
         $workspace = file_get_contents(resource_path('js/chart/workspace.js'));
@@ -342,6 +357,14 @@ class ChartPageTest extends TestCase
             ->assertSee('data-chart-candle-value="100"', false)
             ->assertSee('data-chart-candle-multiplier="0.5"', false)
             ->assertSee('data-chart-range-base', false)
+            ->assertSee('data-chart-ticks-custom-input', false)
+            ->assertSee('data-chart-ticks-custom-apply', false)
+            ->assertSee('data-chart-ticks-custom-error', false)
+            ->assertSee('data-chart-ticks-saved', false)
+            ->assertSee('data-chart-range-custom-input', false)
+            ->assertSee('data-chart-range-custom-apply', false)
+            ->assertSee('data-chart-range-custom-error', false)
+            ->assertSee('data-chart-range-saved', false)
             ->assertSee('data-chart-tf-amount', false)
             ->assertSee('data-chart-tf-unit', false)
             ->assertSee('name="chart-tf-unit"', false)

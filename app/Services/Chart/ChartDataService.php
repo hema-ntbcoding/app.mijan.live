@@ -140,6 +140,8 @@ class ChartDataService
     protected function candleTypeConfig(): array
     {
         $config = (array) config('market.candle_types', []);
+        $rangeMinMultiplier = max(0.01, (float) ($config['range']['min_multiplier'] ?? 0.25));
+        $rangeMaxMultiplier = max($rangeMinMultiplier, (float) ($config['range']['max_multiplier'] ?? 50));
 
         return [
             'default' => 'time',
@@ -155,6 +157,8 @@ class ChartDataService
                 'enabled' => (bool) ($config['range']['enabled'] ?? true),
                 'presets' => array_values(array_map('floatval', (array) ($config['range']['presets'] ?? [0.5, 1, 2, 5, 10]))),
                 'price_factor' => (float) ($config['range']['price_factor'] ?? 0.00025),
+                'min_multiplier' => $rangeMinMultiplier,
+                'max_multiplier' => $rangeMaxMultiplier,
             ],
         ];
     }

@@ -1629,6 +1629,24 @@
                                     @endforeach
                                 </div>
                             </section>
+
+                            <section class="chart-tf-section">
+                                <p class="chart-tf-label">Your custom</p>
+                                <div data-chart-ticks-saved-wrap class="hidden" hidden>
+                                    <div data-chart-ticks-saved class="chart-tf-saved-list"></div>
+                                </div>
+                                <p data-chart-ticks-saved-empty class="chart-tf-empty">No saved custom tick sizes yet — create one below.</p>
+                            </section>
+
+                            <section class="chart-tf-section chart-tf-custom">
+                                <p class="chart-tf-label">Custom ticks</p>
+                                <p class="chart-tf-hint">Apne hisaab se ticks per candle set karo — allowed <span data-chart-ticks-custom-limits class="font-bold text-emerald-700 dark:text-emerald-400">—</span>. Saved values next time ke liye yahin rehte hain.</p>
+                                <div class="chart-tf-custom-row chart-tf-custom-row--single">
+                                    <input data-chart-ticks-custom-input type="number" inputmode="numeric" min="5" max="5000" step="1" placeholder="e.g. 75" autocomplete="off" aria-label="Custom ticks per candle" class="chart-tf-input" />
+                                    <button type="button" data-chart-ticks-custom-apply class="chart-tf-apply">Set</button>
+                                </div>
+                                <p data-chart-ticks-custom-error class="chart-tf-error" role="alert" aria-live="polite"></p>
+                            </section>
                         </div>
 
                         <div class="chart-candle-panel" data-chart-candle-panel="range" hidden>
@@ -1640,6 +1658,24 @@
                                         <button type="button" data-chart-candle-size="range" data-chart-candle-multiplier="{{ $multiplier }}" aria-pressed="false" class="chart-tf-preset chart-candle-size-preset">{{ number_format($multiplier, 2) }}×</button>
                                     @endforeach
                                 </div>
+                            </section>
+
+                            <section class="chart-tf-section">
+                                <p class="chart-tf-label">Your custom</p>
+                                <div data-chart-range-saved-wrap class="hidden" hidden>
+                                    <div data-chart-range-saved class="chart-tf-saved-list"></div>
+                                </div>
+                                <p data-chart-range-saved-empty class="chart-tf-empty">No saved custom range sizes for this symbol yet — create one below.</p>
+                            </section>
+
+                            <section class="chart-tf-section chart-tf-custom">
+                                <p class="chart-tf-label">Custom range size</p>
+                                <p class="chart-tf-hint">Apni price distance (range) set karo — allowed <span data-chart-range-custom-limits class="font-bold text-emerald-700 dark:text-emerald-400">—</span> for this symbol. Saved values per symbol rehte hain.</p>
+                                <div class="chart-tf-custom-row chart-tf-custom-row--single">
+                                    <input data-chart-range-custom-input type="number" inputmode="decimal" step="any" placeholder="e.g. 1.500" autocomplete="off" aria-label="Custom range size" class="chart-tf-input" />
+                                    <button type="button" data-chart-range-custom-apply class="chart-tf-apply">Set</button>
+                                </div>
+                                <p data-chart-range-custom-error class="chart-tf-error" role="alert" aria-live="polite"></p>
                             </section>
                         </div>
                     </div>

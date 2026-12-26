@@ -661,6 +661,7 @@ export class ChartWorkspace {
             candleTypes: this.config.candle_types || {},
             digits: this.digits,
             price: this.referencePrice(),
+            instrument: this.instrument,
             onSelect: (token) => this.selectTimeframe(token),
             onCandleTypeSelect: (type, size) => this.selectCandleType(type, size),
         });
@@ -1980,6 +1981,7 @@ export class ChartWorkspace {
             candleSize: this.candleSize,
             digits: this.digits,
             price: this.referencePrice(),
+            instrument: this.instrument,
         });
         this.chart?.applyOptions({ timeScale: { secondsVisible: this.isSecondsTimeframe() || this.isMicroCandleType() } });
         this.magicPrompt?.syncContext();

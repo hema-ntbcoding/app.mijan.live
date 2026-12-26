@@ -2061,6 +2061,12 @@ html[data-draw-dock-collapsed] [data-chart-dock-expand-icon] {
     gap: 0.35rem;
 }
 
+.chart-tf-custom-row--single .chart-tf-input {
+    flex: 1;
+    width: auto;
+    min-width: 0;
+}
+
 .chart-tf-input {
     width: 4.75rem;
     flex-shrink: 0;

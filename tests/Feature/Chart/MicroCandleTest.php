@@ -161,7 +161,63 @@ class MicroCandleTest extends TestCase
         $this->assertSame(100, $config['candle_types']['ticks']['default']);
         $this->assertSame([5, 10, 25, 50, 100, 250, 500, 1000, 2000], $config['candle_types']['ticks']['presets']);
         $this->assertSame(5, $config['candle_types']['ticks']['min']);
+        $this->assertSame(5000, $config['candle_types']['ticks']['max']);
         $this->assertContains(1.0, $config['candle_types']['range']['presets']);
+        $this->assertSame(0.25, (float) $config['candle_types']['range']['min_multiplier']);
+        $this->assertSame(50.0, (float) $config['candle_types']['range']['max_multiplier']);
+    }
+
+    public function test_custom_tick_count_builds_bars_within_configured_limits(): void
+    {
+        $symbol = $this->gold();
+        $baseMs = CarbonImmutable::parse('2026-12-23 12:00:00', 'UTC')->getTimestamp() * 1000;
+        $prices = [];
+
+        for ($i = 0; $i < 12; $i++) {
+            $prices[] = 100 + $i * 0.1;
+        }
+
+        $this->storePrices($symbol, $baseMs, $prices);
+
+        $response = $this->actingAs($this->trader)->getJson(route('chart.data.candles', [
+            'instrument' => 'symbol:'.$symbol->id,
+            'timeframe' => '1m',
+            'limit' => 10,
+            'candle_type' => 'ticks',
+            'candle_size' => 7,
+        ]))->assertOk()
+            ->assertJsonPath('candle_type', 'ticks')
+            ->assertJsonPath('candle_size', 7);
+
+        $candles = $response->json('candles');
+        $this->assertCount(2, $candles);
+        $this->assertSame(7, (int) $candles[0]['volume']);
+        $this->assertSame(5, (int) $candles[1]['volume']);
+    }
+
+    public function test_custom_range_size_builds_bars_within_configured_limits(): void
+    {
+        $symbol = $this->gold();
+        $baseMs = CarbonImmutable::parse('2026-12-23 12:00:00', 'UTC')->getTimestamp() * 1000;
+        $this->storePrices($symbol, $baseMs, [100.0, 100.5, 101.2, 101.0, 100.3, 100.8]);
+
+        $response = $this->actingAs($this->trader)->getJson(route('chart.data.candles', [
+            'instrument' => 'symbol:'.$symbol->id,
+            'timeframe' => '1m',
+            'limit' => 10,
+            'candle_type' => 'range',
+            'candle_size' => 0.6,
+        ]))->assertOk()
+            ->assertJsonPath('candle_type', 'range');
+
+        $this->assertSame(0.6, (float) $response->json('candle_size'));
+        $candles = $response->json('candles');
+        $this->assertCount(3, $candles);
+        $this->assertSame(3, (int) $candles[0]['volume']);
+        $this->assertSame(101.2, (float) $candles[0]['close']);
+        $this->assertSame(2, (int) $candles[1]['volume']);
+        $this->assertSame(100.3, (float) $candles[1]['close']);
+        $this->assertSame(1, (int) $candles[2]['volume']);
     }
 
     public function test_five_tick_preset_builds_valid_bars(): void
