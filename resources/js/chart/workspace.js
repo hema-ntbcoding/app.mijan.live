@@ -8583,11 +8583,11 @@ export class ChartWorkspace {
         });
 
         if (els.slValueEl && document.activeElement !== els.slValueEl) {
-            els.slValueEl.value = this.formatPositionValue(valueFromDistance(m.risk, m.slMode, m.entryPrice, m.qty, this.digits), m.slMode);
+            els.slValueEl.value = this.formatPositionValue(valueFromDistance(m.risk, m.slMode, m.entryPrice, m.qty), m.slMode);
         }
 
         if (els.tpValueEl && document.activeElement !== els.tpValueEl) {
-            els.tpValueEl.value = this.formatPositionValue(valueFromDistance(m.reward, m.tpMode, m.entryPrice, m.qty, this.digits), m.tpMode);
+            els.tpValueEl.value = this.formatPositionValue(valueFromDistance(m.reward, m.tpMode, m.entryPrice, m.qty), m.tpMode);
         }
 
         if (els.slHintEl) {
@@ -8730,10 +8730,10 @@ export class ChartWorkspace {
         }
 
         const mode = which === 'stop' ? m.slMode : m.tpMode;
-        const distance = distanceFromValue(input.value, mode, m.entryPrice, m.qty, this.digits);
+        const distance = distanceFromValue(input.value, mode, m.entryPrice, m.qty);
         const display = (metrics) =>
             this.formatPositionValue(
-                valueFromDistance(which === 'stop' ? metrics.risk : metrics.reward, mode, metrics.entryPrice, metrics.qty, this.digits),
+                valueFromDistance(which === 'stop' ? metrics.risk : metrics.reward, mode, metrics.entryPrice, metrics.qty),
                 mode
             );
 

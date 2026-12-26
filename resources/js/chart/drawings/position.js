@@ -14,28 +14,6 @@ export const DEFAULT_POSITION_STOP_POINTS = 2;
 export const DEFAULT_POSITION_TARGET_POINTS = 4;
 export const MAX_POSITION_LEVERAGE = 1000;
 
-/** Instrument points (ticks) → price distance: 2500 points on a 3-digit symbol = 2.500 price. */
-export function pointsToPriceDistance(points, digits = 0) {
-    const value = Number(points);
-
-    if (!Number.isFinite(value) || value <= 0) {
-        return 0;
-    }
-
-    return value / Math.pow(10, Math.max(0, Number(digits) || 0));
-}
-
-/** Price distance → instrument points (ticks): 2.500 price on a 3-digit symbol = 2500 points. */
-export function priceDistanceToPoints(distance, digits = 0) {
-    const value = Number(distance);
-
-    if (!Number.isFinite(value)) {
-        return 0;
-    }
-
-    return value * Math.pow(10, Math.max(0, Number(digits) || 0));
-}
-
 export function isPositionToolName(tool) {
     return tool === 'long_position' || tool === 'short_position';
 }
@@ -129,7 +107,7 @@ export function positionMetrics(tool, points, settings = {}) {
 /**
  * Convert a value typed in the given unit into a price distance (null when invalid).
  */
-export function distanceFromValue(value, mode, entryPrice, qty, digits = 0) {
+export function distanceFromValue(value, mode, entryPrice, qty) {
     const v = Number(value);
 
     if (!Number.isFinite(v) || v <= 0 || !(entryPrice > 0)) {
@@ -137,7 +115,7 @@ export function distanceFromValue(value, mode, entryPrice, qty, digits = 0) {
     }
 
     if (mode === 'points') {
-        return pointsToPriceDistance(v, digits);
+        return v;
     }
 
     if (mode === 'percent') {
@@ -154,13 +132,13 @@ export function distanceFromValue(value, mode, entryPrice, qty, digits = 0) {
 /**
  * Convert a price distance into the given unit for display / editing.
  */
-export function valueFromDistance(distance, mode, entryPrice, qty, digits = 0) {
+export function valueFromDistance(distance, mode, entryPrice, qty) {
     if (!Number.isFinite(distance) || !(entryPrice > 0)) {
         return 0;
     }
 
     if (mode === 'points') {
-        return priceDistanceToPoints(distance, digits);
+        return distance;
     }
 
     if (mode === 'percent') {

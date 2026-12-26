@@ -17,7 +17,6 @@ import {
     DEFAULT_POSITION_STOP_POINTS,
     DEFAULT_POSITION_TARGET_POINTS,
     isPositionToolName,
-    pointsToPriceDistance,
     positionMetrics,
 } from './position';
 import {
@@ -453,8 +452,9 @@ export class DrawingEngine {
     }
 
     /**
-     * Builds a ready-to-trade position around the clicked entry: default stop 2 and
-     * target 4 instrument points (1:2 risk/reward), both sharing the right edge.
+     * Builds a ready-to-trade position around the clicked entry: default stop 2.000
+     * price below/above entry and target 4.000 price the other way (1:2 risk/reward),
+     * both sharing the right edge.
      */
     buildPositionAt(tool, x, y, anchor = null) {
         const entry = anchor || this.toData(x, y);
@@ -466,10 +466,9 @@ export class DrawingEngine {
         const pane = this.paneSize || { width: 0, height: 0 };
         const width = pane.width || 0;
         const dir = tool === 'long_position' ? 1 : -1;
-        const digits = Math.max(0, Number(this.host.getDigits?.() ?? 2) || 0);
         const decimals = this.priceDecimals();
-        const risk = pointsToPriceDistance(DEFAULT_POSITION_STOP_POINTS, digits);
-        const reward = pointsToPriceDistance(DEFAULT_POSITION_TARGET_POINTS, digits);
+        const risk = DEFAULT_POSITION_STOP_POINTS;
+        const reward = DEFAULT_POSITION_TARGET_POINTS;
         const edgeX = x + (x + 104 <= Math.max(width, 120) - 6 ? 104 : -104);
         const edge = this.toData(edgeX, y);
 
