@@ -65,6 +65,30 @@ class ChartPageTest extends TestCase
         $this->assertStringContainsString("toggleAttribute('data-draw-dock-collapsed', !open)", $js);
     }
 
+    public function test_replay_snapshot_enables_lazy_older_history_loading(): void
+    {
+        $js = file_get_contents(resource_path('js/chart/workspace.js'));
+
+        $snapshotStart = strpos($js, 'async loadReplaySnapshot(');
+        $snapshotEnd = strpos($js, 'playReplay()', $snapshotStart);
+        $this->assertNotFalse($snapshotStart);
+        $this->assertNotFalse($snapshotEnd);
+
+        $snapshot = substr($js, $snapshotStart, $snapshotEnd - $snapshotStart);
+        $this->assertStringContainsString('this.viewportReady = true;', $snapshot);
+        $this->assertStringContainsString('this.maybePrefetchHistory();', $snapshot);
+
+        $olderStart = strpos($js, 'async loadOlder()');
+        $olderEnd = strpos($js, 'async loadNewer()', $olderStart);
+        $this->assertNotFalse($olderStart);
+        $this->assertNotFalse($olderEnd);
+
+        $older = substr($js, $olderStart, $olderEnd - $olderStart);
+        $this->assertStringContainsString('fetchReplay(this.replayUrl', $older);
+        $this->assertStringContainsString('asOf: this.replayState.cursor', $older);
+        $this->assertStringContainsString('before: oldest', $older);
+    }
+
     public function test_trader_can_open_the_chart_page_with_embedded_config(): void
     {
         $trader = User::factory()->create(['role' => 'trader']);

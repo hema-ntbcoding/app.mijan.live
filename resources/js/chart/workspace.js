@@ -3192,6 +3192,17 @@ export class ChartWorkspace {
                 this.startReplayUiTimer();
             }
 
+            // Enable lazy older-history loading for replay too (same viewport gate as live loadInitial).
+            window.requestAnimationFrame(() => {
+                if (seq !== this.requestSeq || this.destroyed) {
+                    return;
+                }
+
+                this.gapTrackingReady = true;
+                this.viewportReady = true;
+                this.maybePrefetchHistory();
+            });
+
             return payload;
         } catch (error) {
             if (error.name === 'AbortError' || seq !== this.requestSeq) {
