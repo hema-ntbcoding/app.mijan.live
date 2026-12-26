@@ -65,6 +65,19 @@ class ChartPageTest extends TestCase
         $this->assertStringContainsString("toggleAttribute('data-draw-dock-collapsed', !open)", $js);
     }
 
+    public function test_quote_pill_countdown_supports_time_tick_and_range_candles(): void
+    {
+        $quoteLayer = file_get_contents(resource_path('js/chart/quote-layer.js'));
+        $workspace = file_get_contents(resource_path('js/chart/workspace.js'));
+
+        $this->assertStringContainsString('countdownLabel(countdown)', $quoteLayer);
+        $this->assertStringContainsString("mode === 'ticks'", $quoteLayer);
+        $this->assertStringContainsString("mode === 'range'", $quoteLayer);
+        $this->assertStringContainsString("mode: 'ticks', remaining, total", $workspace);
+        $this->assertStringContainsString("mode: 'range', remaining, total, digits", $workspace);
+        $this->assertStringNotContainsString('!this.liveEnabled || this.replayState?.active || this.isMicroCandleType()', $workspace);
+    }
+
     public function test_replay_snapshot_enables_lazy_older_history_loading(): void
     {
         $js = file_get_contents(resource_path('js/chart/workspace.js'));

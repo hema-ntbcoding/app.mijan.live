@@ -1,9 +1,10 @@
 /**
  * lightweight-charts v5 series primitive that paints the live quote scene inside the price pane:
  *  - thin green ASK + red BID dotted lines right across the chart
- *  - one compact two-line card between the two lines: progress ring on the left, time-left on top
- *    and live spread below, e.g. "◔ 13:47 / 0.200" stacked — narrower than a single horizontal row
- *    (the ring fills as the candle progresses and the whole card turns amber in the last 10s)
+ *  - one compact two-line card between the two lines: progress ring on the left, candle countdown
+ *    on top and live spread below, e.g. "◔ 13:47 / 0.200" stacked. Timeframe bars show time-left,
+ *    tick bars show remaining ticks and range bars show remaining price distance; the ring fills
+ *    as the candle progresses and the whole card turns amber in the final stretch.
  *
  * Native price lines only carry the two coloured axis price tags (no ASK/BID words). Lines keep
  * their true price position and only fan out to a 5px gap when the spread is narrower than a dot.
@@ -176,6 +177,85 @@ export class QuoteLayer {
         return hours > 0 ? `${hours}:${pad(minutes)}:${pad(secs)}` : `${pad(minutes)}:${pad(secs)}`;
     }
 
+    countdownMode(countdown) {
+        return countdown?.mode === 'ticks' || countdown?.mode === 'range' ? countdown.mode : 'time';
+    }
+
+    countdownActive(countdown) {
+        if (!countdown) {
+            return false;
+        }
+
+        const mode = this.countdownMode(countdown);
+
+        if (mode === 'time') {
+            return Number.isFinite(Number(countdown.seconds));
+        }
+
+        return Number.isFinite(Number(countdown.remaining)) && Number.isFinite(Number(countdown.total));
+    }
+
+    countdownLabel(countdown) {
+        if (!this.countdownActive(countdown)) {
+            return '';
+        }
+
+        const mode = this.countdownMode(countdown);
+
+        if (mode === 'ticks') {
+            const remaining = Math.max(0, Math.ceil(Number(countdown.remaining) || 0));
+
+            return `${remaining} ${remaining === 1 ? 'tick' : 'ticks'}`;
+        }
+
+        if (mode === 'range') {
+            const digits = Math.max(0, Math.min(8, Number(countdown.digits ?? this.getDigits?.() ?? 2)));
+            const remaining = Math.max(0, Number(countdown.remaining) || 0);
+
+            return `${remaining.toFixed(digits)} left`;
+        }
+
+        return this.countdownText(Math.max(0, Number(countdown.seconds) || 0));
+    }
+
+    countdownProgress(countdown) {
+        if (!this.countdownActive(countdown)) {
+            return 0;
+        }
+
+        const total = Math.max(0, Number(countdown.total) || 0);
+
+        if (total <= 0) {
+            return 0;
+        }
+
+        const mode = this.countdownMode(countdown);
+        const remaining = mode === 'time'
+            ? Math.max(0, Number(countdown.seconds) || 0)
+            : Math.max(0, Number(countdown.remaining) || 0);
+
+        return Math.min(1, Math.max(0, 1 - remaining / total));
+    }
+
+    countdownUrgent(countdown) {
+        if (!this.countdownActive(countdown)) {
+            return false;
+        }
+
+        const mode = this.countdownMode(countdown);
+        const total = Math.max(0, Number(countdown.total) || 0);
+
+        if (mode === 'time') {
+            return Number(countdown.seconds) <= URGENT_SECONDS;
+        }
+
+        if (mode === 'ticks') {
+            return Number(countdown.remaining) <= Math.max(1, Math.round(total * 0.1));
+        }
+
+        return Number(countdown.remaining) <= total * 0.1 + 1e-9;
+    }
+
     /**
      * Width (CSS px) the two-line quote card occupies right now — mirrors drawQuotePill()'s math so
      * the workspace can reserve enough right-hand whitespace for it when focusing/jumping to the
@@ -209,14 +289,14 @@ export class QuoteLayer {
         ctx.font = PILL_FONT;
 
         const countdown = this.getCountdown?.();
-        const hasCountdown = showTimer && !!(countdown && Number.isFinite(Number(countdown.seconds)));
+        const hasCountdown = showTimer && this.countdownActive(countdown);
         const hasSpread = showSpread;
 
         if (!hasCountdown && !hasSpread) {
             return 0;
         }
 
-        const timerText = hasCountdown ? this.countdownText(Math.max(0, Number(countdown.seconds))) : '';
+        const timerText = hasCountdown ? this.countdownLabel(countdown) : '';
         const spreadText = hasSpread ? this.spreadText(prices) : '';
         const timerWidth = hasCountdown ? ctx.measureText(timerText).width : 0;
         const spreadWidth = hasSpread ? ctx.measureText(spreadText).width : 0;
@@ -257,18 +337,16 @@ export class QuoteLayer {
         }
 
         const countdown = this.getCountdown?.();
-        const hasCountdown = showTimer && !!(countdown && Number.isFinite(Number(countdown.seconds)));
+        const hasCountdown = showTimer && this.countdownActive(countdown);
         const hasSpread = showSpread;
 
         if (!hasCountdown && !hasSpread) {
             return;
         }
 
-        const seconds = hasCountdown ? Math.max(0, Number(countdown.seconds)) : 0;
-        const total = hasCountdown ? Math.max(0, Number(countdown.total) || 0) : 0;
-        const urgent = hasCountdown && seconds <= URGENT_SECONDS;
+        const urgent = hasCountdown && this.countdownUrgent(countdown);
         const theme = this.pillTheme(dark, urgent);
-        const timerText = hasCountdown ? this.countdownText(seconds) : '';
+        const timerText = hasCountdown ? this.countdownLabel(countdown) : '';
         const spreadText = hasSpread ? this.spreadText(prices) : '';
         const twoLines = hasCountdown && hasSpread;
         const height = twoLines ? QUOTE_PILL_HEIGHT : QUOTE_PILL_HEIGHT - PILL_LINE_HEIGHT;
@@ -298,9 +376,7 @@ export class QuoteLayer {
         ctx.textAlign = 'left';
 
         if (hasCountdown) {
-            const progress = total > 0 ? Math.min(1, Math.max(0, 1 - seconds / total)) : 0;
-
-            this.progressRing(ctx, x + PILL_PAD_X + RING_RADIUS, midY, progress, theme);
+            this.progressRing(ctx, x + PILL_PAD_X + RING_RADIUS, midY, this.countdownProgress(countdown), theme);
         }
 
         if (twoLines) {

@@ -2603,6 +2603,8 @@ export class ChartWorkspace {
     /**
      * Candle-close countdown — painted by QuoteLayer as a pill attached to the live ASK/BID
      * lines, so it moves up/down with price and always answers "candle kab close hogi?".
+     * Time candles show time-left, tick bars show remaining ticks and range bars show the
+     * remaining price distance to the next bar.
      */
     startCountdown() {
         if (this.countdownTimer) {
@@ -2612,7 +2614,7 @@ export class ChartWorkspace {
 
         this.countdown = null;
 
-        if (!this.liveEnabled || this.replayState?.active || this.isMicroCandleType()) {
+        if (!this.liveEnabled || this.replayState?.active) {
             this.quoteLayer?.redraw();
 
             return;
@@ -2623,7 +2625,7 @@ export class ChartWorkspace {
     }
 
     updateCountdown() {
-        if (!this.liveEnabled || this.replayState?.active || this.isMicroCandleType()) {
+        if (!this.liveEnabled || this.replayState?.active) {
             return;
         }
 
@@ -2639,6 +2641,28 @@ export class ChartWorkspace {
         if (!last) {
             this.countdown = null;
             this.quoteLayer?.redraw();
+
+            return;
+        }
+
+        if (this.candleType === 'ticks') {
+            const total = Math.max(1, Math.round(Number(this.candleSize) || Number(this.config.candle_types?.ticks?.default) || 100));
+            const filled = Math.max(0, Number(last.volume) || 0);
+            const remaining = Math.max(0, total - filled);
+            this.countdown = { mode: 'ticks', remaining, total };
+            this.quoteLayer?.redraw();
+            this.ensureFollowingGap();
+
+            return;
+        }
+
+        if (this.candleType === 'range') {
+            const total = Math.max(0, Number(this.candleSize) || 0);
+            const span = Math.max(0, Number(last.high) - Number(last.low));
+            const remaining = Math.max(0, total - span);
+            this.countdown = { mode: 'range', remaining, total, digits: Number(this.digits) || 2 };
+            this.quoteLayer?.redraw();
+            this.ensureFollowingGap();
 
             return;
         }
