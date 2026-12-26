@@ -2,7 +2,7 @@
  * Drawing tool registry — one place that defines every supported tool, its anchor
  * point budget and default look. Mirrors App\Enums\DrawingTool on the server.
  */
-import { DEFAULT_POSITION_AMOUNT, isPositionToolName } from './position';
+import { DEFAULT_POSITION_AMOUNT, DEFAULT_POSITION_LEVERAGE, DEFAULT_POSITION_QTY, isPositionToolName } from './position';
 
 export const CURSOR_TOOL = 'cursor';
 
@@ -188,7 +188,7 @@ export function defaultSettings(tool) {
     };
 
     if (isPositionToolName(tool)) {
-        return { ...base, amount: DEFAULT_POSITION_AMOUNT, leverage: 1, slMode: 'percent', tpMode: 'percent', showLabels: true, showAxisLabels: true };
+        return { ...base, amount: DEFAULT_POSITION_AMOUNT, qty: DEFAULT_POSITION_QTY, leverage: DEFAULT_POSITION_LEVERAGE, slMode: 'points', tpMode: 'points', showLabels: true, showAxisLabels: true };
     }
 
     if (tool === 'fib_retracement') {

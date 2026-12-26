@@ -10,7 +10,16 @@ import { distance, distanceToSegment, pointInEllipse, pointInRect, pointInRectBo
 import { DrawingLayer } from './layer';
 import { TimePriceMapper, projectPoints } from './mapper';
 import { candleMarkerLayout, drawingColor, fvgLabelLayout, handleIndexes, paintDrawing, paintHandles, pinPointLayout, textChipRect } from './painter';
-import { DEFAULT_POSITION_AMOUNT, isPositionToolName, positionMetrics } from './position';
+import {
+    DEFAULT_POSITION_AMOUNT,
+    DEFAULT_POSITION_LEVERAGE,
+    DEFAULT_POSITION_QTY,
+    DEFAULT_POSITION_STOP_POINTS,
+    DEFAULT_POSITION_TARGET_RR,
+    isPositionToolName,
+    pointsToPriceDistance,
+    positionMetrics,
+} from './position';
 import {
     CURSOR_TOOL,
     DEFAULT_FONT_SIZE,
@@ -444,8 +453,8 @@ export class DrawingEngine {
     }
 
     /**
-     * Builds a ready-to-trade position around the clicked entry: TP at 2x risk in the
-     * profit direction, SL at 1x risk on the opposite side, both sharing the right edge.
+     * Builds a ready-to-trade position around the clicked entry: default stop 250 instrument
+     * points (ticks) and target at 1:2 risk/reward, both sharing the right edge.
      */
     buildPositionAt(tool, x, y, anchor = null) {
         const entry = anchor || this.toData(x, y);
@@ -456,35 +465,19 @@ export class DrawingEngine {
 
         const pane = this.paneSize || { width: 0, height: 0 };
         const width = pane.width || 0;
-        const height = pane.height || 0;
         const dir = tool === 'long_position' ? 1 : -1;
-        const desiredReward = clamp(Math.round(height * 0.18), 68, 140);
-        const desiredRisk = desiredReward / 2;
-        const margin = 12;
-        const spaceUp = Math.max(0, y - margin);
-        const spaceDown = Math.max(0, height - margin - y);
-        const room = dir === 1 ? Math.min(spaceUp / 2, spaceDown) : Math.min(spaceDown / 2, spaceUp);
-        const riskPx = Math.max(14, Math.min(desiredRisk, Math.max(0, room)));
+        const digits = Math.max(0, Number(this.host.getDigits?.() ?? 2) || 0);
+        const decimals = this.priceDecimals();
+        const risk = pointsToPriceDistance(DEFAULT_POSITION_STOP_POINTS, digits);
         const edgeX = x + (x + 104 <= Math.max(width, 120) - 6 ? 104 : -104);
         const edge = this.toData(edgeX, y);
-        const stopRaw = this.mapper.yToPrice(y + dir * riskPx);
 
-        if (!edge || stopRaw === null || !Number.isFinite(stopRaw) || stopRaw <= 0) {
+        if (!edge || !(risk > 0)) {
             return null;
         }
 
-        let risk = Math.abs(entry.price - stopRaw);
-        const maxRisk = dir === 1 ? entry.price * 0.98 : entry.price * 0.45;
-
-        risk = Math.min(risk, maxRisk);
-
-        if (!(risk > 0)) {
-            return null;
-        }
-
-        const decimals = this.priceDecimals();
         const stopPrice = Math.max(1e-9, Number((entry.price - dir * risk).toFixed(decimals)));
-        const targetPrice = Math.max(1e-9, Number((entry.price + dir * risk * 2).toFixed(decimals)));
+        const targetPrice = Math.max(1e-9, Number((entry.price + dir * risk * DEFAULT_POSITION_TARGET_RR).toFixed(decimals)));
 
         return [
             entry,
@@ -2481,12 +2474,11 @@ export class DrawingEngine {
         }
 
         if (isPositionToolName(drawing.tool)) {
-            const entryPrice = Number(drawing.points?.[0]?.price);
             patch.amount = DEFAULT_POSITION_AMOUNT;
-            patch.qty = entryPrice > 0 ? Math.round((DEFAULT_POSITION_AMOUNT / entryPrice) * 1e8) / 1e8 : 1;
-            patch.leverage = 1;
-            patch.slMode = 'percent';
-            patch.tpMode = 'percent';
+            patch.qty = DEFAULT_POSITION_QTY;
+            patch.leverage = DEFAULT_POSITION_LEVERAGE;
+            patch.slMode = 'points';
+            patch.tpMode = 'points';
             patch.showLabels = true;
             patch.showAxisLabels = true;
         }

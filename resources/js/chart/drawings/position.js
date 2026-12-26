@@ -8,8 +8,33 @@
 
 export const POSITION_MODES = ['points', 'percent', 'amount'];
 export const DEFAULT_POSITION_AMOUNT = 1000;
-export const DEFAULT_POSITION_LEVERAGE = 1;
+export const DEFAULT_POSITION_QTY = 0.01;
+export const DEFAULT_POSITION_LEVERAGE = 500;
+export const DEFAULT_POSITION_STOP_POINTS = 250;
+export const DEFAULT_POSITION_TARGET_RR = 2;
 export const MAX_POSITION_LEVERAGE = 1000;
+
+/** Instrument points (ticks) → price distance: 250 points on a 3-digit symbol = 0.250 price. */
+export function pointsToPriceDistance(points, digits = 0) {
+    const value = Number(points);
+
+    if (!Number.isFinite(value) || value <= 0) {
+        return 0;
+    }
+
+    return value / Math.pow(10, Math.max(0, Number(digits) || 0));
+}
+
+/** Price distance → instrument points (ticks): 0.250 price on a 3-digit symbol = 250 points. */
+export function priceDistanceToPoints(distance, digits = 0) {
+    const value = Number(distance);
+
+    if (!Number.isFinite(value)) {
+        return 0;
+    }
+
+    return value * Math.pow(10, Math.max(0, Number(digits) || 0));
+}
 
 export function isPositionToolName(tool) {
     return tool === 'long_position' || tool === 'short_position';
@@ -104,7 +129,7 @@ export function positionMetrics(tool, points, settings = {}) {
 /**
  * Convert a value typed in the given unit into a price distance (null when invalid).
  */
-export function distanceFromValue(value, mode, entryPrice, qty) {
+export function distanceFromValue(value, mode, entryPrice, qty, digits = 0) {
     const v = Number(value);
 
     if (!Number.isFinite(v) || v <= 0 || !(entryPrice > 0)) {
@@ -112,7 +137,7 @@ export function distanceFromValue(value, mode, entryPrice, qty) {
     }
 
     if (mode === 'points') {
-        return v;
+        return pointsToPriceDistance(v, digits);
     }
 
     if (mode === 'percent') {
@@ -129,13 +154,13 @@ export function distanceFromValue(value, mode, entryPrice, qty) {
 /**
  * Convert a price distance into the given unit for display / editing.
  */
-export function valueFromDistance(distance, mode, entryPrice, qty) {
+export function valueFromDistance(distance, mode, entryPrice, qty, digits = 0) {
     if (!Number.isFinite(distance) || !(entryPrice > 0)) {
         return 0;
     }
 
     if (mode === 'points') {
-        return distance;
+        return priceDistanceToPoints(distance, digits);
     }
 
     if (mode === 'percent') {

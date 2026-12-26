@@ -164,9 +164,33 @@ class ChartPageTest extends TestCase
         $this->assertStringContainsString('formatLeverage', $position);
         $this->assertStringContainsString('formatLeverage', $painter);
         $this->assertStringContainsString('m.rewardRoiPct', $painter);
-        $this->assertStringContainsString('patch.leverage = 1', $engine);
+        $this->assertStringContainsString('patch.leverage = DEFAULT_POSITION_LEVERAGE', $engine);
         $this->assertStringContainsString('.chart-prop-rr-wrap', $css);
         $this->assertStringContainsString('.chart-prop-rr-remove', $css);
+    }
+
+    public function test_long_short_position_tool_defaults_are_qty_001_leverage_500_sl_250_points_rr_1_2(): void
+    {
+        $position = file_get_contents(resource_path('js/chart/drawings/position.js'));
+        $tools = file_get_contents(resource_path('js/chart/drawings/tools.js'));
+        $engine = file_get_contents(resource_path('js/chart/drawings/engine.js'));
+        $workspace = file_get_contents(resource_path('js/chart/workspace.js'));
+
+        $this->assertStringContainsString('DEFAULT_POSITION_QTY = 0.01', $position);
+        $this->assertStringContainsString('DEFAULT_POSITION_LEVERAGE = 500', $position);
+        $this->assertStringContainsString('DEFAULT_POSITION_STOP_POINTS = 250', $position);
+        $this->assertStringContainsString('DEFAULT_POSITION_TARGET_RR = 2', $position);
+        $this->assertStringContainsString('return value / Math.pow(10, Math.max(0, Number(digits) || 0));', $position);
+        $this->assertStringContainsString('return value * Math.pow(10, Math.max(0, Number(digits) || 0));', $position);
+        $this->assertStringContainsString('qty: DEFAULT_POSITION_QTY, leverage: DEFAULT_POSITION_LEVERAGE, slMode: \'points\', tpMode: \'points\'', $tools);
+        $this->assertStringContainsString('const risk = pointsToPriceDistance(DEFAULT_POSITION_STOP_POINTS, digits);', $engine);
+        $this->assertStringContainsString('risk * DEFAULT_POSITION_TARGET_RR', $engine);
+        $this->assertStringContainsString('patch.qty = DEFAULT_POSITION_QTY;', $engine);
+        $this->assertStringContainsString('patch.leverage = DEFAULT_POSITION_LEVERAGE;', $engine);
+        $this->assertStringContainsString('patch.slMode = \'points\';', $engine);
+        $this->assertStringContainsString('patch.tpMode = \'points\';', $engine);
+        $this->assertStringContainsString('valueFromDistance(m.risk, m.slMode, m.entryPrice, m.qty, this.digits)', $workspace);
+        $this->assertStringContainsString('distanceFromValue(input.value, mode, m.entryPrice, m.qty, this.digits)', $workspace);
     }
 
     public function test_drawing_pointer_handling_ignores_price_and_time_axes(): void
