@@ -94,16 +94,18 @@ class ChartPageTest extends TestCase
         $css = str_replace("\r\n", "\n", file_get_contents(resource_path('css/chart.css')));
         $this->assertStringContainsString('bottom: calc(90px + env(safe-area-inset-bottom, 0px));', $css);
         $this->assertStringContainsString("height: fit-content;\n    min-height: 0;\n    max-height: none;", $css);
-        $this->assertStringContainsString('min-width: min(190px, calc(100% - 8px));', $css);
-        $this->assertStringContainsString('justify-content: space-between;', $css);
+        $this->assertStringContainsString('width: min(280px, calc(100% - 20px));', $css);
+        $this->assertStringContainsString('min-width: min(140px, calc(100% - 8px));', $css);
+        $this->assertStringContainsString("justify-content: center;\n    gap: 0.45em;", $css);
         $this->assertStringContainsString("width: fit-content;\n    min-width: 0;", $css);
 
         $js = file_get_contents(resource_path('js/chart/workspace.js'));
-        $this->assertStringContainsString('const REPLAY_WIDGET_MIN_WIDTH = 190;', $js);
+        $this->assertStringContainsString('const REPLAY_WIDGET_BASE_WIDTH = 280;', $js);
+        $this->assertStringContainsString('const REPLAY_WIDGET_MIN_WIDTH = 140;', $js);
         $this->assertStringContainsString('`${this.formatReplayDuration(remaining)} left`', $js);
         $this->assertStringContainsString('this.replayCountdownEl.textContent = \'End\';', $js);
         $this->assertStringContainsString('Math.round(defaultWidth * 0.5)', $js);
-        $this->assertStringContainsString('clamp(width / REPLAY_WIDGET_BASE_WIDTH, 0.5, 1.25)', $js);
+        $this->assertStringContainsString('clamp(width / REPLAY_WIDGET_BASE_WIDTH, 0.5, 1.5)', $js);
     }
 
     public function test_trader_can_open_the_chart_page_with_embedded_config(): void

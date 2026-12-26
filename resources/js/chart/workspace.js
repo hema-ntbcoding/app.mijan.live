@@ -50,9 +50,9 @@ const DRAWINGS_POPUP = 'chart-drawings-list';
 const REPLAY_POPUP = 'chart-replay';
 const REPLAY_BASE_STEP_SECONDS = 60;
 const REPLAY_WIDGET_STORAGE_KEY = 'mijan:chart:replay-widget';
-const REPLAY_WIDGET_BASE_WIDTH = 380;
-const REPLAY_WIDGET_MIN_WIDTH = 190;
-const REPLAY_WIDGET_MAX_WIDTH = 560;
+const REPLAY_WIDGET_BASE_WIDTH = 280;
+const REPLAY_WIDGET_MIN_WIDTH = 140;
+const REPLAY_WIDGET_MAX_WIDTH = 420;
 const DRAWING_LIST_TOOL_LABELS = {
     trend_line: 'Trend line',
     horizontal_line: 'Horizontal line',
@@ -3582,7 +3582,7 @@ export class ChartWorkspace {
         const defaultWidth = Math.max(
             1,
             Math.min(
-                compact ? 360 : REPLAY_WIDGET_BASE_WIDTH,
+                REPLAY_WIDGET_BASE_WIDTH,
                 Math.floor(width - (compact ? 18 : 20)),
             ),
         );
@@ -3716,7 +3716,7 @@ export class ChartWorkspace {
             return;
         }
 
-        const scale = clamp(width / REPLAY_WIDGET_BASE_WIDTH, 0.5, 1.25);
+        const scale = clamp(width / REPLAY_WIDGET_BASE_WIDTH, 0.5, 1.5);
         el.style.setProperty('--rw-scale', String(Math.round(scale * 1000) / 1000));
     }
 

@@ -3456,8 +3456,8 @@ html[data-draw-dock-collapsed] [data-chart-dock-expand-icon] {
     z-index: 30;
     display: flex;
     flex-direction: column;
-    width: min(380px, calc(100% - 20px));
-    min-width: min(190px, calc(100% - 8px));
+    width: min(280px, calc(100% - 20px));
+    min-width: min(140px, calc(100% - 8px));
     max-width: 560px;
     height: fit-content;
     min-height: 0;
@@ -3664,8 +3664,8 @@ html[data-draw-dock-collapsed] [data-chart-dock-expand-icon] {
 .chart-replay-widget__controls {
     display: flex;
     align-items: center;
-    justify-content: space-between;
-    gap: 0.4em;
+    justify-content: center;
+    gap: 0.45em;
     width: 100%;
     min-width: 0;
     flex-wrap: nowrap;
@@ -3908,7 +3908,7 @@ html[data-draw-dock-collapsed] [data-chart-dock-expand-icon] {
 @media (max-width: 640px) {
     .chart-replay-widget {
         bottom: calc(90px + env(safe-area-inset-bottom, 0px));
-        width: min(360px, calc(100% - 18px));
+        width: min(280px, calc(100% - 18px));
     }
 }
 
