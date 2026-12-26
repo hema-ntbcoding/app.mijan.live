@@ -2484,6 +2484,20 @@ export class DrawingEngine {
             patch.showPriceLabels = true;
         }
 
+        if (drawing.tool === 'price_range') {
+            patch.fill = true;
+            patch.autoColor = true;
+            patch.showDiagonal = true;
+            patch.showLabel = true;
+            patch.showPercent = true;
+            patch.showPoints = true;
+            patch.showPriceDiff = true;
+            patch.showBars = true;
+            patch.showDuration = true;
+            patch.labelPosition = 'top';
+            patch.label = '';
+        }
+
         if (drawing.tool === 'horizontal_line' || drawing.tool === 'vertical_line') {
             patch.text = '';
             patch.textAlign = 'right';

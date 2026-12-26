@@ -425,6 +425,66 @@ class ChartDrawingApiTest extends TestCase
         }
     }
 
+    public function test_price_range_customization_settings_are_persisted_and_validated(): void
+    {
+        $points = [
+            ['time' => 1766610000, 'price' => 46900],
+            ['time' => 1766613600, 'price' => 47300],
+        ];
+
+        $id = $this->actingAs($this->trader)
+            ->postJson(route('chart.data.drawings.store'), $this->payload([
+                'tool' => 'price_range',
+                'points' => $points,
+                'settings' => [
+                    'color' => '#0891B2',
+                    'width' => 3,
+                    'fill' => false,
+                    'autoColor' => false,
+                    'showDiagonal' => false,
+                    'showLabel' => true,
+                    'showPercent' => false,
+                    'showPoints' => true,
+                    'showPriceDiff' => false,
+                    'showBars' => true,
+                    'showDuration' => false,
+                    'labelPosition' => 'inside',
+                    'label' => 'Swing range',
+                ],
+            ]))
+            ->assertCreated()
+            ->assertJsonPath('drawing.settings.color', '#0891b2')
+            ->assertJsonPath('drawing.settings.width', 3)
+            ->assertJsonPath('drawing.settings.fill', false)
+            ->assertJsonPath('drawing.settings.autoColor', false)
+            ->assertJsonPath('drawing.settings.showDiagonal', false)
+            ->assertJsonPath('drawing.settings.showLabel', true)
+            ->assertJsonPath('drawing.settings.showPercent', false)
+            ->assertJsonPath('drawing.settings.showPoints', true)
+            ->assertJsonPath('drawing.settings.showPriceDiff', false)
+            ->assertJsonPath('drawing.settings.showBars', true)
+            ->assertJsonPath('drawing.settings.showDuration', false)
+            ->assertJsonPath('drawing.settings.labelPosition', 'inside')
+            ->assertJsonPath('drawing.settings.label', 'Swing range')
+            ->json('drawing.id');
+
+        $this->actingAs($this->trader)
+            ->putJson(route('chart.data.drawings.update', $id), ['settings' => ['autoColor' => true, 'labelPosition' => 'bottom', 'showLabel' => false, 'label' => '']])
+            ->assertOk()
+            ->assertJsonPath('drawing.settings.autoColor', true)
+            ->assertJsonPath('drawing.settings.labelPosition', 'bottom')
+            ->assertJsonPath('drawing.settings.showLabel', false)
+            ->assertJsonPath('drawing.settings.label', '')
+            ->assertJsonPath('drawing.settings.color', '#0891b2');
+
+        foreach ([['autoColor' => 'maybe'], ['showDiagonal' => 'nope'], ['labelPosition' => 'right'], ['label' => str_repeat('x', 81)]] as $bad) {
+            $this->actingAs($this->trader)
+                ->putJson(route('chart.data.drawings.update', $id), ['settings' => $bad])
+                ->assertStatus(422)
+                ->assertJsonValidationErrors('settings.'.array_key_first($bad));
+        }
+    }
+
     public function test_position_size_and_risk_reward_settings_are_validated(): void
     {
         $points = [

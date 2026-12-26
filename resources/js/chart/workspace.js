@@ -7567,6 +7567,16 @@ export class ChartWorkspace {
             rectExtendLeftEl: popupEl?.querySelector('[data-chart-prop-extend-left]'),
             rectExtendRightEl: popupEl?.querySelector('[data-chart-prop-extend-right]'),
             rectShowPriceLabelsEl: popupEl?.querySelector('[data-chart-prop-show-price-labels]'),
+            rangeAutoColorEl: popupEl?.querySelector('[data-chart-prop-range-auto-color]'),
+            rangeShowDiagonalEl: popupEl?.querySelector('[data-chart-prop-range-show-diagonal]'),
+            rangeShowLabelEl: popupEl?.querySelector('[data-chart-prop-range-show-label]'),
+            rangeLabelPositionBtns: popupEl ? Array.from(popupEl.querySelectorAll('[data-chart-prop-range-label-position]')) : [],
+            rangeLabelEl: popupEl?.querySelector('[data-chart-prop-range-label]'),
+            rangeShowPercentEl: popupEl?.querySelector('[data-chart-prop-range-show-percent]'),
+            rangeShowPointsEl: popupEl?.querySelector('[data-chart-prop-range-show-points]'),
+            rangeShowPriceDiffEl: popupEl?.querySelector('[data-chart-prop-range-show-price-diff]'),
+            rangeShowBarsEl: popupEl?.querySelector('[data-chart-prop-range-show-bars]'),
+            rangeShowDurationEl: popupEl?.querySelector('[data-chart-prop-range-show-duration]'),
             textEl: popupEl?.querySelector('[data-chart-prop-text]'),
             fontSizeEl: popupEl?.querySelector('[data-chart-prop-fontsize]'),
             fontSizeValueEl: popupEl?.querySelector('[data-chart-prop-fontsize-value]'),
@@ -7638,7 +7648,14 @@ export class ChartWorkspace {
             const btn = event.target.closest('[data-chart-prop-color]');
 
             if (btn) {
-                this.engine?.applySelectedSettings({ color: btn.dataset.chartPropColor });
+                const color = btn.dataset.chartPropColor;
+                const patch = { color };
+
+                if (this.engine?.selected?.tool === 'price_range') {
+                    patch.autoColor = false;
+                }
+
+                this.engine?.applySelectedSettings(patch);
             }
         });
 
@@ -7687,10 +7704,23 @@ export class ChartWorkspace {
 
         els.colorCustomEl?.addEventListener('input', (event) => {
             this.updateColorReadout(event.target.value);
-            this.engine?.previewSelectedSettings({ color: event.target.value });
+
+            const patch = { color: event.target.value };
+
+            if (this.engine?.selected?.tool === 'price_range') {
+                patch.autoColor = false;
+            }
+
+            this.engine?.previewSelectedSettings(patch);
         });
         els.colorCustomEl?.addEventListener('change', (event) => {
-            this.engine?.applySelectedSettings({ color: event.target.value });
+            const patch = { color: event.target.value };
+
+            if (this.engine?.selected?.tool === 'price_range') {
+                patch.autoColor = false;
+            }
+
+            this.engine?.applySelectedSettings(patch);
         });
 
         els.widthBtns.forEach((btn) => {
@@ -7720,6 +7750,39 @@ export class ChartWorkspace {
         });
         els.rectShowPriceLabelsEl?.addEventListener('change', (event) => {
             this.engine?.applySelectedSettings({ showPriceLabels: event.target.checked });
+        });
+
+        els.rangeAutoColorEl?.addEventListener('change', (event) => {
+            this.engine?.applySelectedSettings({ autoColor: event.target.checked });
+        });
+        els.rangeShowDiagonalEl?.addEventListener('change', (event) => {
+            this.engine?.applySelectedSettings({ showDiagonal: event.target.checked });
+        });
+        els.rangeShowLabelEl?.addEventListener('change', (event) => {
+            this.engine?.applySelectedSettings({ showLabel: event.target.checked });
+        });
+        els.rangeLabelPositionBtns.forEach((btn) => {
+            btn.addEventListener('click', () => {
+                this.engine?.applySelectedSettings({ labelPosition: btn.dataset.chartPropRangeLabelPosition });
+            });
+        });
+        els.rangeLabelEl?.addEventListener('change', (event) => {
+            this.engine?.applySelectedSettings({ label: String(event.target.value || '').trim().slice(0, 80) });
+        });
+        els.rangeShowPercentEl?.addEventListener('change', (event) => {
+            this.engine?.applySelectedSettings({ showPercent: event.target.checked });
+        });
+        els.rangeShowPointsEl?.addEventListener('change', (event) => {
+            this.engine?.applySelectedSettings({ showPoints: event.target.checked });
+        });
+        els.rangeShowPriceDiffEl?.addEventListener('change', (event) => {
+            this.engine?.applySelectedSettings({ showPriceDiff: event.target.checked });
+        });
+        els.rangeShowBarsEl?.addEventListener('change', (event) => {
+            this.engine?.applySelectedSettings({ showBars: event.target.checked });
+        });
+        els.rangeShowDurationEl?.addEventListener('change', (event) => {
+            this.engine?.applySelectedSettings({ showDuration: event.target.checked });
         });
 
         els.pinPriceEl?.addEventListener('change', (event) => {
@@ -7971,6 +8034,10 @@ export class ChartWorkspace {
             this.syncFibSection(drawing);
         }
 
+        if (caps.range) {
+            this.syncRangeSection(drawing);
+        }
+
         if (els.emptyEl) {
             els.emptyEl.hidden = hasStyle;
         }
@@ -8091,6 +8158,58 @@ export class ChartWorkspace {
             els.fontSizeEl.value = String(fontSize);
         }
         this.updateFontSizeReadout(fontSize);
+    }
+
+    syncRangeSection(drawing) {
+        const els = this.propEls;
+
+        if (!els) {
+            return;
+        }
+
+        const settings = drawing.settings || {};
+
+        if (els.rangeAutoColorEl) {
+            els.rangeAutoColorEl.checked = settings.autoColor !== false;
+        }
+
+        if (els.rangeShowDiagonalEl) {
+            els.rangeShowDiagonalEl.checked = settings.showDiagonal !== false;
+        }
+
+        if (els.rangeShowLabelEl) {
+            els.rangeShowLabelEl.checked = settings.showLabel !== false;
+        }
+
+        const labelPosition = ['top', 'inside', 'bottom'].includes(settings.labelPosition) ? settings.labelPosition : 'top';
+
+        els.rangeLabelPositionBtns.forEach((btn) => {
+            btn.setAttribute('aria-pressed', btn.dataset.chartPropRangeLabelPosition === labelPosition ? 'true' : 'false');
+        });
+
+        if (els.rangeLabelEl && document.activeElement !== els.rangeLabelEl) {
+            els.rangeLabelEl.value = settings.label || '';
+        }
+
+        if (els.rangeShowPercentEl) {
+            els.rangeShowPercentEl.checked = settings.showPercent !== false;
+        }
+
+        if (els.rangeShowPointsEl) {
+            els.rangeShowPointsEl.checked = settings.showPoints !== false;
+        }
+
+        if (els.rangeShowPriceDiffEl) {
+            els.rangeShowPriceDiffEl.checked = settings.showPriceDiff !== false;
+        }
+
+        if (els.rangeShowBarsEl) {
+            els.rangeShowBarsEl.checked = settings.showBars !== false;
+        }
+
+        if (els.rangeShowDurationEl) {
+            els.rangeShowDurationEl.checked = settings.showDuration !== false;
+        }
     }
 
     formatFibLevel(level) {

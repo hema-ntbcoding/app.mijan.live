@@ -76,7 +76,7 @@ export const TOOL_STYLE = {
     trend_line: { color: true, width: true },
     horizontal_line: { color: true, width: true, lineText: true },
     vertical_line: { color: true, width: true, lineText: true },
-    price_range: {},
+    price_range: { color: true, width: true, fill: true, range: true },
     long_position: { position: true, labels: true },
     short_position: { position: true, labels: true },
     fib_retracement: { color: true, fill: true, fib: true },
@@ -197,6 +197,23 @@ export function defaultSettings(tool) {
 
     if (tool === 'rectangle') {
         return { ...base, extendLeft: false, extendRight: false, showPriceLabels: true };
+    }
+
+    if (tool === 'price_range') {
+        return {
+            ...base,
+            fill: true,
+            autoColor: true,
+            showDiagonal: true,
+            showLabel: true,
+            showPercent: true,
+            showPoints: true,
+            showPriceDiff: true,
+            showBars: true,
+            showDuration: true,
+            labelPosition: 'top',
+            label: '',
+        };
     }
 
     if (tool === 'horizontal_line' || tool === 'vertical_line') {

@@ -331,9 +331,12 @@ class DrawingService
 
         if (array_key_exists('labelPosition', $settings)) {
             $labelPosition = $settings['labelPosition'];
+            $allowedPositions = $tool === DrawingTool::PriceRange
+                ? ['top', 'inside', 'bottom']
+                : ['top', 'right', 'bottom', 'left'];
 
-            if (! is_string($labelPosition) || ! in_array($labelPosition, ['top', 'right', 'bottom', 'left'], true)) {
-                throw ValidationException::withMessages(['settings.labelPosition' => 'Info box position must be top, right, bottom or left.']);
+            if (! is_string($labelPosition) || ! in_array($labelPosition, $allowedPositions, true)) {
+                throw ValidationException::withMessages(['settings.labelPosition' => 'Label position must be one of: '.implode(', ', $allowedPositions).'.']);
             }
 
             $clean['labelPosition'] = $labelPosition;
@@ -397,7 +400,7 @@ class DrawingService
             $clean[$modeKey] = $mode;
         }
 
-        foreach (['showLabels', 'showAxisLabels', 'showPrice', 'showDate', 'showTime', 'showHLine', 'showVLine', 'extendLeft', 'extendRight', 'showPriceLabels', 'locked'] as $flagKey) {
+        foreach (['showLabels', 'showAxisLabels', 'showPrice', 'showDate', 'showTime', 'showHLine', 'showVLine', 'extendLeft', 'extendRight', 'showPriceLabels', 'autoColor', 'showDiagonal', 'showLabel', 'showPercent', 'showPoints', 'showPriceDiff', 'showBars', 'showDuration', 'locked'] as $flagKey) {
             if (! array_key_exists($flagKey, $settings)) {
                 continue;
             }
@@ -428,6 +431,16 @@ class DrawingService
                 }
 
                 $clean['textAlign'] = $settings['textAlign'];
+            }
+        }
+
+        if ($tool === DrawingTool::PriceRange && array_key_exists('label', $settings)) {
+            if ($settings['label'] === null) {
+                $clean['label'] = '';
+            } elseif (! is_string($settings['label']) || mb_strlen(trim($settings['label'])) > 80) {
+                throw ValidationException::withMessages(['settings.label' => 'Range label must be a string up to 80 characters.']);
+            } else {
+                $clean['label'] = trim($settings['label']);
             }
         }
 

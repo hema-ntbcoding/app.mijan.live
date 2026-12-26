@@ -249,29 +249,53 @@ function formatGroupedNumber(value) {
     return String(Math.max(0, Math.round(Number(value) || 0))).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
 }
 
-function drawMeasureChip(ctx, primary, secondary, x, y, options = {}) {
+function measureChipLayout(ctx, content = {}) {
+    const padX = 7;
+    const padY = 5;
+    const lineGap = 2;
+    const lines = [];
+    const push = (type, text, font) => {
+        const value = typeof text === 'string' ? text.trim() : '';
+
+        if (!value) {
+            return;
+        }
+
+        ctx.font = font;
+        lines.push({ type, text: value, font, height: 10, width: ctx.measureText(value).width });
+    };
+
+    push('title', content.title, `700 10px ${FONT_STACK}`);
+    push('primary', content.primary, `700 10px ${FONT_STACK}`);
+    push('secondary', content.secondary, `600 9px ${FONT_STACK}`);
+
+    const width = lines.length > 0 ? Math.max(...lines.map((line) => line.width)) + padX * 2 : 0;
+    const height = lines.length > 0
+        ? padY * 2 + lines.reduce((sum, line) => sum + line.height, 0) + lineGap * (lines.length - 1)
+        : 0;
+
+    return { lines, width, height, padX, padY, lineGap };
+}
+
+function drawMeasureChip(ctx, content, x, y, options = {}) {
     const {
         bg = 'rgba(15, 23, 42, 0.92)',
         border = null,
         primaryColor = '#ffffff',
+        titleColor = primaryColor,
         secondaryColor = '#cbd5e1',
         align = 'center',
     } = options;
+    const metrics = measureChipLayout(ctx, content);
+
+    if (metrics.lines.length === 0) {
+        return null;
+    }
+
+    const { width, height, padX, padY, lineGap } = metrics;
+    const left = align === 'center' ? x - width / 2 : align === 'right' ? x - width : x;
 
     ctx.save();
-    ctx.font = `700 10px ${FONT_STACK}`;
-    const primaryWidth = ctx.measureText(primary).width;
-    ctx.font = `600 9px ${FONT_STACK}`;
-    const secondaryWidth = ctx.measureText(secondary).width;
-
-    const padX = 7;
-    const padY = 5;
-    const lineGap = 2;
-    const lineHeight = 10;
-    const width = Math.max(primaryWidth, secondaryWidth) + padX * 2;
-    const height = padY * 2 + lineHeight * 2 + lineGap;
-    let left = align === 'center' ? x - width / 2 : align === 'right' ? x - width : x;
-
     roundRectPath(ctx, left, y, width, height, 5);
     ctx.fillStyle = bg;
     ctx.fill();
@@ -284,12 +308,15 @@ function drawMeasureChip(ctx, primary, secondary, x, y, options = {}) {
 
     ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
-    ctx.font = `700 10px ${FONT_STACK}`;
-    ctx.fillStyle = primaryColor;
-    ctx.fillText(primary, left + padX, y + padY + lineHeight / 2 + 0.5);
-    ctx.font = `600 9px ${FONT_STACK}`;
-    ctx.fillStyle = secondaryColor;
-    ctx.fillText(secondary, left + padX, y + padY + lineHeight + lineGap + lineHeight / 2 + 0.5);
+    let cursorY = y + padY;
+
+    for (const line of metrics.lines) {
+        ctx.font = line.font;
+        ctx.fillStyle = line.type === 'secondary' ? secondaryColor : line.type === 'title' ? titleColor : primaryColor;
+        ctx.fillText(line.text, left + padX, cursorY + line.height / 2 + 0.5);
+        cursorY += line.height + lineGap;
+    }
+
     ctx.restore();
 
     return { x: left, y, w: width, h: height };
@@ -297,17 +324,28 @@ function drawMeasureChip(ctx, primary, secondary, x, y, options = {}) {
 
 function paintPriceRange(ctx, drawing, points, env, state = {}) {
     const [a, b] = points;
+    const settings = drawing.settings || {};
     const up = b.price >= a.price;
-    const tone = up ? '#10b981' : '#f43f5e';
-    const textColor = up ? (env.dark ? '#34d399' : '#047857') : (env.dark ? '#fb7185' : '#be123c');
+    const autoColor = settings.autoColor !== false;
+    const customColor = /^#[0-9a-fA-F]{6}$/.test(settings.color || '') ? settings.color : null;
+    const fallbackTone = up ? '#10b981' : '#f43f5e';
+    const tone = autoColor ? fallbackTone : (customColor || fallbackTone);
+    const textColor = autoColor
+        ? (up ? (env.dark ? '#34d399' : '#047857') : (env.dark ? '#fb7185' : '#be123c'))
+        : (env.dark ? tone : (isLightHex(tone) ? '#0f172a' : tone));
+    const lineWidth = clamp(Number(settings.width) || 1, 1, 4);
+    const fill = settings.fill !== false;
+    const showDiagonal = settings.showDiagonal !== false;
+    const showLabel = settings.showLabel !== false;
     const left = Math.min(a.x, b.x);
     const top = Math.min(a.y, b.y);
+    const bottom = Math.max(a.y, b.y);
     const width = Math.abs(b.x - a.x);
     const height = Math.abs(b.y - a.y);
 
     if (state.draft) {
         ctx.save();
-        ctx.lineWidth = 1;
+        ctx.lineWidth = Math.min(lineWidth, 2);
         ctx.setLineDash([5, 4]);
         ctx.strokeStyle = hexToRgba(tone, env.dark ? 0.5 : 0.48);
         ctx.beginPath();
@@ -329,20 +367,27 @@ function paintPriceRange(ctx, drawing, points, env, state = {}) {
     }
 
     roundRectPath(ctx, left, top, Math.max(width, 1), Math.max(height, 1), 3);
-    ctx.fillStyle = hexToRgba(tone, 0.12);
-    ctx.fill();
+
+    if (fill) {
+        ctx.fillStyle = hexToRgba(tone, 0.12);
+        ctx.fill();
+    }
+
     ctx.strokeStyle = hexToRgba(tone, 0.9);
-    ctx.lineWidth = 1;
+    ctx.lineWidth = lineWidth;
     ctx.stroke();
 
-    ctx.save();
-    ctx.setLineDash([4, 4]);
-    ctx.strokeStyle = hexToRgba(tone, 0.55);
-    ctx.beginPath();
-    ctx.moveTo(a.x, a.y);
-    ctx.lineTo(b.x, b.y);
-    ctx.stroke();
-    ctx.restore();
+    if (showDiagonal) {
+        ctx.save();
+        ctx.setLineDash([4, 4]);
+        ctx.strokeStyle = hexToRgba(tone, 0.55);
+        ctx.lineWidth = Math.min(lineWidth, 2);
+        ctx.beginPath();
+        ctx.moveTo(a.x, a.y);
+        ctx.lineTo(b.x, b.y);
+        ctx.stroke();
+        ctx.restore();
+    }
 
     ctx.save();
     ctx.beginPath();
@@ -350,7 +395,7 @@ function paintPriceRange(ctx, drawing, points, env, state = {}) {
     ctx.fillStyle = '#ffffff';
     ctx.fill();
     ctx.strokeStyle = tone;
-    ctx.lineWidth = 1.6;
+    ctx.lineWidth = Math.max(1.6, lineWidth);
     ctx.stroke();
 
     ctx.beginPath();
@@ -359,7 +404,7 @@ function paintPriceRange(ctx, drawing, points, env, state = {}) {
     ctx.fill();
     ctx.restore();
 
-    if (state.hideChip) {
+    if (state.hideChip || !showLabel) {
         return;
     }
 
@@ -371,17 +416,58 @@ function paintPriceRange(ctx, drawing, points, env, state = {}) {
     const logicalA = env.mapper.timeToLogical(a.time);
     const logicalB = env.mapper.timeToLogical(b.time);
     const bars = logicalA === null || logicalB === null ? 0 : Math.max(0, Math.round(Math.abs(logicalB - logicalA)));
-    const primary = `${sign}${Math.abs(pct).toFixed(2)}%  ·  ${sign}${formatGroupedNumber(pointsCount)} pts`;
-    const secondary = `${sign}${Math.abs(diff).toFixed(env.digits)}  ·  ${bars} ${bars === 1 ? 'bar' : 'bars'}  ·  ${formatDuration(Math.abs(b.time - a.time))}`;
-    const chipHeight = 32;
-    const chipTop = top - chipHeight - 6;
+    const primaryParts = [];
+    const secondaryParts = [];
 
-    drawMeasureChip(ctx, primary, secondary, left + width / 2, chipTop, {
+    if (settings.showPercent !== false) {
+        primaryParts.push(`${sign}${Math.abs(pct).toFixed(2)}%`);
+    }
+
+    if (settings.showPoints !== false) {
+        primaryParts.push(`${sign}${formatGroupedNumber(pointsCount)} pts`);
+    }
+
+    if (settings.showPriceDiff !== false) {
+        secondaryParts.push(`${sign}${Math.abs(diff).toFixed(env.digits)}`);
+    }
+
+    if (settings.showBars !== false) {
+        secondaryParts.push(`${bars} ${bars === 1 ? 'bar' : 'bars'}`);
+    }
+
+    if (settings.showDuration !== false) {
+        secondaryParts.push(formatDuration(Math.abs(b.time - a.time)));
+    }
+
+    const content = {
+        title: compactLabel(String(settings.label || '').trim(), 80),
+        primary: primaryParts.join('  ·  '),
+        secondary: secondaryParts.join('  ·  '),
+    };
+    const metrics = measureChipLayout(ctx, content);
+
+    if (metrics.lines.length === 0) {
+        return;
+    }
+
+    const chipHeight = metrics.height;
+    const labelPosition = ['top', 'inside', 'bottom'].includes(settings.labelPosition) ? settings.labelPosition : 'top';
+    let chipTop;
+
+    if (labelPosition === 'inside') {
+        chipTop = top + 6;
+    } else if (labelPosition === 'bottom') {
+        chipTop = bottom - chipHeight - 6;
+    } else {
+        chipTop = top - chipHeight - 6;
+    }
+
+    drawMeasureChip(ctx, content, left + width / 2, chipTop, {
         bg: env.dark ? 'rgba(15, 23, 42, 0.94)' : 'rgba(255, 255, 255, 0.96)',
         border: hexToRgba(tone, 0.35),
         primaryColor: textColor,
+        titleColor: textColor,
         secondaryColor: env.dark ? '#cbd5e1' : '#475569',
-        paneWidth: env.paneWidth,
     });
 }
 

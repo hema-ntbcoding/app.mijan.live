@@ -101,10 +101,32 @@ class ChartPageTest extends TestCase
         $this->assertStringNotContainsString('env.paneWidth - width - 2', $painter);
         $this->assertStringNotContainsString('paneHeight - h - 2', $painter);
         $this->assertStringNotContainsString('paneHeight - chipHeight - 2', $painter);
-        $this->assertStringContainsString('const chipTop = top - chipHeight - 6;', $painter);
+        $this->assertStringContainsString('chipTop = top - chipHeight - 6;', $painter);
         $this->assertStringContainsString('const left = boxLeft + 6;', $painter);
         $this->assertStringContainsString('const left = point.x + 12;', $painter);
         $this->assertStringContainsString('const left = x - width / 2;', $painter);
+    }
+
+    public function test_price_range_tool_settings_are_wired(): void
+    {
+        $workspace = file_get_contents(resource_path('js/chart/workspace.js'));
+        $tools = file_get_contents(resource_path('js/chart/drawings/tools.js'));
+        $painter = file_get_contents(resource_path('js/chart/drawings/painter.js'));
+        $blade = file_get_contents(resource_path('views/livewire/common/chart/chart-page.blade.php'));
+
+        $this->assertStringContainsString('price_range: { color: true, width: true, fill: true, range: true }', $tools);
+        $this->assertStringContainsString("if (tool === 'price_range')", $tools);
+        $this->assertStringContainsString('syncRangeSection(drawing)', $workspace);
+        $this->assertStringContainsString('data-chart-prop-range-auto-color', $workspace);
+        $this->assertStringContainsString('data-chart-prop-range-label-position', $workspace);
+        $this->assertStringContainsString('data-chart-prop-range-show-duration', $workspace);
+        $this->assertStringContainsString("if (this.engine?.selected?.tool === 'price_range')", $workspace);
+        $this->assertStringContainsString('settings.autoColor !== false', $painter);
+        $this->assertStringContainsString('settings.showDiagonal !== false', $painter);
+        $this->assertStringContainsString('measureChipLayout(ctx, content)', $painter);
+        $this->assertStringContainsString('data-chart-prop-section="range"', $blade);
+        $this->assertStringContainsString('data-chart-prop-range-auto-color', $blade);
+        $this->assertStringContainsString('data-chart-prop-range-show-percent', $blade);
     }
 
     public function test_millisecond_replay_support_is_wired_for_ticks_and_range(): void

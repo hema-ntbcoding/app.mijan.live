@@ -628,6 +628,68 @@
                             </div>
                         </section>
 
+                        <section data-chart-prop-section="range" hidden>
+                            <span class="chart-prop-label">Range tool</span>
+                            <div class="mt-1.5 space-y-1.5">
+                                <label class="flex cursor-pointer items-center justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 dark:border-slate-700 dark:bg-slate-800/60">
+                                    <span>
+                                        <span class="block text-[11px] font-bold text-slate-700 dark:text-slate-200">Auto direction colors</span>
+                                        <span class="block text-[10px] font-medium text-slate-400 dark:text-slate-500">Green for up moves, red for down moves — off karke custom color lagao</span>
+                                    </span>
+                                    <input type="checkbox" data-chart-prop-range-auto-color class="chart-prop-switch" aria-label="Auto direction colors" />
+                                </label>
+                                <label class="flex cursor-pointer items-center justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 dark:border-slate-700 dark:bg-slate-800/60">
+                                    <span class="block text-[11px] font-bold text-slate-700 dark:text-slate-200">Dashed diagonal</span>
+                                    <input type="checkbox" data-chart-prop-range-show-diagonal class="chart-prop-switch" aria-label="Show dashed diagonal" />
+                                </label>
+                                <label class="flex cursor-pointer items-center justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 dark:border-slate-700 dark:bg-slate-800/60">
+                                    <span class="block text-[11px] font-bold text-slate-700 dark:text-slate-200">Measure label</span>
+                                    <input type="checkbox" data-chart-prop-range-show-label class="chart-prop-switch" aria-label="Show measure label" />
+                                </label>
+                            </div>
+
+                            <div class="mt-3">
+                                <span class="chart-prop-label">Label position</span>
+                                <div class="mt-1.5 grid grid-cols-3 gap-1.5" role="group" aria-label="Range label position">
+                                    @foreach (['top' => 'Top', 'inside' => 'Inside', 'bottom' => 'Bottom'] as $position => $positionLabel)
+                                        <button type="button" data-chart-prop-range-label-position="{{ $position }}" aria-pressed="{{ $position === 'top' ? 'true' : 'false' }}" title="Place range label {{ strtolower($positionLabel) }}" class="chart-prop-rr">{{ $positionLabel }}</button>
+                                    @endforeach
+                                </div>
+                            </div>
+
+                            <div class="mt-3">
+                                <label for="chart-prop-range-label" class="chart-prop-label">Custom label</label>
+                                <input id="chart-prop-range-label" type="text" maxlength="80" autocomplete="off" spellcheck="false" data-chart-prop-range-label placeholder="Optional title e.g. Swing range…" class="chart-prop-input mt-1.5" />
+                                <p class="mt-1 text-[10px] font-medium text-slate-400 dark:text-slate-500">Optional heading shown above the measurement chip.</p>
+                            </div>
+
+                            <div class="mt-3">
+                                <span class="chart-prop-label">Measure details</span>
+                                <div class="mt-1.5 space-y-1.5">
+                                    <label class="flex cursor-pointer items-center justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 dark:border-slate-700 dark:bg-slate-800/60">
+                                        <span class="block text-[11px] font-bold text-slate-700 dark:text-slate-200">Percentage change</span>
+                                        <input type="checkbox" data-chart-prop-range-show-percent class="chart-prop-switch" aria-label="Show percentage change" />
+                                    </label>
+                                    <label class="flex cursor-pointer items-center justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 dark:border-slate-700 dark:bg-slate-800/60">
+                                        <span class="block text-[11px] font-bold text-slate-700 dark:text-slate-200">Points</span>
+                                        <input type="checkbox" data-chart-prop-range-show-points class="chart-prop-switch" aria-label="Show points" />
+                                    </label>
+                                    <label class="flex cursor-pointer items-center justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 dark:border-slate-700 dark:bg-slate-800/60">
+                                        <span class="block text-[11px] font-bold text-slate-700 dark:text-slate-200">Price difference</span>
+                                        <input type="checkbox" data-chart-prop-range-show-price-diff class="chart-prop-switch" aria-label="Show price difference" />
+                                    </label>
+                                    <label class="flex cursor-pointer items-center justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 dark:border-slate-700 dark:bg-slate-800/60">
+                                        <span class="block text-[11px] font-bold text-slate-700 dark:text-slate-200">Bar count</span>
+                                        <input type="checkbox" data-chart-prop-range-show-bars class="chart-prop-switch" aria-label="Show bar count" />
+                                    </label>
+                                    <label class="flex cursor-pointer items-center justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 dark:border-slate-700 dark:bg-slate-800/60">
+                                        <span class="block text-[11px] font-bold text-slate-700 dark:text-slate-200">Duration</span>
+                                        <input type="checkbox" data-chart-prop-range-show-duration class="chart-prop-switch" aria-label="Show duration" />
+                                    </label>
+                                </div>
+                            </div>
+                        </section>
+
                         <section data-chart-prop-section="fib" hidden>
                             <div class="mb-1.5 flex items-center justify-between gap-2">
                                 <span class="chart-prop-label">Fibonacci levels</span>
