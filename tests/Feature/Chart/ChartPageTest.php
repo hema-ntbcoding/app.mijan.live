@@ -129,6 +129,46 @@ class ChartPageTest extends TestCase
         $this->assertStringContainsString('data-chart-prop-range-show-percent', $blade);
     }
 
+    public function test_position_tool_qty_leverage_and_rr_shortcuts_are_wired(): void
+    {
+        $workspace = file_get_contents(resource_path('js/chart/workspace.js'));
+        $position = file_get_contents(resource_path('js/chart/drawings/position.js'));
+        $painter = file_get_contents(resource_path('js/chart/drawings/painter.js'));
+        $engine = file_get_contents(resource_path('js/chart/drawings/engine.js'));
+        $blade = file_get_contents(resource_path('views/livewire/common/chart/chart-page.blade.php'));
+        $css = file_get_contents(resource_path('css/chart.css'));
+
+        $this->assertStringContainsString('data-chart-prop-qty', $blade);
+        $this->assertStringContainsString('data-chart-prop-price-per-qty', $blade);
+        $this->assertStringContainsString('data-chart-prop-leverage', $blade);
+        $this->assertStringContainsString('data-chart-prop-position-value', $blade);
+        $this->assertStringContainsString('data-chart-prop-margin-value', $blade);
+        $this->assertStringContainsString('data-chart-prop-rr-list', $blade);
+        $this->assertStringContainsString('data-chart-prop-rr-input', $blade);
+        $this->assertStringContainsString('data-chart-prop-rr-add', $blade);
+        $this->assertStringContainsString('data-chart-prop-rr-error', $blade);
+        $this->assertStringContainsString('data-chart-prop-rr-list', $workspace);
+        $this->assertStringContainsString('POSITION_RR_STORAGE_KEY', $workspace);
+        $this->assertStringContainsString('DEFAULT_POSITION_RR_SHORTCUTS = [1, 2, 3, 4]', $workspace);
+        $this->assertStringContainsString('loadPositionRrShortcuts()', $workspace);
+        $this->assertStringContainsString('renderPositionRrShortcuts(', $workspace);
+        $this->assertStringContainsString('addRrShortcutFromInput()', $workspace);
+        $this->assertStringContainsString('removeRrShortcut(', $workspace);
+        $this->assertStringContainsString('commitPositionQty(input)', $workspace);
+        $this->assertStringContainsString('commitPositionEntryPrice(input)', $workspace);
+        $this->assertStringContainsString('commitPositionLeverage(input)', $workspace);
+        $this->assertStringContainsString('applyPositionRR(ratio)', $workspace);
+        $this->assertStringContainsString('positionValue', $position);
+        $this->assertStringContainsString('margin', $position);
+        $this->assertStringContainsString('rewardRoiPct', $position);
+        $this->assertStringContainsString('formatLeverage', $position);
+        $this->assertStringContainsString('formatLeverage', $painter);
+        $this->assertStringContainsString('m.rewardRoiPct', $painter);
+        $this->assertStringContainsString('patch.leverage = 1', $engine);
+        $this->assertStringContainsString('.chart-prop-rr-wrap', $css);
+        $this->assertStringContainsString('.chart-prop-rr-remove', $css);
+    }
+
     public function test_millisecond_replay_support_is_wired_for_ticks_and_range(): void
     {
         $workspace = file_get_contents(resource_path('js/chart/workspace.js'));

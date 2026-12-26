@@ -2467,7 +2467,10 @@ export class DrawingEngine {
         }
 
         if (isPositionToolName(drawing.tool)) {
+            const entryPrice = Number(drawing.points?.[0]?.price);
             patch.amount = DEFAULT_POSITION_AMOUNT;
+            patch.qty = entryPrice > 0 ? Math.round((DEFAULT_POSITION_AMOUNT / entryPrice) * 1e8) / 1e8 : 1;
+            patch.leverage = 1;
             patch.slMode = 'percent';
             patch.tpMode = 'percent';
             patch.showLabels = true;

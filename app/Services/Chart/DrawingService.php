@@ -386,6 +386,30 @@ class DrawingService
             $clean['amount'] = round((float) $amount, 8);
         }
 
+        if (array_key_exists('qty', $settings)) {
+            $qty = $settings['qty'];
+
+            if (! is_numeric($qty) || ! is_finite((float) $qty) || (float) $qty <= 0 || (float) $qty > 1e12) {
+                throw ValidationException::withMessages(['settings.qty' => 'Quantity must be a positive number.']);
+            }
+
+            $clean['qty'] = round((float) $qty, 8);
+
+            if ($clean['qty'] <= 0) {
+                throw ValidationException::withMessages(['settings.qty' => 'Quantity must be a positive number.']);
+            }
+        }
+
+        if (array_key_exists('leverage', $settings)) {
+            $leverage = $settings['leverage'];
+
+            if (! is_numeric($leverage) || ! is_finite((float) $leverage) || (float) $leverage < 1 || (float) $leverage > 1000) {
+                throw ValidationException::withMessages(['settings.leverage' => 'Leverage must be between 1 and 1000.']);
+            }
+
+            $clean['leverage'] = round((float) $leverage, 4);
+        }
+
         foreach (['slMode', 'tpMode'] as $modeKey) {
             if (! array_key_exists($modeKey, $settings)) {
                 continue;

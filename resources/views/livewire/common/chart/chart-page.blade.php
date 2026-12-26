@@ -422,20 +422,47 @@
                             <span class="chart-prop-label">Position &amp; risk</span>
                             <div class="chart-prop-box mt-1.5 space-y-2.5">
                                 <div class="chart-prop-row">
-                                    <label for="chart-prop-amount" class="chart-prop-row-label">Entry amount</label>
-                                    <input id="chart-prop-amount" type="number" min="0" step="any" inputmode="decimal" autocomplete="off" placeholder="1000" data-chart-prop-amount aria-label="Entry amount" class="chart-prop-input chart-prop-input--compact" />
+                                    <div class="grid grid-cols-2 gap-2">
+                                        <label class="block">
+                                            <span class="chart-prop-row-label">Quantity (Qty)</span>
+                                            <input type="number" min="0" step="any" inputmode="decimal" autocomplete="off" data-chart-prop-qty aria-label="Quantity" class="chart-prop-input chart-prop-input--compact mt-1" />
+                                        </label>
+                                        <label class="block">
+                                            <span class="chart-prop-row-label">Price per qty</span>
+                                            <input type="number" min="0" step="any" inputmode="decimal" autocomplete="off" data-chart-prop-price-per-qty aria-label="Price per quantity" class="chart-prop-input chart-prop-input--compact mt-1" />
+                                        </label>
+                                    </div>
+                                    <div class="mt-2 flex items-center justify-between gap-2">
+                                        <label for="chart-prop-leverage" class="chart-prop-row-label">Leverage</label>
+                                        <div class="flex items-center gap-1">
+                                            <input id="chart-prop-leverage" type="number" min="1" max="1000" step="any" inputmode="decimal" autocomplete="off" data-chart-prop-leverage aria-label="Leverage" class="chart-prop-input chart-prop-input--compact w-20 text-right" />
+                                            <span class="text-[10px] font-black text-slate-400 dark:text-slate-500">x</span>
+                                        </div>
+                                    </div>
+                                    <div class="mt-2 grid grid-cols-2 gap-2 rounded-xl border border-slate-200 bg-white px-2.5 py-2 dark:border-slate-700 dark:bg-slate-900">
+                                        <div>
+                                            <span class="block text-[9px] font-bold tracking-wide text-slate-400 uppercase dark:text-slate-500">Position value</span>
+                                            <span data-chart-prop-position-value class="block text-[11px] font-black text-slate-700 tabular-nums dark:text-slate-200">—</span>
+                                        </div>
+                                        <div>
+                                            <span class="block text-[9px] font-bold tracking-wide text-slate-400 uppercase dark:text-slate-500">Margin required</span>
+                                            <span data-chart-prop-margin-value class="block text-[11px] font-black text-slate-700 tabular-nums dark:text-slate-200">—</span>
+                                        </div>
+                                    </div>
                                 </div>
 
                                 <div class="chart-prop-row">
                                     <div class="flex items-center justify-between gap-2">
-                                        <span class="chart-prop-row-label">Risk : Reward</span>
+                                        <span class="chart-prop-row-label">Risk : Reward shortcuts</span>
                                         <span data-chart-prop-rr-value class="chart-prop-badge">—</span>
                                     </div>
-                                    <div class="grid grid-cols-4 gap-1.5">
-                                        @foreach ([1, 2, 3, 4] as $ratio)
-                                            <button type="button" data-chart-prop-rr="{{ $ratio }}" aria-pressed="false" title="Set target at 1:{{ $ratio }} risk" class="chart-prop-rr">1:{{ $ratio }}</button>
-                                        @endforeach
+                                    <div data-chart-prop-rr-list class="mt-1.5 flex flex-wrap gap-1.5" role="group" aria-label="Risk reward shortcuts"></div>
+                                    <div class="chart-prop-fib-add-row">
+                                        <input data-chart-prop-rr-input type="number" min="0.01" max="1000" step="any" inputmode="decimal" autocomplete="off" placeholder="Add R:R e.g. 1.5 or 5" aria-label="New risk reward shortcut" class="chart-prop-input chart-prop-input--compact chart-prop-fib-input" />
+                                        <button type="button" data-chart-prop-rr-add class="chart-prop-fib-add">Add</button>
                                     </div>
+                                    <p data-chart-prop-rr-error class="chart-prop-fib-error" role="alert" aria-live="polite"></p>
+                                    <p class="chart-prop-hint">Default 1:1–1:4 · custom R:R add karo · click se TP set · × se remove</p>
                                 </div>
 
                                 <div class="chart-prop-row">

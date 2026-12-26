@@ -1,6 +1,6 @@
 import { clamp, fibLevelsFor, toolDef } from './tools';
 import { projectPoints } from './mapper';
-import { formatMoney, formatPositionPct, formatPositionQty, formatPositionRatio, formatPositionTicks, positionMetrics } from './position';
+import { formatLeverage, formatMoney, formatPositionPct, formatPositionQty, formatPositionRatio, formatPositionTicks, positionMetrics } from './position';
 
 const FONT_STACK = "'Instrument Sans', ui-sans-serif, system-ui, sans-serif";
 
@@ -665,13 +665,13 @@ function paintPosition(ctx, drawing, points, env) {
     const rewardCore = `${m.reward.toFixed(digits)} (${formatPositionPct(m.rewardPct)}%)`;
     const riskCore = `${m.risk.toFixed(digits)} (${formatPositionPct(m.riskPct)}%)`;
     const targetOptions = [
-        [`Target: ${rewardCore} ${formatPositionTicks(m.reward, digits)}`, `Amount: ${formatMoney(m.amount + m.rewardAmount)}`, `P&L: ${formatMoney(m.rewardAmount)}`],
-        [`Target: ${rewardCore}`],
+        [`Target: ${rewardCore} ${formatPositionTicks(m.reward, digits)}`, `P&L: +${formatMoney(m.rewardAmount)} · ROI: +${formatPositionPct(m.rewardRoiPct)}%`, `Value: ${formatMoney(m.positionValue)} · Margin: ${formatMoney(m.margin)}`],
+        [`Target: ${rewardCore}`, `P&L: +${formatMoney(m.rewardAmount)}`],
         [rewardCore],
     ].map((tier) => positionPillLines(ctx, tier, maxTextWidth, pill));
     const stopOptions = [
-        [`Stop: ${riskCore} ${formatPositionTicks(m.risk, digits)}`, `Amount: ${formatMoney(m.amount - m.riskAmount)}`, `P&L: ${formatMoney(-m.riskAmount)}`],
-        [`Stop: ${riskCore}`],
+        [`Stop: ${riskCore} ${formatPositionTicks(m.risk, digits)}`, `P&L: ${formatMoney(-m.riskAmount)} · ROI: -${formatPositionPct(m.riskRoiPct)}%`, `Qty: ${formatPositionQty(m.qty)} · Leverage: ${formatLeverage(m.leverage)}`],
+        [`Stop: ${riskCore}`, `P&L: ${formatMoney(-m.riskAmount)}`],
         [riskCore],
     ].map((tier) => positionPillLines(ctx, tier, maxTextWidth, pill));
     // Both pills use the same detail level so the pair always looks consistent.
@@ -718,15 +718,14 @@ function paintPosition(ctx, drawing, points, env) {
     }
 
     const lastPrice = Number(env.lastPrice);
-    const qty = m.amount / m.entryPrice;
-    const openPnl = Number.isFinite(lastPrice) && lastPrice > 0 ? (lastPrice - m.entryPrice) * m.direction * qty : 0;
+    const openPnl = Number.isFinite(lastPrice) && lastPrice > 0 ? (lastPrice - m.entryPrice) * m.direction * m.qty : 0;
     const openPnlText = formatMoney(openPnl);
     const ratioText = formatPositionRatio(m.ratio);
     const infoLines = positionPillLineTier(
         ctx,
         [
-            [`Open P&L: ${openPnlText}, Qty: ${formatPositionQty(qty)}`, `Risk/Reward Ratio: ${ratioText}`],
-            [`Open P&L: ${openPnlText}`, `Risk/Reward Ratio: ${ratioText}`],
+            [`Open P&L: ${openPnlText}, Qty: ${formatPositionQty(m.qty)}`, `R:R ${ratioText} · ${formatLeverage(m.leverage)} · Margin: ${formatMoney(m.margin)}`],
+            [`Open P&L: ${openPnlText}, Qty: ${formatPositionQty(m.qty)}`, `Risk/Reward Ratio: ${ratioText}`],
             [`Open P&L: ${openPnlText}`, `R:R ${ratioText}`],
         ],
         maxTextWidth,

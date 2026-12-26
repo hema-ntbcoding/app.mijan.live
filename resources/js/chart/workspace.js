@@ -9,7 +9,7 @@ import {
 import { fetchCandles, fetchReplay, fetchReplayAvailability, fetchReplayBounds } from './api';
 import { DrawingEngine } from './drawings/engine';
 import { drawingColor } from './drawings/painter';
-import { distanceFromValue, formatMoney, normalizePositionSettings, positionMetrics, stopPriceFor, targetPriceFor, valueFromDistance } from './drawings/position';
+import { distanceFromValue, formatMoney, formatPositionPct, formatPositionRatio, positionMetrics, stopPriceFor, targetPriceFor, valueFromDistance } from './drawings/position';
 import { COLOR_PALETTE, DEFAULT_FONT_SIZE, FIB_LEVEL_LIMIT, FIB_MAX_LEVELS, FIB_MIN_LEVELS, clamp, coordinateRows, fibLevelsFor, isPositionTool, styleCapabilities, toolDef } from './drawings/tools';
 import { DEFAULT_BLOCK_SETTINGS, BLOCK_TYPES, computeBlockZones, normalizeBlockSettings, summarizeBlockZones } from './indicators/block-zones';
 import { DEFAULT_FVG_SETTINGS, FVG_TYPES, computeFvgZones, normalizeFvgSettings, summarizeFvgZones } from './indicators/fvg-zones';
@@ -29,6 +29,9 @@ const TRIM_VIEWPORT_BUFFER = 350;
 const COUNTDOWN_TICK_MS = 250;
 const DRAW_DOCK_STORAGE_KEY = 'mijan:chart:draw-dock';
 const DRAW_PROPS_POPUP = 'chart-drawing-properties';
+const POSITION_RR_STORAGE_KEY = 'mijan:chart:position-rr-shortcuts';
+const DEFAULT_POSITION_RR_SHORTCUTS = [1, 2, 3, 4];
+const MAX_POSITION_RR_SHORTCUTS = 12;
 const VOLUME_STORAGE_KEY = 'mijan:chart:volume';
 const LEGEND_STORAGE_KEY = 'mijan:chart:legend';
 const VIEW_MODE_STORAGE_KEY = 'mijan:chart:view-mode';
@@ -330,6 +333,7 @@ export class ChartWorkspace {
         this.engine = null;
         this.propsOpen = false;
         this.propEls = null;
+        this.rrShortcuts = this.loadPositionRrShortcuts();
         this.onPopupClosed = null;
         this.drawingsToggleBtn = root.querySelector('[data-chart-drawings-toggle]');
         this.drawingsCountEl = root.querySelector('[data-chart-drawings-count]');
@@ -7583,8 +7587,15 @@ export class ChartWorkspace {
             pointsEl: popupEl?.querySelector('[data-chart-prop-points]'),
             pointInputs: [],
             coordSignature: null,
-            amountEl: popupEl?.querySelector('[data-chart-prop-amount]'),
-            rrBtns: popupEl ? Array.from(popupEl.querySelectorAll('[data-chart-prop-rr]')) : [],
+            qtyEl: popupEl?.querySelector('[data-chart-prop-qty]'),
+            pricePerQtyEl: popupEl?.querySelector('[data-chart-prop-price-per-qty]'),
+            leverageEl: popupEl?.querySelector('[data-chart-prop-leverage]'),
+            positionValueEl: popupEl?.querySelector('[data-chart-prop-position-value]'),
+            marginValueEl: popupEl?.querySelector('[data-chart-prop-margin-value]'),
+            rrListEl: popupEl?.querySelector('[data-chart-prop-rr-list]'),
+            rrInputEl: popupEl?.querySelector('[data-chart-prop-rr-input]'),
+            rrAddBtn: popupEl?.querySelector('[data-chart-prop-rr-add]'),
+            rrErrorEl: popupEl?.querySelector('[data-chart-prop-rr-error]'),
             rrValueEl: popupEl?.querySelector('[data-chart-prop-rr-value]'),
             slModeBtns: popupEl ? Array.from(popupEl.querySelectorAll('[data-chart-prop-sl-mode]')) : [],
             tpModeBtns: popupEl ? Array.from(popupEl.querySelectorAll('[data-chart-prop-tp-mode]')) : [],
@@ -7842,32 +7853,39 @@ export class ChartWorkspace {
 
         els.resetBtn?.addEventListener('click', () => {
             this.setFibError('');
+            this.setRrError('');
             this.engine?.resetSelectedSettings();
         });
 
-        els.amountEl?.addEventListener('change', (event) => {
-            const drawing = this.engine?.selected;
+        els.qtyEl?.addEventListener('change', (event) => this.commitPositionQty(event.target));
+        els.pricePerQtyEl?.addEventListener('change', (event) => this.commitPositionEntryPrice(event.target));
+        els.leverageEl?.addEventListener('change', (event) => this.commitPositionLeverage(event.target));
 
-            if (!drawing) {
+        els.rrListEl?.addEventListener('click', (event) => {
+            const removeBtn = event.target.closest('[data-chart-prop-rr-remove]');
+
+            if (removeBtn) {
+                event.preventDefault();
+                event.stopPropagation();
+                this.removeRrShortcut(Number(removeBtn.dataset.chartPropRrRemove));
+
                 return;
             }
 
-            const current = normalizePositionSettings(drawing.settings).amount;
-            const value = Number(event.target.value);
+            const btn = event.target.closest('[data-chart-prop-rr]');
 
-            if (event.target.value === '' || !Number.isFinite(value) || value <= 0 || value > 1e12) {
-                event.target.value = String(Math.round(current * 1e8) / 1e8);
-
-                return;
+            if (btn) {
+                this.applyPositionRR(Number(btn.dataset.chartPropRr));
             }
-
-            this.engine.applySelectedSettings({ amount: value });
-            event.target.value = String(Math.round(value * 1e8) / 1e8);
         });
-
-        els.rrBtns.forEach((btn) => {
-            btn.addEventListener('click', () => this.applyPositionRR(Number(btn.dataset.chartPropRr)));
+        els.rrAddBtn?.addEventListener('click', () => this.addRrShortcutFromInput());
+        els.rrInputEl?.addEventListener('keydown', (event) => {
+            if (event.key === 'Enter') {
+                event.preventDefault();
+                this.addRrShortcutFromInput();
+            }
         });
+        els.rrInputEl?.addEventListener('input', () => this.setRrError(''));
 
         els.slModeBtns.forEach((btn) => {
             btn.addEventListener('click', () => this.setPositionMode('slMode', btn.dataset.chartPropSlMode));
@@ -7983,6 +8001,7 @@ export class ChartWorkspace {
         }
 
         this.fibDrawingId = null;
+        this.setRrError('');
         this.propsOpen = true;
         this.syncPropsPanel();
         store.open(DRAW_PROPS_POPUP);
@@ -8352,6 +8371,176 @@ export class ChartWorkspace {
         this.engine.applySelectedSettings({ fibLevels: next });
     }
 
+    loadPositionRrShortcuts() {
+        try {
+            const raw = JSON.parse(window.localStorage.getItem(POSITION_RR_STORAGE_KEY) || 'null');
+
+            if (Array.isArray(raw)) {
+                const clean = [];
+
+                for (const item of raw) {
+                    const value = Number(item);
+
+                    if (!Number.isFinite(value) || value <= 0 || value > 1000) {
+                        continue;
+                    }
+
+                    const rounded = Math.round(value * 100) / 100;
+
+                    if (rounded > 0 && !clean.some((existing) => Math.abs(existing - rounded) < 1e-9)) {
+                        clean.push(rounded);
+                    }
+                }
+
+                if (clean.length > 0) {
+                    return clean.sort((a, b) => a - b).slice(0, MAX_POSITION_RR_SHORTCUTS);
+                }
+            }
+        } catch (error) {
+            // Storage unavailable or malformed — use default shortcuts.
+        }
+
+        return [...DEFAULT_POSITION_RR_SHORTCUTS];
+    }
+
+    persistPositionRrShortcuts() {
+        try {
+            window.localStorage.setItem(POSITION_RR_STORAGE_KEY, JSON.stringify(this.rrShortcuts));
+        } catch (error) {
+            // Storage unavailable — shortcuts remain session-only.
+        }
+    }
+
+    setRrError(message) {
+        if (this.propEls?.rrErrorEl) {
+            this.propEls.rrErrorEl.textContent = message || '';
+        }
+    }
+
+    renderPositionRrShortcuts(m = null) {
+        const list = this.propEls?.rrListEl;
+
+        if (!list) {
+            return;
+        }
+
+        list.textContent = '';
+
+        this.rrShortcuts.forEach((ratio) => {
+            const label = formatPositionRatio(ratio);
+            const active = !!m && m.risk > 0 && Math.abs(m.ratio - ratio) < 0.005;
+            const wrap = document.createElement('span');
+            const btn = document.createElement('button');
+            const remove = document.createElement('button');
+
+            wrap.className = 'chart-prop-rr-wrap';
+
+            btn.type = 'button';
+            btn.className = 'chart-prop-rr';
+            btn.dataset.chartPropRr = String(ratio);
+            btn.textContent = `1:${label}`;
+            btn.title = `Set target at 1:${label} risk`;
+            btn.setAttribute('aria-label', `Set target at 1:${label} risk`);
+            btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+
+            remove.type = 'button';
+            remove.className = 'chart-prop-rr-remove';
+            remove.dataset.chartPropRrRemove = String(ratio);
+            remove.textContent = '×';
+            remove.title = `Remove 1:${label} shortcut`;
+            remove.setAttribute('aria-label', `Remove risk reward shortcut 1:${label}`);
+
+            wrap.append(btn, remove);
+            list.appendChild(wrap);
+        });
+    }
+
+    addRrShortcutFromInput() {
+        const input = this.propEls?.rrInputEl;
+        const raw = String(input?.value ?? '').trim().replace(',', '.');
+
+        if (raw === '') {
+            this.setRrError('Enter an R:R ratio first.');
+
+            return;
+        }
+
+        const value = Number(raw);
+
+        if (!Number.isFinite(value) || value <= 0 || value > 1000) {
+            this.setRrError('R:R shortcut 0 se bada aur 1000 ya kam hona chahiye.');
+
+            return;
+        }
+
+        const ratio = Math.round(value * 100) / 100;
+
+        if (ratio <= 0) {
+            this.setRrError('Enter a valid R:R ratio.');
+
+            return;
+        }
+
+        if (this.rrShortcuts.some((existing) => Math.abs(existing - ratio) < 1e-9)) {
+            this.setRrError(`1:${formatPositionRatio(ratio)} already shortcut list me hai.`);
+
+            return;
+        }
+
+        if (this.rrShortcuts.length >= MAX_POSITION_RR_SHORTCUTS) {
+            this.setRrError(`Max ${MAX_POSITION_RR_SHORTCUTS} shortcuts allowed hain.`);
+
+            return;
+        }
+
+        this.rrShortcuts = [...this.rrShortcuts, ratio].sort((a, b) => a - b);
+        this.persistPositionRrShortcuts();
+        this.setRrError('');
+
+        if (input) {
+            input.value = '';
+            input.focus();
+        }
+
+        const drawing = this.engine?.selected;
+        const m = drawing && isPositionTool(drawing.tool) ? positionMetrics(drawing.tool, drawing.points, drawing.settings) : null;
+        this.renderPositionRrShortcuts(m);
+    }
+
+    removeRrShortcut(ratio) {
+        const next = this.rrShortcuts.filter((existing) => Math.abs(existing - Number(ratio)) >= 1e-9);
+
+        if (next.length === 0) {
+            this.setRrError('At least one R:R shortcut rakho — default 1:1, 1:2, 1:3, 1:4.');
+
+            return;
+        }
+
+        this.rrShortcuts = next;
+        this.persistPositionRrShortcuts();
+        this.setRrError('');
+
+        const drawing = this.engine?.selected;
+        const m = drawing && isPositionTool(drawing.tool) ? positionMetrics(drawing.tool, drawing.points, drawing.settings) : null;
+        this.renderPositionRrShortcuts(m);
+    }
+
+    formatPositionInputNumber(value) {
+        const n = Number(value);
+
+        if (!Number.isFinite(n) || n <= 0) {
+            return '';
+        }
+
+        return n.toFixed(8).replace(/\.?0+$/, '');
+    }
+
+    formatPositionPrice(value) {
+        const n = Number(value);
+
+        return Number.isFinite(n) && n > 0 ? n.toFixed(Math.max(0, Number(this.digits) || 0)) : '';
+    }
+
     syncPositionSection(drawing) {
         const els = this.propEls;
         const m = positionMetrics(drawing.tool, drawing.points, drawing.settings);
@@ -8360,15 +8549,27 @@ export class ChartWorkspace {
             return;
         }
 
-        if (els.amountEl && document.activeElement !== els.amountEl) {
-            els.amountEl.value = String(Math.round(m.amount * 1e8) / 1e8);
+        if (els.qtyEl && document.activeElement !== els.qtyEl) {
+            els.qtyEl.value = this.formatPositionInputNumber(m.qty);
         }
 
-        els.rrBtns.forEach((btn) => {
-            const active = m.risk > 0 && Math.abs(m.ratio - Number(btn.dataset.chartPropRr)) < 0.005;
+        if (els.pricePerQtyEl && document.activeElement !== els.pricePerQtyEl) {
+            els.pricePerQtyEl.value = this.formatPositionPrice(m.entryPrice);
+        }
 
-            btn.setAttribute('aria-pressed', active ? 'true' : 'false');
-        });
+        if (els.leverageEl && document.activeElement !== els.leverageEl) {
+            els.leverageEl.value = String(Number(m.leverage.toFixed(2)));
+        }
+
+        if (els.positionValueEl) {
+            els.positionValueEl.textContent = formatMoney(m.positionValue);
+        }
+
+        if (els.marginValueEl) {
+            els.marginValueEl.textContent = formatMoney(m.margin);
+        }
+
+        this.renderPositionRrShortcuts(m);
 
         if (els.rrValueEl) {
             els.rrValueEl.textContent = m.risk > 0 ? `1 : ${m.ratio.toFixed(2)}` : '—';
@@ -8382,20 +8583,117 @@ export class ChartWorkspace {
         });
 
         if (els.slValueEl && document.activeElement !== els.slValueEl) {
-            els.slValueEl.value = this.formatPositionValue(valueFromDistance(m.risk, m.slMode, m.entryPrice, m.amount), m.slMode);
+            els.slValueEl.value = this.formatPositionValue(valueFromDistance(m.risk, m.slMode, m.entryPrice, m.qty), m.slMode);
         }
 
         if (els.tpValueEl && document.activeElement !== els.tpValueEl) {
-            els.tpValueEl.value = this.formatPositionValue(valueFromDistance(m.reward, m.tpMode, m.entryPrice, m.amount), m.tpMode);
+            els.tpValueEl.value = this.formatPositionValue(valueFromDistance(m.reward, m.tpMode, m.entryPrice, m.qty), m.tpMode);
         }
 
         if (els.slHintEl) {
-            els.slHintEl.textContent = `SL @ ${m.stopPrice.toFixed(this.digits)} · ${m.riskPct.toFixed(2)}% · ${formatMoney(m.riskAmount)}`;
+            els.slHintEl.textContent = `SL @ ${m.stopPrice.toFixed(this.digits)} · ${m.riskPct.toFixed(2)}% · P&L ${formatMoney(-m.riskAmount)} · ROI -${formatPositionPct(m.riskRoiPct)}%`;
         }
 
         if (els.tpHintEl) {
-            els.tpHintEl.textContent = `TP @ ${m.targetPrice.toFixed(this.digits)} · ${m.rewardPct.toFixed(2)}% · ${formatMoney(m.rewardAmount)}`;
+            els.tpHintEl.textContent = `TP @ ${m.targetPrice.toFixed(this.digits)} · ${m.rewardPct.toFixed(2)}% · P&L ${formatMoney(m.rewardAmount)} · ROI +${formatPositionPct(m.rewardRoiPct)}%`;
         }
+    }
+
+    commitPositionQty(input) {
+        const drawing = this.engine?.selected;
+
+        if (!drawing || !isPositionTool(drawing.tool)) {
+            return;
+        }
+
+        const m = positionMetrics(drawing.tool, drawing.points, drawing.settings);
+
+        if (!m) {
+            return;
+        }
+
+        const raw = String(input.value ?? '').trim();
+        const value = Number(raw);
+
+        if (raw === '' || !Number.isFinite(value) || value <= 0 || value > 1e12) {
+            input.value = this.formatPositionInputNumber(m.qty);
+
+            return;
+        }
+
+        const qty = Math.round(value * 1e8) / 1e8;
+
+        if (!(qty > 0)) {
+            input.value = this.formatPositionInputNumber(m.qty);
+
+            return;
+        }
+
+        this.engine.applySelectedSettings({ qty });
+        input.value = this.formatPositionInputNumber(qty);
+    }
+
+    commitPositionEntryPrice(input) {
+        const drawing = this.engine?.selected;
+
+        if (!drawing || !isPositionTool(drawing.tool)) {
+            return;
+        }
+
+        const m = positionMetrics(drawing.tool, drawing.points, drawing.settings);
+
+        if (!m) {
+            return;
+        }
+
+        const raw = String(input.value ?? '').trim();
+        const value = Number(raw);
+
+        if (raw === '' || !Number.isFinite(value) || value <= 0 || value > 1e9) {
+            input.value = this.formatPositionPrice(m.entryPrice);
+
+            return;
+        }
+
+        if (!(Number(drawing.settings?.qty) > 0) && m.qty > 0) {
+            this.engine.applySelectedSettings({ qty: Math.round(m.qty * 1e8) / 1e8 });
+        }
+
+        if (!this.engine.applySelectedPoint(0, { price: value })) {
+            input.value = this.formatPositionPrice(m.entryPrice);
+
+            return;
+        }
+
+        input.value = this.formatPositionPrice(value);
+        this.syncPropsPanel();
+    }
+
+    commitPositionLeverage(input) {
+        const drawing = this.engine?.selected;
+
+        if (!drawing || !isPositionTool(drawing.tool)) {
+            return;
+        }
+
+        const m = positionMetrics(drawing.tool, drawing.points, drawing.settings);
+
+        if (!m) {
+            return;
+        }
+
+        const raw = String(input.value ?? '').trim();
+        const value = Number(raw);
+
+        if (raw === '' || !Number.isFinite(value) || value < 1 || value > 1000) {
+            input.value = String(Number(m.leverage.toFixed(2)));
+
+            return;
+        }
+
+        const leverage = Math.round(value * 100) / 100;
+        this.engine.applySelectedSettings({ leverage });
+        input.value = String(Number(leverage.toFixed(2)));
     }
 
     formatPositionValue(value, mode) {
@@ -8432,10 +8730,10 @@ export class ChartWorkspace {
         }
 
         const mode = which === 'stop' ? m.slMode : m.tpMode;
-        const distance = distanceFromValue(input.value, mode, m.entryPrice, m.amount);
+        const distance = distanceFromValue(input.value, mode, m.entryPrice, m.qty);
         const display = (metrics) =>
             this.formatPositionValue(
-                valueFromDistance(which === 'stop' ? metrics.risk : metrics.reward, mode, metrics.entryPrice, metrics.amount),
+                valueFromDistance(which === 'stop' ? metrics.risk : metrics.reward, mode, metrics.entryPrice, metrics.qty),
                 mode
             );
 
@@ -8459,8 +8757,9 @@ export class ChartWorkspace {
 
     applyPositionRR(ratio) {
         const drawing = this.engine?.selected;
+        const ratioValue = Number(ratio);
 
-        if (!drawing || !isPositionTool(drawing.tool)) {
+        if (!drawing || !isPositionTool(drawing.tool) || !Number.isFinite(ratioValue) || ratioValue <= 0 || ratioValue > 1000) {
             return;
         }
 
@@ -8472,19 +8771,25 @@ export class ChartWorkspace {
 
         let risk = m.risk;
 
-        if (risk <= 0) {
+        if (!(risk > 0)) {
             risk = m.entryPrice * 0.01;
 
             if (!this.engine.applySelectedPoint(2, { price: stopPriceFor(drawing.tool, m.entryPrice, risk) })) {
+                this.syncPropsPanel();
+
                 return;
             }
         }
 
-        const price = targetPriceFor(drawing.tool, m.entryPrice, risk * ratio);
+        const price = targetPriceFor(drawing.tool, m.entryPrice, risk * ratioValue);
 
-        if (!(price > 0) || !this.engine.applySelectedPoint(1, { price: price })) {
+        if (!(price > 0) || !this.engine.applySelectedPoint(1, { price })) {
             this.syncPropsPanel();
+
+            return;
         }
+
+        this.syncPropsPanel();
     }
 
     syncCoordRows(drawing, rows) {

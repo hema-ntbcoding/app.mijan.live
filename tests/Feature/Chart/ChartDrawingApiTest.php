@@ -533,6 +533,49 @@ class ChartDrawingApiTest extends TestCase
         }
     }
 
+    public function test_position_quantity_and_leverage_settings_are_validated(): void
+    {
+        $points = [
+            ['time' => 1766610000, 'price' => 3630],
+            ['time' => 1766613600, 'price' => 3666],
+            ['time' => 1766613600, 'price' => 3612],
+        ];
+
+        $id = $this->actingAs($this->trader)
+            ->postJson(route('chart.data.drawings.store'), $this->payload([
+                'tool' => 'long_position',
+                'points' => $points,
+                'settings' => ['qty' => 2.5, 'leverage' => 10.5],
+            ]))
+            ->assertCreated()
+            ->assertJsonPath('drawing.settings.qty', 2.5)
+            ->assertJsonPath('drawing.settings.leverage', 10.5)
+            ->json('drawing.id');
+
+        $this->actingAs($this->trader)
+            ->putJson(route('chart.data.drawings.update', $id), ['settings' => ['qty' => 0.125, 'leverage' => 100]])
+            ->assertOk()
+            ->assertJsonPath('drawing.settings.qty', 0.125)
+            ->assertJsonPath('drawing.settings.leverage', 100);
+
+        $bad = [
+            ['settings' => ['qty' => 0], 'key' => 'qty'],
+            ['settings' => ['qty' => -2], 'key' => 'qty'],
+            ['settings' => ['qty' => 'abc'], 'key' => 'qty'],
+            ['settings' => ['qty' => 1e13], 'key' => 'qty'],
+            ['settings' => ['leverage' => 0.5], 'key' => 'leverage'],
+            ['settings' => ['leverage' => 1001], 'key' => 'leverage'],
+            ['settings' => ['leverage' => 'abc'], 'key' => 'leverage'],
+        ];
+
+        foreach ($bad as $case) {
+            $this->actingAs($this->trader)
+                ->putJson(route('chart.data.drawings.update', $id), ['settings' => $case['settings']])
+                ->assertStatus(422)
+                ->assertJsonValidationErrors('settings.'.$case['key']);
+        }
+    }
+
     public function test_timeframe_scope_is_normalized_on_create(): void
     {
         $cases = [

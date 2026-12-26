@@ -188,7 +188,7 @@ export function defaultSettings(tool) {
     };
 
     if (isPositionToolName(tool)) {
-        return { ...base, amount: DEFAULT_POSITION_AMOUNT, slMode: 'percent', tpMode: 'percent', showLabels: true, showAxisLabels: true };
+        return { ...base, amount: DEFAULT_POSITION_AMOUNT, leverage: 1, slMode: 'percent', tpMode: 'percent', showLabels: true, showAxisLabels: true };
     }
 
     if (tool === 'fib_retracement') {

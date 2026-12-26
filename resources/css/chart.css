@@ -1715,6 +1715,40 @@ html[data-draw-dock-collapsed] [data-chart-dock-expand-icon] {
     color: #047857;
 }
 
+.chart-prop-rr-wrap {
+    display: inline-flex;
+    align-items: stretch;
+}
+
+.chart-prop-rr-wrap .chart-prop-rr {
+    padding: 0 0.5rem;
+    border-top-right-radius: 0;
+    border-bottom-right-radius: 0;
+    border-right-width: 0;
+}
+
+.chart-prop-rr-remove {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 1.25rem;
+    height: 1.75rem;
+    border: 1px solid #e2e8f0;
+    border-radius: 0 0.5rem 0.5rem 0;
+    background-color: #f8fafc;
+    color: #94a3b8;
+    font-size: 12px;
+    font-weight: 800;
+    line-height: 1;
+    cursor: pointer;
+    transition: background-color 0.12s ease, color 0.12s ease;
+}
+
+.chart-prop-rr-remove:hover {
+    background-color: rgb(244 63 94 / 0.1);
+    color: #e11d48;
+}
+
 .dark .chart-prop-rr {
     border-color: #334155;
     background-color: #0f172a;
@@ -1730,6 +1764,17 @@ html[data-draw-dock-collapsed] [data-chart-dock-expand-icon] {
     border-color: rgb(16 185 129 / 0.45);
     background-color: rgb(16 185 129 / 0.16);
     color: #6ee7b7;
+}
+
+.dark .chart-prop-rr-remove {
+    border-color: #334155;
+    background-color: #1e293b;
+    color: #64748b;
+}
+
+.dark .chart-prop-rr-remove:hover {
+    background-color: rgb(244 63 94 / 0.15);
+    color: #fb7185;
 }
 
 .chart-prop-units {

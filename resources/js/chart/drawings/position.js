@@ -8,6 +8,8 @@
 
 export const POSITION_MODES = ['points', 'percent', 'amount'];
 export const DEFAULT_POSITION_AMOUNT = 1000;
+export const DEFAULT_POSITION_LEVERAGE = 1;
+export const MAX_POSITION_LEVERAGE = 1000;
 
 export function isPositionToolName(tool) {
     return tool === 'long_position' || tool === 'short_position';
@@ -17,11 +19,28 @@ export function directionFor(tool) {
     return tool === 'short_position' ? -1 : 1;
 }
 
-export function normalizePositionSettings(settings = {}) {
+export function normalizePositionSettings(settings = {}, entryPrice = null) {
     const amount = Number(settings?.amount);
+    const safeAmount = Number.isFinite(amount) && amount > 0 ? amount : DEFAULT_POSITION_AMOUNT;
+    const rawQty = Number(settings?.qty);
+    const rawLeverage = Number(settings?.leverage);
+    const leverage = Number.isFinite(rawLeverage) && rawLeverage >= 1 && rawLeverage <= MAX_POSITION_LEVERAGE
+        ? rawLeverage
+        : DEFAULT_POSITION_LEVERAGE;
+    let qty;
+
+    if (Number.isFinite(rawQty) && rawQty > 0) {
+        qty = rawQty;
+    } else if (Number.isFinite(entryPrice) && entryPrice > 0) {
+        qty = safeAmount / entryPrice;
+    } else {
+        qty = 0;
+    }
 
     return {
-        amount: Number.isFinite(amount) && amount > 0 ? amount : DEFAULT_POSITION_AMOUNT,
+        amount: safeAmount,
+        qty,
+        leverage,
         slMode: POSITION_MODES.includes(settings?.slMode) ? settings.slMode : 'percent',
         tpMode: POSITION_MODES.includes(settings?.tpMode) ? settings.tpMode : 'percent',
     };
@@ -46,13 +65,16 @@ export function positionMetrics(tool, points, settings = {}) {
         return null;
     }
 
-    const { amount, slMode, tpMode } = normalizePositionSettings(settings);
+    const { amount, qty, leverage, slMode, tpMode } = normalizePositionSettings(settings, entryPrice);
     const risk = Math.abs(entryPrice - Number(stop.price));
     const reward = Math.abs(Number(target.price) - entryPrice);
     const riskPct = (risk / entryPrice) * 100;
     const rewardPct = (reward / entryPrice) * 100;
     const ratio = risk > 0 ? reward / risk : 0;
-    const qty = amount / entryPrice;
+    const positionValue = qty * entryPrice;
+    const margin = leverage > 0 ? positionValue / leverage : positionValue;
+    const riskAmount = risk * qty;
+    const rewardAmount = reward * qty;
 
     return {
         direction: directionFor(tool),
@@ -65,17 +87,24 @@ export function positionMetrics(tool, points, settings = {}) {
         rewardPct,
         ratio,
         amount,
+        qty,
+        leverage,
+        positionValue,
+        margin,
         slMode,
         tpMode,
-        riskAmount: risk * qty,
-        rewardAmount: reward * qty,
+        riskAmount,
+        rewardAmount,
+        riskRoiPct: margin > 0 ? (riskAmount / margin) * 100 : 0,
+        rewardRoiPct: margin > 0 ? (rewardAmount / margin) * 100 : 0,
+        marginRiskPct: positionValue > 0 ? (riskAmount / positionValue) * 100 : 0,
     };
 }
 
 /**
  * Convert a value typed in the given unit into a price distance (null when invalid).
  */
-export function distanceFromValue(value, mode, entryPrice, amount) {
+export function distanceFromValue(value, mode, entryPrice, qty) {
     const v = Number(value);
 
     if (!Number.isFinite(v) || v <= 0 || !(entryPrice > 0)) {
@@ -91,7 +120,7 @@ export function distanceFromValue(value, mode, entryPrice, amount) {
     }
 
     if (mode === 'amount') {
-        return amount > 0 ? (v * entryPrice) / amount : null;
+        return qty > 0 ? v / qty : null;
     }
 
     return null;
@@ -100,7 +129,7 @@ export function distanceFromValue(value, mode, entryPrice, amount) {
 /**
  * Convert a price distance into the given unit for display / editing.
  */
-export function valueFromDistance(distance, mode, entryPrice, amount) {
+export function valueFromDistance(distance, mode, entryPrice, qty) {
     if (!Number.isFinite(distance) || !(entryPrice > 0)) {
         return 0;
     }
@@ -114,7 +143,7 @@ export function valueFromDistance(distance, mode, entryPrice, amount) {
     }
 
     if (mode === 'amount') {
-        return amount > 0 ? (distance / entryPrice) * amount : 0;
+        return qty > 0 ? distance * qty : 0;
     }
 
     return 0;
@@ -166,7 +195,7 @@ export function formatPositionTicks(distance, digits) {
     return Number.isFinite(value) ? Math.round(value).toLocaleString('en-US') : '0';
 }
 
-/** Position quantity (amount / entry): 39 → "39", 0.0215305 → "0.021531". */
+/** Position quantity: 39 → "39", 0.0215305 → "0.021531". */
 export function formatPositionQty(qty) {
     const value = Number(qty);
 
@@ -175,6 +204,13 @@ export function formatPositionQty(qty) {
     }
 
     return value.toLocaleString('en-US', { maximumFractionDigits: value >= 1 ? 4 : 6 });
+}
+
+/** Leverage trimmed: 1 → "1x", 12.5 → "12.5x". */
+export function formatLeverage(leverage) {
+    const value = Number(leverage);
+
+    return Number.isFinite(value) && value > 0 ? `${Number(value.toFixed(2))}x` : '1x';
 }
 
 /** Risk/Reward ratio trimmed: 1.5 → "1.5", 2 → "2", 0.5823 → "0.58". */
