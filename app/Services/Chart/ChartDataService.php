@@ -147,8 +147,8 @@ class ChartDataService
             'ticks' => [
                 'enabled' => (bool) ($config['ticks']['enabled'] ?? true),
                 'default' => (int) ($config['ticks']['default'] ?? 100),
-                'presets' => array_values(array_map('intval', (array) ($config['ticks']['presets'] ?? [50, 100, 200, 500, 1000, 2000]))),
-                'min' => (int) ($config['ticks']['min'] ?? 10),
+                'presets' => array_values(array_map('intval', (array) ($config['ticks']['presets'] ?? [5, 10, 25, 50, 100, 250, 500, 1000, 2000]))),
+                'min' => (int) ($config['ticks']['min'] ?? 5),
                 'max' => (int) ($config['ticks']['max'] ?? 5000),
             ],
             'range' => [

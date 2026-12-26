@@ -207,7 +207,7 @@ class MicroCandleService
             }
 
             $value = (int) $raw;
-            $min = max(1, (int) ($cfg['min'] ?? 10));
+            $min = max(1, (int) ($cfg['min'] ?? 5));
             $max = max($min, (int) ($cfg['max'] ?? 5000));
 
             if ($value < $min || $value > $max) {

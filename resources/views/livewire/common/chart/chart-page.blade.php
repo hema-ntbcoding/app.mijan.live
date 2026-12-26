@@ -40,7 +40,7 @@
     };
     $defaultTimeframeLabel = $tfDisplayLabel((string) $defaultTimeframe);
     $candleTypesConfig = $chartConfig['candle_types'] ?? [];
-    $tickPresets = array_values(array_map('intval', (array) ($candleTypesConfig['ticks']['presets'] ?? [50, 100, 200, 500, 1000, 2000])));
+    $tickPresets = array_values(array_map('intval', (array) ($candleTypesConfig['ticks']['presets'] ?? [5, 10, 25, 50, 100, 250, 500, 1000, 2000])));
     $rangeMultipliers = array_values(array_map('floatval', (array) ($candleTypesConfig['range']['presets'] ?? [0.5, 1, 2, 5, 10])));
     $defaultInstrument = $chartConfig['default_instrument'] ?? null;
     $tfCustomUnits = [

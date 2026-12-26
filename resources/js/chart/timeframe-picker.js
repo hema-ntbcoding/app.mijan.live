@@ -155,8 +155,8 @@ export class TimeframePicker {
                 default: Number(ticksCfg.default) || 100,
                 presets: Array.isArray(ticksCfg.presets) && ticksCfg.presets.length > 0
                     ? ticksCfg.presets.map(Number)
-                    : [50, 100, 200, 500, 1000, 2000],
-                min: Number(ticksCfg.min) || 10,
+                    : [5, 10, 25, 50, 100, 250, 500, 1000, 2000],
+                min: Number(ticksCfg.min) || 5,
                 max: Number(ticksCfg.max) || 5000,
             },
             range: {
