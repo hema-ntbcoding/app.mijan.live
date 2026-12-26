@@ -1250,8 +1250,6 @@ export class DrawingEngine {
             const points = this.buildPositionAt(tool, point.x, point.y, dataPoint);
 
             if (points) {
-                this.tool = CURSOR_TOOL;
-                this.host.setChartInteraction?.(true);
                 this.createDrawing(tool, points, defaultSettings(tool));
             }
 
@@ -1417,9 +1415,6 @@ export class DrawingEngine {
 
         this.draft = null;
         this.pointerDown = null;
-
-        this.tool = CURSOR_TOOL;
-        this.host.setChartInteraction?.(true);
 
         this.createDrawing(draft.tool, draft.points, draft.settings);
     }
@@ -1921,7 +1916,8 @@ export class DrawingEngine {
 
         if (!text) {
             if (editor.anchor) {
-                this.setTool(CURSOR_TOOL);
+                this.redraw();
+                this.emit();
             } else {
                 this.redraw();
             }
@@ -1957,8 +1953,6 @@ export class DrawingEngine {
         }
 
         this.createDrawing('text', [editor.anchor], { text, color: defaultSettings('text').color });
-        this.tool = CURSOR_TOOL;
-        this.host.setChartInteraction?.(true);
         this.redraw();
         this.emit();
     }

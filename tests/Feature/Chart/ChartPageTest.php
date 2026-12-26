@@ -196,6 +196,16 @@ class ChartPageTest extends TestCase
         $this->assertStringContainsString('--chart-cutout-right: 32px;', $css);
     }
 
+    public function test_selected_drawing_tool_stays_active_after_creating_a_drawing(): void
+    {
+        $engine = str_replace("\r\n", "\n", file_get_contents(resource_path('js/chart/drawings/engine.js')));
+
+        $this->assertStringContainsString("this.createDrawing(draft.tool, draft.points, draft.settings);", $engine);
+        $this->assertStringNotContainsString("this.tool = CURSOR_TOOL;\n        this.host.setChartInteraction?.(true);\n\n        this.createDrawing(draft.tool, draft.points, draft.settings);", $engine);
+        $this->assertStringNotContainsString("this.tool = CURSOR_TOOL;\n                this.host.setChartInteraction?.(true);\n                this.createDrawing(tool, points, defaultSettings(tool));", $engine);
+        $this->assertStringNotContainsString("this.createDrawing('text', [editor.anchor], { text, color: defaultSettings('text').color });\n        this.tool = CURSOR_TOOL;", $engine);
+    }
+
     public function test_millisecond_replay_support_is_wired_for_ticks_and_range(): void
     {
         $workspace = file_get_contents(resource_path('js/chart/workspace.js'));
