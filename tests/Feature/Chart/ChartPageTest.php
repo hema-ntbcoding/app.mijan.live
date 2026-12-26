@@ -169,6 +169,16 @@ class ChartPageTest extends TestCase
         $this->assertStringContainsString('.chart-prop-rr-remove', $css);
     }
 
+    public function test_drawing_pointer_handling_ignores_price_and_time_axes(): void
+    {
+        $engine = file_get_contents(resource_path('js/chart/drawings/engine.js'));
+
+        $this->assertStringContainsString('if (this.paneSize.width > 0 && this.paneSize.height > 0 && !this.isPanePoint(point))', $engine);
+        $this->assertStringContainsString('never let drawings intercept their drag gestures', $engine);
+        $this->assertStringContainsString('Thin price/time/trend lines stay draggable when they pass over or sit beside a filled shape.', $engine);
+        $this->assertStringContainsString("tool === 'horizontal_line' || tool === 'vertical_line' || tool === 'trend_line'", $engine);
+    }
+
     public function test_millisecond_replay_support_is_wired_for_ticks_and_range(): void
     {
         $workspace = file_get_contents(resource_path('js/chart/workspace.js'));

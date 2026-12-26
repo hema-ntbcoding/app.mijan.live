@@ -792,6 +792,15 @@ export class DrawingEngine {
 
         const visible = this.visibleDrawings();
 
+        // Thin price/time/trend lines stay draggable when they pass over or sit beside a filled shape.
+        for (let i = visible.length - 1; i >= 0; i--) {
+            const tool = visible[i].tool;
+
+            if ((tool === 'horizontal_line' || tool === 'vertical_line' || tool === 'trend_line') && this.isBodyHit(visible[i], x, y, tol)) {
+                return { id: visible[i].id, part: 'body' };
+            }
+        }
+
         for (let i = visible.length - 1; i >= 0; i--) {
             if (this.isBodyHit(visible[i], x, y, tol)) {
                 return { id: visible[i].id, part: 'body' };
@@ -1073,6 +1082,11 @@ export class DrawingEngine {
         this.lastPointerType = event.pointerType || 'mouse';
 
         const point = this.localPoint(event);
+
+        // Price/time scale axes live outside the pane — never let drawings intercept their drag gestures.
+        if (this.paneSize.width > 0 && this.paneSize.height > 0 && !this.isPanePoint(point)) {
+            return;
+        }
 
         if (this.tool !== CURSOR_TOOL) {
             if (event.pointerType === 'mouse' && event.button === 2) {
