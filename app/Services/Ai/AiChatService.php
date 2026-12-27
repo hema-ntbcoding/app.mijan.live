@@ -857,6 +857,14 @@ class AiChatService
         $lines = [];
         $lines[] = '- Instrument: '.$this->cleanText($symbol, 80).(is_string($name) && $name !== '' ? ' — '.$this->cleanText($name, 120) : '');
         $lines[] = '- Timeframe: '.$this->cleanText($timeframe, 24);
+        $candleType = (string) ($context['candleType'] ?? 'time');
+
+        if (in_array($candleType, ['ticks', 'range'], true)) {
+            $candleTypeLabel = (string) ($context['candleTypeLabel'] ?? $candleType);
+            $candleSize = $context['candleSize'] ?? null;
+            $lines[] = '- Chart candle type: '.$this->cleanText($candleTypeLabel, 60).' ('.$candleType.', size '.($candleSize ?? '-').') — use set_candle_type to change; set_timeframe switches back to time.';
+        }
+
         $lines[] = '- Loaded candles: '.max(0, (int) ($context['candleCount'] ?? count($candles)));
 
         $availableTimeframes = is_array($context['availableTimeframes'] ?? null) ? array_values($context['availableTimeframes']) : [];

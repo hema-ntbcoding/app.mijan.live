@@ -242,7 +242,7 @@ class AiToolCatalog
                 'type' => 'function',
                 'function' => [
                     'name' => 'get_chart_state',
-                    'description' => 'Read the current chart workspace state: instrument, timeframe, available and saved custom timeframes, Levels/FVG/Blocks indicator settings and feature access, replay state, view mode (auto/free, volume, OHLC legend), drawing count and initial accessible instruments. Use before answering questions about current chart settings or when unsure of a tool argument.',
+                    'description' => 'Read the current chart workspace state: instrument, timeframe, candle type (time/ticks/range) with limits/presets/saved custom ticks and range sizes, canvas settings (timer/spread/ask/bid, candle colors, presets), available and saved custom timeframes, Levels/FVG/Blocks indicator settings and feature access, replay state, view state (auto/free, jump/scrolled_back, volume, OHLC legend, range measure mode, fullscreen), accessible instrument filters (market types/sources), drawing count and initial accessible instruments. Use before answering questions about current chart settings or when unsure of a tool argument.',
                     'parameters' => [
                         'type' => 'object',
                         'properties' => (object) [],
@@ -269,13 +269,14 @@ class AiToolCatalog
                 'type' => 'function',
                 'function' => [
                     'name' => 'set_custom_timeframe',
-                    'description' => 'Create, save and apply a custom timeframe on the chart. Provide amount + unit (preferred: amount "7", unit "m" for 7 minutes; unit values m=minute, h=hour, d=day, w=week, M=month, Y=year), or a token like "7m", "90m", "2D", "2W", "3M", "1Y". Validates backend custom timeframe limits, saves it to the custom timeframe list and applies it immediately.',
+                    'description' => 'Create, save, apply or remove a saved custom timeframe on the chart. Provide amount + unit (preferred: amount "7", unit "m" for 7 minutes; unit values m=minute, h=hour, d=day, w=week, M=month, Y=year), or a token like "7m", "90m", "2D", "2W", "3M", "1Y". Validates backend custom timeframe limits, saves it to the custom timeframe list and applies it immediately. To remove a saved custom timeframe from the "Your custom" list without changing the chart, pass token plus remove_saved:true.',
                     'parameters' => [
                         'type' => 'object',
                         'properties' => [
                             'amount' => ['type' => 'integer', 'minimum' => 1, 'maximum' => 9999, 'description' => 'Whole number of units, e.g. 7 or 90.'],
                             'unit' => ['type' => 'string', 'enum' => ['m', 'h', 'd', 'w', 'M', 'Y'], 'description' => 'm minute, h hour, d day, w week, M month, Y year.'],
                             'token' => ['type' => 'string', 'description' => 'Alternative to amount+unit: a custom token such as 7m, 90m, 2D, 2W, 3M, 1Y.'],
+                            'remove_saved' => ['type' => 'boolean', 'description' => 'True to remove token from the saved custom timeframe list without applying it.'],
                         ],
                         'additionalProperties' => false,
                     ],
@@ -284,12 +285,34 @@ class AiToolCatalog
             [
                 'type' => 'function',
                 'function' => [
+                    'name' => 'set_candle_type',
+                    'description' => 'Switch the chart candle type: "time" (standard timeframe candles), "ticks" (fixed number of raw broker ticks per candle), or "range" (fixed price-distance range candles). Also controls saved custom tick/range sizes (the "Your custom" lists in the timeframe picker). For ticks pass size (integer ticks per candle, e.g. 75; allowed min/max from get_chart_state.candle_type_details.ticks). For range pass either range_multiplier (preset multiplier like 0.5, 1, 2, 5, 10) or size (price distance from get_chart_state.candle_type_details.range min-max). Custom non-preset sizes are saved automatically unless save:false; pass save:true to save any size. To remove a saved custom size, pass type plus size and remove_saved:true. Switching to ticks/range exits active replay (same as chart UI). Use set_timeframe for time timeframes like 5m/1h/1D.',
+                    'parameters' => [
+                        'type' => 'object',
+                        'properties' => [
+                            'type' => ['type' => 'string', 'enum' => ['time', 'ticks', 'range'], 'description' => 'Chart candle type: time, ticks or range.'],
+                            'size' => ['type' => 'number', 'description' => 'Ticks per candle (integer) for ticks, or price distance for range.'],
+                            'ticks' => ['type' => 'integer', 'description' => 'Alias for size when type is ticks.'],
+                            'range_multiplier' => ['type' => 'number', 'description' => 'For range: multiplier of the instrument auto base range (preset style, e.g. 0.5, 1, 2, 5, 10).'],
+                            'save' => ['type' => 'boolean', 'description' => 'Save the custom size to saved custom ticks/ranges (default: auto-save non-preset sizes).'],
+                            'remove_saved' => ['type' => 'boolean', 'description' => 'True to remove size from saved custom ticks/ranges without changing the current chart.'],
+                        ],
+                        'required' => ['type'],
+                        'additionalProperties' => false,
+                    ],
+                ],
+            ],
+            [
+                'type' => 'function',
+                'function' => [
                     'name' => 'set_instrument',
-                    'description' => 'Switch the chart to another accessible instrument. Provide a key ("symbol:123" or "dataset:45"), or a symbol code / name like "XAUUSD", "BTCUSDT", "NIFTY" — all accessible instruments are searched. If the instrument is not found or market access is denied, the tool returns an error.',
+                    'description' => 'Switch the chart to another accessible instrument. Provide a key ("symbol:123" or "dataset:45"), or a symbol code / name like "XAUUSD", "BTCUSDT", "NIFTY" — all accessible instruments are searched. Optional source (provider code like binance, custom) and type (market type like forex, metal, crypto, index, synthetic, equity, futures, commodity, currency) filters match the instrument picker provider/market-type chips and disambiguate duplicate codes across providers. If not found or market access is denied, the tool returns an error.',
                     'parameters' => [
                         'type' => 'object',
                         'properties' => [
                             'instrument' => ['type' => 'string', 'description' => 'Instrument key, symbol code or name (e.g. XAUUSD, BTCUSDT, symbol:123).'],
+                            'source' => ['type' => 'string', 'description' => 'Optional provider/source filter chip key (e.g. binance, custom). See get_chart_state.instrument_filters.sources.'],
+                            'type' => ['type' => 'string', 'description' => 'Optional market type filter (forex, metal, crypto, index, synthetic, equity, futures, options, commodity, currency).'],
                         ],
                         'required' => ['instrument'],
                         'additionalProperties' => false,
@@ -300,7 +323,7 @@ class AiToolCatalog
                 'type' => 'function',
                 'function' => [
                     'name' => 'configure_indicator',
-                    'description' => 'Enable, disable or configure the live chart overlays for "levels" (SMC swing levels), "fvg" (Fair Value Gaps), "blocks" (order/breaker/rejection blocks) or "all" (all three overlays together). Use global enabled=true/false for master ON/OFF. For "Clean kro", "chart saaf karo", "sab overlays band karo", "sirf price action dikhao" call configure_indicator with indicator "all" and enabled false. Per-type style via types object: levels types STH, STL, ITH, ITL, LTH, LTL with {mark:boolean, line:boolean, color:"#rrggbb", label:"text"}; fvg types FVG_BULL, FVG_BEAR, IFVG_BULL, IFVG_BEAR, VOL_IMB with {visible:boolean, color, label}; blocks types OB_BULL, OB_BEAR, BREAKER_BULL, BREAKER_BEAR, REJECT_BULL, REJECT_BEAR with {visible, color, label}. Global options: levels greyUsed, showUsed, usedColor, usedLabel, opacity (20-100); fvg/blocks midline, unmitigatedOnly, greyUsed, showUsed, usedColor, usedLabel, fillOpacity (4-60). Use scan_* tools for finding/plotting drawings; use this tool only to control the chart overlays. This tool never deletes drawings. Returns the updated indicator settings (or each overlay status for "all") or an error if the feature is blocked for this account.',
+                    'description' => 'Enable, disable or configure the live chart overlays for "levels" (SMC swing levels), "fvg" (Fair Value Gaps), "blocks" (order/breaker/rejection blocks) or "all" (all three overlays together). Use global enabled=true/false for master ON/OFF. For "Clean kro", "chart saaf karo", "sab overlays band karo", "sirf price action dikhao" call configure_indicator with indicator "all" and enabled false. Per-type style via types object: levels types STH, STL, ITH, ITL, LTH, LTL with {mark:boolean, line:boolean, color:"#rrggbb", label:"text"}; fvg types FVG_BULL, FVG_BEAR, IFVG_BULL, IFVG_BEAR, VOL_IMB with {visible:boolean, color, label}; blocks types OB_BULL, OB_BEAR, BREAKER_BULL, BREAKER_BEAR, REJECT_BULL, REJECT_BEAR with {visible, color, label}. Global options: levels greyUsed, showUsed, usedColor, usedLabel, opacity (20-100); fvg/blocks midline, unmitigatedOnly, greyUsed, showUsed, usedColor, usedLabel, fillOpacity (4-60). Use scan_* tools for finding/plotting drawings; use this tool only to control the chart overlays. This tool never deletes drawings. Returns the updated indicator settings (or each overlay status for "all") or an error if the feature is blocked for this account. Pass reset:true (optionally with enabled true/false or other fields) to restore the same defaults as the panel Reset button; for indicator "all", reset:true resets Levels/FVG/Blocks defaults.',
                     'parameters' => [
                         'type' => 'object',
                         'properties' => [
@@ -316,6 +339,7 @@ class AiToolCatalog
                             'fillOpacity' => ['type' => 'number', 'description' => 'FVG/blocks fill opacity 4-60.'],
                             'midline' => ['type' => 'boolean', 'description' => 'FVG/blocks: show 50% midpoint line.'],
                             'unmitigatedOnly' => ['type' => 'boolean', 'description' => 'FVG/blocks: show only unmitigated zones.'],
+                            'reset' => ['type' => 'boolean', 'description' => 'Reset the selected indicator (or all three when indicator is "all") to defaults before applying any other supplied fields.'],
                         ],
                         'required' => ['indicator'],
                         'additionalProperties' => false,
@@ -325,14 +349,36 @@ class AiToolCatalog
             [
                 'type' => 'function',
                 'function' => [
+                    'name' => 'configure_canvas',
+                    'description' => 'Control the Canvas settings panel exactly like the header settings icon: live quote overlays show_timer (candle countdown/progress), show_spread (bid-ask spread), show_ask (ask line/axis tag), show_bid (bid line/axis tag), candle colors up_color/down_color (hex #rrggbb; wicks and volume bars follow), preset candle color pair (classic, mint, ocean, violet), and reset:true to restore defaults. Only include the fields to change. Changes persist on this device and apply immediately.',
+                    'parameters' => [
+                        'type' => 'object',
+                        'properties' => [
+                            'show_timer' => ['type' => 'boolean', 'description' => 'Show/hide candle timer ring + time left.'],
+                            'show_spread' => ['type' => 'boolean', 'description' => 'Show/hide live bid-ask spread in the quote card.'],
+                            'show_ask' => ['type' => 'boolean', 'description' => 'Show/hide green ask price line and axis tag.'],
+                            'show_bid' => ['type' => 'boolean', 'description' => 'Show/hide red bid price line and axis tag.'],
+                            'up_color' => ['type' => 'string', 'description' => 'Bullish candle/wick/volume color hex (#rrggbb).'],
+                            'down_color' => ['type' => 'string', 'description' => 'Bearish candle/wick/volume color hex (#rrggbb).'],
+                            'preset' => ['type' => 'string', 'enum' => ['classic', 'mint', 'ocean', 'violet'], 'description' => 'Apply a candle color preset pair.'],
+                            'reset' => ['type' => 'boolean', 'description' => 'Reset canvas settings to defaults before applying any other fields.'],
+                        ],
+                        'additionalProperties' => false,
+                    ],
+                ],
+            ],
+            [
+                'type' => 'function',
+                'function' => [
                     'name' => 'control_replay',
-                    'description' => 'Control bar-by-bar chart replay on the current instrument and timeframe. Actions: "start" (accepts at ISO UTC date/time e.g. "2026-12-24T12:00:00Z" or at_epoch unix seconds; omit both for latest available candle minus one candle; optional speed 0.25-2 where 1 = 1 candle per second and 2 = 2 candles per second; auto_play true to start playing immediately), "play", "pause", "step" (advance one candle), "set_speed" (speed 0.25-2), "exit" (return to live chart), "status". Replay feature must be enabled for the account. Returns compact replay state including cursor UTC, speed, bounds and at_end. If replay should run on another timeframe/instrument, call set_timeframe/set_instrument first.',
+                    'description' => 'Control bar-by-bar chart replay on the current instrument and timeframe. Actions: "start" (accepts at ISO UTC date/time e.g. "2026-12-24T12:00:00Z", at_epoch unix seconds, at_ms unix milliseconds, or quick presets at:"oldest"/"1y"/"latest"; omit all for latest available candle minus one candle; optional speed 0.25-2 where 1 = 1 candle per second and 2 = 2 candles per second; auto_play true to start playing immediately), "play", "pause", "step" (advance one candle), "set_speed" (speed 0.25-2), "exit" (return to live chart), "status". Replay feature must be enabled for the account. Returns compact replay state including cursor UTC, speed, bounds and at_end. If replay should run on another timeframe/instrument, call set_timeframe/set_instrument first; for ticks/range replay call set_candle_type first.',
                     'parameters' => [
                         'type' => 'object',
                         'properties' => [
                             'action' => ['type' => 'string', 'enum' => ['start', 'play', 'pause', 'step', 'set_speed', 'exit', 'status'], 'description' => 'Replay action to perform.'],
-                            'at' => ['type' => 'string', 'description' => 'For action "start": ISO UTC date/time, e.g. "2026-12-24T12:00:00Z" or "2026-12-24 12:00". Interpreted as UTC when timezone is omitted. Omit to use latest available candle minus one candle.'],
+                            'at' => ['type' => 'string', 'description' => 'For action "start": ISO UTC date/time (e.g. "2026-12-24T12:00:00Z"), or quick presets "oldest", "1y" (1 year ago) or "latest" matching the replay panel quick buttons. Interpreted as UTC when timezone is omitted. Omit to use latest available candle minus one candle.'],
                             'at_epoch' => ['type' => 'integer', 'description' => 'For action "start": alternative start time as unix timestamp in seconds.'],
+                            'at_ms' => ['type' => 'integer', 'description' => 'For action "start": alternative start time as unix milliseconds (supports ms precision on ticks/range replay and normalizes to seconds on time replay).'],
                             'speed' => ['type' => 'number', 'minimum' => 0.25, 'maximum' => 2, 'description' => 'Replay speed for start/play/set_speed: 0.25-2 (1 = 1 candle/sec, 2 = 2 candles/sec). Clamped to 0.25-2.'],
                             'auto_play' => ['type' => 'boolean', 'description' => 'For action "start": true = automatically begin playback after the replay snapshot loads. Default false (paused).'],
                         ],
@@ -360,14 +406,16 @@ class AiToolCatalog
                 'type' => 'function',
                 'function' => [
                     'name' => 'set_chart_view',
-                    'description' => 'Change chart view controls: mode "auto" (auto price scale + latest candle follow) or "free" (manual price scale), jump_to_latest true to scroll to the latest candle, show_volume true/false to show/hide volume bars, show_ohlc_legend true/false to show/hide the OHLC legend. Only include fields you want to change.',
+                    'description' => 'Change chart view controls: mode "auto" (auto price scale + latest candle follow) or "free" (manual price scale), jump_to_latest true to scroll to the bottom-right jump-to-latest candle action, show_volume true/false for the header volume toggle, show_ohlc_legend true/false for the header OHLC legend toggle, measure_mode true/false for the header Range measure mode toggle, fullscreen true/false for the header fullscreen toggle (falls back to expanded chart mode if native fullscreen is blocked). Only include fields you want to change.',
                     'parameters' => [
                         'type' => 'object',
                         'properties' => [
                             'mode' => ['type' => 'string', 'enum' => ['auto', 'free'], 'description' => 'Chart scale/follow mode.'],
-                            'jump_to_latest' => ['type' => 'boolean', 'description' => 'Scroll the chart to the latest candle.'],
+                            'jump_to_latest' => ['type' => 'boolean', 'description' => 'Scroll the chart to the latest candle (bottom-right jump button).'],
                             'show_volume' => ['type' => 'boolean', 'description' => 'Show or hide volume bars.'],
                             'show_ohlc_legend' => ['type' => 'boolean', 'description' => 'Show or hide the OHLC legend.'],
+                            'measure_mode' => ['type' => 'boolean', 'description' => 'Enable or disable Range measure mode (drag on chart to measure).'],
+                            'fullscreen' => ['type' => 'boolean', 'description' => 'Enter or exit chart fullscreen/expanded view.'],
                         ],
                         'additionalProperties' => false,
                     ],
@@ -477,13 +525,15 @@ class AiToolCatalog
             '- Right-edge extension: default settings.extendRight:true for new horizontal_line, rectangle and fvg_zone markings when extendRight is not specified (scanner tools already do this automatically). If the user explicitly asks extendRight:false or wants to copy an existing/custom style, honor it; never force extendRight back to true on update_drawing.',
             '- If a tool result has ok:false or an error, read the error, fix the arguments and retry once when possible; otherwise explain briefly in Hinglish what failed.',
             '- Workspace tools — use them whenever the user asks to change the chart, never just describe:',
-            '- get_chart_state: read current instrument, timeframe, available/saved custom timeframes, Levels/FVG/Blocks indicator settings and feature access, replay state, view mode and initial accessible instruments. Use it for state questions like "kya levels on hai", "current timeframe kya hai", "available timeframes batao".',
-            '- set_timeframe: switch chart timeframe immediately. Use standard tokens (1m, 3m, 5m, 15m, 30m, 1h, 2h, 4h, 6h, 8h, 12h, 1D, 3D, 1W) or valid custom tokens like 7m, 90m, 2D. Use for "5m chart karo", "15m pe switch karo", "timeframe change karo".',
-            '- set_custom_timeframe: create/save/apply a custom timeframe from amount + unit (m minute, h hour, d day, w week, M month, Y year) or token (7m, 90m, 2D, 2W, 3M, 1Y). It validates server limits, saves it to saved custom timeframes and applies immediately. Use for "custom timeframe 7m banao/set karo".',
-            '- set_instrument: switch chart to another accessible instrument by key ("symbol:123") or code/name search (XAUUSD, BTCUSDT, NIFTY, dataset name). It searches all accessible instruments; not found or market access denied returns an error — report honestly.',
-            '- configure_indicator: control live chart overlays for indicator "levels", "fvg", "blocks" or "all". Global enabled true/false = master ON/OFF. Per-type styles via types: levels types STH, STL, ITH, ITL, LTH, LTL each {mark:boolean, line:boolean, color:"#rrggbb", label:"text"}; fvg types FVG_BULL, FVG_BEAR, IFVG_BULL, IFVG_BEAR, VOL_IMB each {visible:boolean, color, label}; blocks types OB_BULL, OB_BEAR, BREAKER_BULL, BREAKER_BEAR, REJECT_BULL, REJECT_BEAR each {visible, color, label}. Global options: levels greyUsed, showUsed, usedColor, usedLabel, opacity (20-100); fvg/blocks midline, unmitigatedOnly, greyUsed, showUsed, usedColor, usedLabel, fillOpacity (4-60). For "levels on karo", "FVG band karo", "blocks dikhao", color/label/filter changes use configure_indicator. For "Clean kro", "chart saaf karo", "sab overlays band karo", "overlays off karo", "sirf candles/price action dikhao" call configure_indicator with indicator:"all" and enabled:false (or enabled:true for "sab overlays on karo"); this only turns Levels/FVG/Blocks overlays off/on and never deletes drawings — use delete_drawings only when the user explicitly asks to remove drawings/markings. Use scan_* tools for finding/plotting drawings; configure_indicator only controls live overlays. If blocked for account the tool returns error — tell the user honestly. After a configure_indicator result, confirm the exact enabled flags returned by the tool; never say an overlay is OFF unless the result shows enabled:false.',
-            '- control_replay: action start|play|pause|step|set_speed|exit|status. "start" accepts at (ISO UTC like 2026-12-24T12:00:00Z) or at_epoch unix seconds; omit both for latest available candle minus one candle; optional speed 0.25-2 (1 = 1 candle/sec, 2 = 2 candles/sec) and auto_play true to play immediately. step advances one candle; set_speed changes speed; exit returns to live chart. Replay uses current instrument+timeframe; if the user asks replay on another timeframe/instrument, call set_timeframe/set_instrument first, then start replay. Feature blocked returns error.',
-            '- set_chart_view: mode "auto" or "free" (price scale/latest follow), jump_to_latest true, show_volume true/false, show_ohlc_legend true/false. Use for auto/free mode, "latest candle pe le jao", volume or OHLC legend show/hide.',
+            '- get_chart_state: read current instrument, timeframe, candle type (time/ticks/range) with candle_type_details (limits, presets, saved custom ticks/range sizes), canvas settings (timer/spread/ask/bid, colors, presets), available/saved custom timeframes, instrument_filters (market types/sources), Levels/FVG/Blocks indicator settings and feature access, replay state, view state (auto/free, scrolled_back/jump, volume, OHLC legend, measure_mode, fullscreen) and initial accessible instruments. Use it for state questions like "kya levels on hai", "current timeframe/type kya hai", "kitne ticks chart pe hu", "canvas colors kya hai", "available timeframes batao".',
+            '- set_timeframe: switch chart time timeframe immediately. Use standard tokens (1m, 3m, 5m, 15m, 30m, 1h, 2h, 4h, 6h, 8h, 12h, 1D, 3D, 1W) or valid custom tokens like 7m, 90m, 2D. Use for "5m chart karo", "15m pe switch karo", "timeframe change karo".',
+            '- set_custom_timeframe: create/save/apply a custom timeframe from amount + unit (m minute, h hour, d day, w week, M month, Y year) or token (7m, 90m, 2D, 2W, 3M, 1Y). It validates server limits, saves it to saved custom timeframes and applies immediately. Use remove_saved:true with token to remove a saved custom timeframe without changing the chart. Use for "custom timeframe 7m banao/set karo", "saved 7m custom timeframe hatao".',
+            '- set_candle_type: switch chart candle type time|ticks|range with full customization. ticks: pass size (ticks per candle, integer within candle_type_details.ticks min-max); range: pass range_multiplier (preset multiplier like 0.5, 1, 2, 5, 10) or size (price distance within candle_type_details.range min-max). Non-preset custom sizes auto-save to the "Your custom" lists unless save:false; save:true forces save; remove_saved:true with type+size removes a saved custom tick/range size for the current instrument. type "time" returns to the time timeframe. Use for "100 ticks chart banao", "75 ticks custom banao", "range 1.5 wala chart", "range chart 2x karo", "ticks chart se time pe wapas aao", "saved 75 ticks hatao".',
+            '- set_instrument: switch chart to another accessible instrument by key ("symbol:123") or code/name search (XAUUSD, BTCUSDT, NIFTY, dataset name). Optional source (provider chip key like binance, custom) and type (forex, metal, crypto, index, synthetic, equity, futures, commodity, currency) filters mirror the instrument picker provider/type chips and disambiguate duplicate codes. It searches all accessible instruments; not found or market access denied returns an error — report honestly.',
+            '- configure_indicator: control live chart overlays for indicator "levels", "fvg", "blocks" or "all". Global enabled true/false = master ON/OFF. Per-type styles via types: levels types STH, STL, ITH, ITL, LTH, LTL each {mark:boolean, line:boolean, color:"#rrggbb", label:"text"}; fvg types FVG_BULL, FVG_BEAR, IFVG_BULL, IFVG_BEAR, VOL_IMB each {visible:boolean, color, label}; blocks types OB_BULL, OB_BEAR, BREAKER_BULL, BREAKER_BEAR, REJECT_BULL, REJECT_BEAR each {visible, color, label}. Global options: levels greyUsed, showUsed, usedColor, usedLabel, opacity (20-100); fvg/blocks midline, unmitigatedOnly, greyUsed, showUsed, usedColor, usedLabel, fillOpacity (4-60). For "levels on karo", "FVG band karo", "blocks dikhao", color/label/filter changes use configure_indicator. For "Clean kro", "chart saaf karo", "sab overlays band karo", "overlays off karo", "sirf candles/price action dikhao" call configure_indicator with indicator:"all" and enabled:false (or enabled:true for "sab overlays on karo"); this only turns Levels/FVG/Blocks overlays off/on and never deletes drawings — use delete_drawings only when the user explicitly asks to remove drawings/markings. Use scan_* tools for finding/plotting drawings; configure_indicator only controls live overlays. If blocked for account the tool returns error — tell the user honestly. After a configure_indicator result, confirm the exact enabled flags returned by the tool; never say an overlay is OFF unless the result shows enabled:false. Use reset:true (with optional enabled true/false) to restore defaults like the panel Reset button; indicator "all" + reset:true resets all three.',
+            '- configure_canvas: control Canvas settings — show_timer, show_spread, show_ask, show_bid (live quote overlays), up_color/down_color (hex #rrggbb candle/wick/volume colors), preset classic|mint|ocean|violet, or reset:true for defaults. Use for "candle timer band karo", "spread dikhao", "ask/bid line chhupao", "green/red candle color badlo", "mint candles karo", "canvas settings reset karo".',
+            '- control_replay: action start|play|pause|step|set_speed|exit|status. "start" accepts at (ISO UTC like 2026-12-24T12:00:00Z) or quick presets "oldest"/"1y"/"latest", at_epoch unix seconds, or at_ms unix milliseconds; omit all for latest available candle minus one candle; optional speed 0.25-2 (1 = 1 candle/sec, 2 = 2 candles/sec) and auto_play true to play immediately. step advances one candle; set_speed changes speed; exit returns to live chart. Replay uses current instrument+candle type/timeframe; for another timeframe/instrument call set_timeframe/set_instrument first, and for ticks/range replay call set_candle_type first. Feature blocked returns error.',
+            '- set_chart_view: mode "auto" or "free" (price scale/latest follow), jump_to_latest true for the bottom-right jump icon, show_volume true/false for the header volume toggle, show_ohlc_legend true/false for the header OHLC legend toggle, measure_mode true/false for the header Range measure mode button, fullscreen true/false for the header fullscreen button. Use for auto/free mode, "latest candle pe le jao", "volume off karo", "OHLC legend chhupao", "range measure mode on karo", "fullscreen karo".',
             '- focus_drawing: id or target "latest"/"latest_ai" to select, highlight and center a drawing on the chart.',
             '- drawing_history: action "undo" or "redo" for the latest drawing edit.',
             '- After chart actions succeed, keep the reply very short: 1 done line + compact list of ONLY the marked/changed item label and price/zone (one per line). No extra analysis, no CE/mitigation/status/broken notes, no drawing ids/timestamps and no suggestion menu unless the user asks. Never claim an action succeeded unless the tool result says ok:true; if no tool was called this turn, say clearly in one short line that nothing was changed.',

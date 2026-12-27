@@ -312,7 +312,7 @@ class AiChatTest extends TestCase
                 && $data['thinking'] === ['type' => 'disabled']
                 && array_key_exists('temperature', $data)
                 && is_array($data['tools'] ?? null)
-                && count($data['tools']) === 18
+                && count($data['tools']) === 20
                 && in_array('create_drawings', array_map(fn ($tool) => $tool['function']['name'] ?? '', $data['tools']), true)
                 && in_array('scan_fvgs', array_map(fn ($tool) => $tool['function']['name'] ?? '', $data['tools']), true)
                 && $data['max_tokens'] === 800
@@ -1028,11 +1028,13 @@ class AiChatTest extends TestCase
             AiToolCatalog::definitions(),
         );
 
-        $this->assertCount(18, $allNames);
+        $this->assertCount(20, $allNames);
         $this->assertContains('create_drawings', $allNames);
         $this->assertContains('scan_swings', $allNames);
         $this->assertContains('scan_fvgs', $allNames);
         $this->assertContains('control_replay', $allNames);
+        $this->assertContains('set_candle_type', $allNames);
+        $this->assertContains('configure_canvas', $allNames);
 
         $prompts = [
             'SBIN ka trend batao',
@@ -1099,6 +1101,60 @@ class AiChatTest extends TestCase
         $this->assertStringContainsString('never force extendRight back to true', $updateSettings);
     }
 
+    public function test_header_chart_tools_expose_candle_type_canvas_view_replay_and_instrument_customization(): void
+    {
+        $definitions = collect(AiToolCatalog::definitions())->keyBy(fn (array $definition) => $definition['function']['name']);
+        $this->assertCount(20, $definitions);
+
+        $candleType = $definitions['set_candle_type']['function']['parameters']['properties'];
+        $this->assertSame(['time', 'ticks', 'range'], $candleType['type']['enum']);
+        foreach (['size', 'ticks', 'range_multiplier', 'save', 'remove_saved'] as $field) {
+            $this->assertArrayHasKey($field, $candleType);
+        }
+
+        $canvas = $definitions['configure_canvas']['function']['parameters']['properties'];
+        foreach (['show_timer', 'show_spread', 'show_ask', 'show_bid', 'up_color', 'down_color', 'preset', 'reset'] as $field) {
+            $this->assertArrayHasKey($field, $canvas);
+        }
+        $this->assertSame(['classic', 'mint', 'ocean', 'violet'], $canvas['preset']['enum']);
+
+        $view = $definitions['set_chart_view']['function']['parameters']['properties'];
+        foreach (['mode', 'jump_to_latest', 'show_volume', 'show_ohlc_legend', 'measure_mode', 'fullscreen'] as $field) {
+            $this->assertArrayHasKey($field, $view);
+        }
+
+        $instrument = $definitions['set_instrument']['function']['parameters']['properties'];
+        $this->assertArrayHasKey('source', $instrument);
+        $this->assertArrayHasKey('type', $instrument);
+
+        $customTimeframe = $definitions['set_custom_timeframe']['function']['parameters']['properties'];
+        $this->assertArrayHasKey('remove_saved', $customTimeframe);
+
+        $indicator = $definitions['configure_indicator']['function']['parameters']['properties'];
+        $this->assertArrayHasKey('reset', $indicator);
+
+        $replay = $definitions['control_replay']['function']['parameters']['properties'];
+        $this->assertArrayHasKey('at_ms', $replay);
+        $this->assertStringContainsString('oldest', $replay['at']['description']);
+        $this->assertStringContainsString('1y', $replay['at']['description']);
+
+        $guide = AiToolCatalog::systemGuide();
+        $this->assertStringContainsString('set_candle_type', $guide);
+        $this->assertStringContainsString('configure_canvas', $guide);
+        $this->assertStringContainsString('measure_mode', $guide);
+        $this->assertStringContainsString('fullscreen', $guide);
+        $this->assertStringContainsString('candle_type_details', $guide);
+
+        $workspace = file_get_contents(resource_path('js/chart/workspace.js'));
+        $prompt = file_get_contents(resource_path('js/chart/magic-prompt.js'));
+        $this->assertStringContainsString('selectCandleTypeForAi', $workspace);
+        $this->assertStringContainsString('configureCanvasForAi', $workspace);
+        $this->assertStringContainsString('setFullscreenForAi', $workspace);
+        $this->assertStringContainsString('getInstrumentFiltersForAi', $workspace);
+        $this->assertStringContainsString("case 'set_candle_type'", $prompt);
+        $this->assertStringContainsString("case 'configure_canvas'", $prompt);
+    }
+
     public function test_scan_tools_expose_source_timeframe_for_multi_timeframe_scanning(): void
     {
         $definitions = collect(AiToolCatalog::definitions())->keyBy(fn (array $definition) => $definition['function']['name']);
@@ -1120,7 +1176,7 @@ class AiChatTest extends TestCase
     {
         $definitions = collect(AiToolCatalog::definitions())->keyBy(fn (array $definition) => $definition['function']['name']);
 
-        $this->assertCount(18, $definitions);
+        $this->assertCount(20, $definitions);
 
         $fvg = $definitions['scan_fvgs']['function'];
         $this->assertSame(50, $fvg['parameters']['properties']['count']['maximum']);

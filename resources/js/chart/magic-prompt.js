@@ -1397,7 +1397,12 @@ export class MagicPromptBox {
             instrument: context.instrument ?? null,
             instrument_code: meta.code ?? null,
             instrument_name: meta.name ?? null,
+            instrument_source: meta.source ?? null,
+            instrument_market_type: meta.market_type ?? null,
             timeframe: context.timeframe ?? null,
+            timeframe_label: context.candleTypeLabel ?? null,
+            candle_type: context.candleType ?? 'time',
+            candle_size: context.candleSize ?? null,
             candle_count: Number(context.candleCount ?? 0),
             latest_candle_time: latest ? Number(latest.time) : null,
             latest_candle_time_utc: latest ? this.formatAiUtcTime(Number(latest.time)) : null,
@@ -1438,16 +1443,36 @@ export class MagicPromptBox {
                 const amount = args.amount;
                 const unit = args.unit;
                 const token = typeof args.token === 'string' ? args.token.trim() : '';
+                const removeSaved = args.remove_saved === true || args.remove_saved === 'true';
 
-                if ((amount === undefined || amount === null || amount === '') && !token) {
+                if (!removeSaved && (amount === undefined || amount === null || amount === '') && !token) {
                     throw new Error('amount + unit ya token required hai (jaise amount 7 unit m, ya token "7m").');
                 }
 
-                const response = await workspace.runAiAction({ type: 'set_custom_timeframe', amount, unit, token });
+                if (removeSaved && !token) {
+                    throw new Error('remove_saved ke liye token required hai (jaise token "7m").');
+                }
+
+                const response = await workspace.runAiAction({ type: 'set_custom_timeframe', amount, unit, token, remove_saved: removeSaved });
 
                 return {
                     ...this.compactChartActionResult(response?.context),
+                    removed: removeSaved,
                     saved_custom_timeframes: Array.isArray(response?.saved_custom_timeframes) ? response.saved_custom_timeframes : [],
+                };
+            }
+
+            case 'set_candle_type': {
+                const response = await workspace.runAiAction({
+                    ...args,
+                    candle_type: args.type ?? args.candle_type,
+                    type: 'set_candle_type',
+                });
+                const candleType = response?.candle_type ?? null;
+
+                return {
+                    ...this.compactChartActionResult(response?.context),
+                    candle_type: candleType,
                 };
             }
 
@@ -1458,9 +1483,20 @@ export class MagicPromptBox {
                     throw new Error('instrument key ya code required hai (jaise XAUUSD, BTCUSDT, symbol:123).');
                 }
 
-                const response = await workspace.runAiAction({ type: 'set_instrument', instrument });
+                const response = await workspace.runAiAction({
+                    type: 'set_instrument',
+                    instrument,
+                    source: args.source,
+                    market_type: args.type ?? args.market_type,
+                });
 
                 return this.compactChartActionResult(response?.context);
+            }
+
+            case 'configure_canvas': {
+                const response = await workspace.runAiAction({ type: 'configure_canvas', patch: args });
+
+                return { canvas: response?.canvas ?? null };
             }
 
             case 'configure_indicator': {

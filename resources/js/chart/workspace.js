@@ -858,10 +858,13 @@ export class ChartWorkspace {
             timeframeMinutes: this.timeframeMinutes(),
             candleType: this.candleType,
             candleSize: this.candleSize,
+            candleTypeLabel: this.timeframePicker?.selectionLabel ? this.timeframePicker.selectionLabel() : String(this.timeframeToken || this.timeframe || ''),
             digits: Number(this.digits) || 2,
             viewMode: this.viewMode,
             volumeVisible: !!this.volumeVisible,
             legendVisible: !!this.legendVisible,
+            measureMode: !!this.engine?.rangeMode,
+            fullscreen: this.isFullscreenActive(),
             specialFeatures: this.specialFeatures,
             availableTimeframes: Array.isArray(this.config.timeframes) ? [...this.config.timeframes] : [],
             customTimeframes: {
@@ -995,7 +998,14 @@ export class ChartWorkspace {
             volume_visible: !!this.volumeVisible,
             legend_visible: !!this.legendVisible,
             scrolled_back: !!this.scrolledBack,
+            measure_mode: !!this.engine?.rangeMode,
+            measure_pinned: !!this.engine?.measureDrag?.pinned,
+            fullscreen: this.isFullscreenActive(),
         };
+    }
+
+    isFullscreenActive() {
+        return document.fullscreenElement === this.root || !!this.expanded;
     }
 
     getIndicatorStateForAi(indicator) {
@@ -1038,9 +1048,10 @@ export class ChartWorkspace {
 
         if (key === 'all') {
             const enabled = bool(settings.enabled);
+            const reset = bool(settings.reset) === true;
 
-            if (enabled === undefined) {
-                throw new Error('indicator "all" requires enabled true or false (e.g. enabled:false for Clean kro / sab overlays band).');
+            if (enabled === undefined && !reset) {
+                throw new Error('indicator "all" requires enabled true or false (e.g. enabled:false for Clean kro / sab overlays band), or reset:true for defaults.');
             }
 
             const indicators = {};
@@ -1052,11 +1063,14 @@ export class ChartWorkspace {
                     continue;
                 }
 
-                const result = this.configureIndicatorForAi(one, { enabled });
+                const patch = reset
+                    ? { ...(enabled !== undefined ? { enabled } : {}), reset: true }
+                    : { enabled };
+                const result = this.configureIndicatorForAi(one, patch);
                 indicators[one] = { allowed: result.allowed, enabled: result.settings?.enabled === true };
             }
 
-            return { indicator: 'all', enabled, indicators };
+            return { indicator: 'all', enabled: enabled ?? null, reset, indicators };
         }
 
         if (!this.isFeatureAllowed(key)) {
@@ -1150,16 +1164,39 @@ export class ChartWorkspace {
             clean.types = cleanTypes;
         }
 
-        if (Object.keys(clean).length === 0) {
-            throw new Error('Koi valid indicator setting nahi di. enabled, types, color, label, opacity etc. bhejo.');
+        const reset = bool(source.reset ?? settings.reset) === true;
+
+        if (Object.keys(clean).length === 0 && !reset) {
+            throw new Error('Koi valid indicator setting nahi di. enabled, types, color, label, opacity etc. bhejo, ya reset:true bhejo.');
         }
 
-        if (key === 'levels') {
-            this.updateLevelsState(clean);
-        } else if (key === 'fvg') {
-            this.updateFvgState(clean);
-        } else {
-            this.updateBlocksState(clean);
+        if (reset) {
+            if (key === 'levels') {
+                this.levelsState = normalizeSwingLevelSettings(DEFAULT_SWING_LEVEL_SETTINGS);
+                this.saveLevelsSettings();
+                this.syncLevelsPanel();
+                this.refreshSwingLevels();
+            } else if (key === 'fvg') {
+                this.fvgState = normalizeFvgSettings(DEFAULT_FVG_SETTINGS);
+                this.saveFvgSettings();
+                this.syncFvgPanel();
+                this.refreshFvgZones();
+            } else {
+                this.blocksState = normalizeBlockSettings(DEFAULT_BLOCK_SETTINGS);
+                this.saveBlocksSettings();
+                this.syncBlocksPanel();
+                this.refreshBlockZones();
+            }
+        }
+
+        if (Object.keys(clean).length > 0) {
+            if (key === 'levels') {
+                this.updateLevelsState(clean);
+            } else if (key === 'fvg') {
+                this.updateFvgState(clean);
+            } else {
+                this.updateBlocksState(clean);
+            }
         }
 
         return { indicator: key, ...this.getIndicatorStateForAi(key) };
@@ -1409,6 +1446,8 @@ export class ChartWorkspace {
 
         if (action === 'start') {
             const micro = this.isMicroReplayMode();
+            const quickAt = typeof args.at === 'string' ? args.at.trim().toLowerCase().replace(/\s+/g, ' ') : '';
+            const quickKind = ['oldest', '1y', '1y ago', 'latest'].includes(quickAt) ? quickAt : '';
             let picked = null;
             let asMs = null;
 
@@ -1425,12 +1464,66 @@ export class ChartWorkspace {
                 } else {
                     picked = Math.floor(numeric > 99999999999 ? numeric / 1000 : numeric);
                 }
-            } else if (args.at_ms !== undefined && args.at_ms !== null && args.at_ms !== '' && micro) {
-                asMs = Math.floor(Number(args.at_ms));
-                if (!Number.isFinite(asMs) || asMs <= 0) {
+            } else if (args.at_ms !== undefined && args.at_ms !== null && args.at_ms !== '') {
+                const ms = Math.floor(Number(args.at_ms));
+
+                if (!Number.isFinite(ms) || ms <= 0) {
                     throw new Error('at_ms must be positive unix milliseconds.');
                 }
-                picked = Math.floor(asMs / 1000);
+
+                asMs = micro ? ms : null;
+                picked = Math.floor(ms / 1000);
+            } else if (quickKind) {
+                const bounds = await this.loadReplayBounds();
+
+                if (!bounds) {
+                    throw new Error('Replay history available nahi hai.');
+                }
+
+                if (micro) {
+                    const min = Number(bounds.min_ms);
+                    const max = Number(bounds.max_ms);
+
+                    if (!Number.isFinite(min) || !Number.isFinite(max)) {
+                        throw new Error('Replay history bounds available nahi hain.');
+                    }
+
+                    let target = this.defaultReplayStartValue(bounds);
+
+                    if (quickKind === 'oldest') {
+                        target = min;
+                    } else if (quickKind === '1y' || quickKind === '1y ago') {
+                        target = Math.max(min, max - 365 * 86400 * 1000);
+                    }
+
+                    if (!Number.isFinite(Number(target))) {
+                        throw new Error('Replay history available nahi hai.');
+                    }
+
+                    asMs = Math.floor(Number(target));
+                    picked = Math.floor(asMs / 1000);
+                } else {
+                    const min = Number(bounds.min);
+                    const max = Number(bounds.max);
+
+                    if (!Number.isFinite(min) || !Number.isFinite(max)) {
+                        throw new Error('Replay history bounds available nahi hain.');
+                    }
+
+                    let target = this.defaultReplayStartTime(bounds);
+
+                    if (quickKind === 'oldest') {
+                        target = min;
+                    } else if (quickKind === '1y' || quickKind === '1y ago') {
+                        target = Math.max(min, max - 365 * 86400);
+                    }
+
+                    if (!Number.isFinite(Number(target))) {
+                        throw new Error('Replay history available nahi hai.');
+                    }
+
+                    picked = Math.floor(Number(target));
+                }
             } else if (typeof args.at === 'string' && args.at.trim() !== '') {
                 if (micro) {
                     asMs = this.parseReplayDateForAi(args.at, true);
@@ -1562,8 +1655,23 @@ export class ChartWorkspace {
             throw new Error('show_ohlc_legend must be boolean.');
         }
 
+        if (source.measure_mode !== undefined && typeof source.measure_mode !== 'boolean') {
+            throw new Error('measure_mode must be boolean.');
+        }
+
+        if (source.fullscreen !== undefined && typeof source.fullscreen !== 'boolean') {
+            throw new Error('fullscreen must be boolean.');
+        }
+
+        const waitForViewSettle = () => new Promise((resolve) => window.setTimeout(resolve, 260));
+
         if (hasMode) {
             this.setViewMode(String(source.mode));
+
+            if (String(source.mode) === 'auto' && this.scrolledBack) {
+                await this.jumpToLatest();
+                await waitForViewSettle();
+            }
         }
 
         if (typeof source.show_volume === 'boolean' && this.volumeVisible !== source.show_volume) {
@@ -1574,11 +1682,54 @@ export class ChartWorkspace {
             this.toggleLegend();
         }
 
+        if (typeof source.measure_mode === 'boolean') {
+            if (!this.engine) {
+                throw new Error('Drawing engine is not ready.');
+            }
+
+            this.engine.setRangeMode(source.measure_mode);
+        }
+
+        if (typeof source.fullscreen === 'boolean') {
+            await this.setFullscreenForAi(source.fullscreen);
+        }
+
         if (source.jump_to_latest === true) {
             await this.jumpToLatest();
+            await waitForViewSettle();
         }
 
         return { view: this.getViewStateForAi() };
+    }
+
+    async setFullscreenForAi(enabled) {
+        if (enabled) {
+            if (this.isFullscreenActive()) {
+                return;
+            }
+
+            if (typeof this.root.requestFullscreen === 'function') {
+                try {
+                    await this.root.requestFullscreen();
+                } catch (error) {
+                    this.setExpanded(true);
+                }
+            } else {
+                this.setExpanded(true);
+            }
+
+            return;
+        }
+
+        if (document.fullscreenElement === this.root) {
+            try {
+                await document.exitFullscreen?.();
+            } catch (error) {
+                // Fallback cleanup below.
+            }
+        }
+
+        this.setExpanded(false);
     }
 
     async drawingHistoryForAi(action) {
@@ -1645,6 +1796,9 @@ export class ChartWorkspace {
             available_instruments_note: entries.length > 20
                 ? `${entries.length - 20} more accessible instruments — call set_instrument with a code/name to search all.`
                 : 'Use set_instrument with a code/name to search all accessible instruments.',
+            instrument_filters: this.getInstrumentFiltersForAi(),
+            candle_type_details: this.getCandleTypeStateForAi(),
+            canvas: this.getCanvasStateForAi(),
             indicators: {
                 levels: this.getIndicatorStateForAi('levels'),
                 fvg: this.getIndicatorStateForAi('fvg'),
@@ -1690,25 +1844,78 @@ export class ChartWorkspace {
         return matched ? matched.key : null;
     }
 
-    async resolveInstrumentForAi(query) {
+    async resolveInstrumentForAi(query, options = {}) {
         const raw = String(query || '').trim();
+        const sourceFilter = String(options.source ?? '').trim().toLowerCase();
+        const typeFilter = String(options.market_type ?? options.type ?? '').trim().toLowerCase();
+        const hasSourceFilter = sourceFilter !== '' && sourceFilter !== 'all';
+        const hasTypeFilter = typeFilter !== '' && typeFilter !== 'all';
+        const filtered = hasSourceFilter || hasTypeFilter;
 
         if (!raw) {
             throw new Error('instrument key ya code required hai.');
         }
 
-        const fromConfig = this.resolveInstrumentKeyFromConfig(raw);
+        const entries = [...(this.config.symbols || []), ...(this.config.datasets || [])];
+        const matchesFilters = (entry) => {
+            if (!entry) {
+                return false;
+            }
 
-        if (fromConfig) {
-            return fromConfig;
+            const entrySource = String(entry.source || (entry.type === 'dataset' ? 'custom' : '')).toLowerCase();
+            const entryType = String(entry.market_type || (entry.type === 'dataset' ? 'synthetic' : '')).toLowerCase();
+
+            if (hasSourceFilter && entrySource !== sourceFilter) {
+                return false;
+            }
+
+            if (hasTypeFilter && entryType !== typeFilter) {
+                return false;
+            }
+
+            return true;
+        };
+
+        if (!filtered) {
+            const fromConfig = this.resolveInstrumentKeyFromConfig(raw);
+
+            if (fromConfig) {
+                return fromConfig;
+            }
+        } else {
+            const lower = raw.toLowerCase();
+            const configured = entries.find((entry) => (
+                entry.key === raw
+                || String(entry.code || '').trim().toLowerCase() === lower
+                || String(entry.name || '').trim().toLowerCase() === lower
+            ) && matchesFilters(entry));
+
+            if (configured) {
+                return configured.key;
+            }
         }
 
         if (/^(symbol|dataset):\d+$/.test(raw)) {
-            return raw;
+            const known = entries.find((entry) => entry.key === raw);
+
+            if (!filtered || !known || matchesFilters(known)) {
+                return raw;
+            }
+
+            throw new Error(`Instrument "${raw}" source/type filter se match nahi karta.`);
         }
 
         const searchUrl = this.config.searchUrl || '/chart/data/search';
         const params = new URLSearchParams({ q: raw, limit: '10' });
+
+        if (hasSourceFilter) {
+            params.set('source', sourceFilter);
+        }
+
+        if (hasTypeFilter) {
+            params.set('type', typeFilter);
+        }
+
         const response = await fetch(`${searchUrl}?${params.toString()}`, {
             headers: { Accept: 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
             credentials: 'same-origin',
@@ -1735,10 +1942,45 @@ export class ChartWorkspace {
         const chosen = exact || items[0];
 
         if (!chosen || !chosen.key) {
-            throw new Error(`Instrument "${raw}" nahi mila ya aapke market access me nahi hai.`);
+            const filterNote = [
+                hasSourceFilter ? `source=${sourceFilter}` : '',
+                hasTypeFilter ? `type=${typeFilter}` : '',
+            ].filter(Boolean).join(', ');
+            throw new Error(`Instrument "${raw}"${filterNote ? ` (${filterNote})` : ''} nahi mila ya aapke market access me nahi hai.`);
         }
 
         return String(chosen.key);
+    }
+
+    getInstrumentFiltersForAi() {
+        const entries = [...(this.config.symbols || []), ...(this.config.datasets || [])];
+        const sources = [];
+        const seen = new Set();
+
+        for (const entry of entries) {
+            const key = String(entry.source || (entry.type === 'dataset' ? 'custom' : '')).trim();
+
+            if (!key || seen.has(key)) {
+                continue;
+            }
+
+            seen.add(key);
+            sources.push({
+                key,
+                label: String(entry.source_name || (key === 'custom' ? 'Custom / Generated' : key)),
+            });
+        }
+
+        const types = Array.from(new Set([
+            ...(Array.isArray(this.config.market_types) ? this.config.market_types : []),
+            ...entries.map((entry) => entry.market_type).filter(Boolean),
+        ]));
+
+        return {
+            allowed_market_types: types,
+            sources,
+            note: 'set_instrument supports optional source and type filters to disambiguate the same symbol across providers or market types.',
+        };
     }
 
     resolveTimeframeTokenForAi(token) {
@@ -1829,9 +2071,39 @@ export class ChartWorkspace {
     async selectCustomTimeframeForAi(action = {}) {
         const hasAmount = action.amount !== undefined && action.amount !== null && action.amount !== '';
         const token = typeof action.token === 'string' ? action.token.trim() : '';
+        const removeSaved = action.remove_saved === true || action.remove_saved === 'true';
 
         if (!hasAmount && !token) {
             throw new Error('amount + unit ya token required hai (jaise amount 7 unit m, ya token "7m").');
+        }
+
+        if (removeSaved) {
+            const picker = this.timeframePicker;
+
+            if (!picker) {
+                throw new Error('Timeframe picker is not ready.');
+            }
+
+            let canonical = token;
+
+            try {
+                canonical = picker.resolveToken ? picker.resolveToken(token) : token;
+            } catch (error) {
+                canonical = token;
+            }
+
+            const saved = Array.isArray(picker.saved) ? [...picker.saved] : [];
+
+            if (!saved.includes(canonical) && !saved.includes(token)) {
+                throw new Error(`Saved custom timeframe "${token}" nahi mili. Saved list: ${saved.length ? saved.join(', ') : '(none)'}.`);
+            }
+
+            picker.removeSaved(saved.includes(canonical) ? canonical : token);
+
+            return {
+                context: this.getChartContext({ includeDrawings: false }),
+                saved_custom_timeframes: this.timeframePicker?.saved ? [...this.timeframePicker.saved] : [],
+            };
         }
 
         const context = hasAmount && action.unit
@@ -1844,8 +2116,226 @@ export class ChartWorkspace {
         };
     }
 
-    async selectInstrumentForAi(query) {
-        const key = await this.resolveInstrumentForAi(query);
+    getCandleTypeStateForAi() {
+        const picker = this.timeframePicker;
+
+        if (!picker) {
+            return {
+                type: this.candleType,
+                size: this.candleSize,
+                label: String(this.timeframeToken || this.timeframe || ''),
+            };
+        }
+
+        const cfg = picker.candleTypesConfig || {};
+        const ticksCfg = cfg.ticks || {};
+        const rangeCfg = cfg.range || {};
+        const rangeLimits = picker.rangeLimits ? picker.rangeLimits() : null;
+        const rangePresets = Array.isArray(rangeCfg.presets) ? [...rangeCfg.presets] : [];
+        const rangeSavedMap = picker.rangeSavedMap && typeof picker.rangeSavedMap === 'object'
+            ? JSON.parse(JSON.stringify(picker.rangeSavedMap))
+            : {};
+
+        return {
+            type: this.candleType || 'time',
+            size: this.candleSize ?? null,
+            label: picker.selectionLabel ? picker.selectionLabel() : String(this.timeframeToken || this.timeframe || ''),
+            digits: Number(this.digits) || 2,
+            time: {
+                enabled: true,
+                timeframe: String(this.timeframeToken || this.timeframe || ''),
+            },
+            ticks: {
+                enabled: ticksCfg.enabled !== false,
+                default: Number(ticksCfg.default) || 100,
+                presets: Array.isArray(ticksCfg.presets) ? [...ticksCfg.presets] : [],
+                min: Number(ticksCfg.min) || 5,
+                max: Number(ticksCfg.max) || 5000,
+                saved: Array.isArray(picker.ticksSaved) ? [...picker.ticksSaved] : [],
+            },
+            range: {
+                enabled: rangeCfg.enabled !== false,
+                presets: rangePresets,
+                preset_sizes: rangePresets.map((multiplier) => (picker.rangeSizeForMultiplier ? picker.rangeSizeForMultiplier(multiplier) : Number(multiplier))),
+                min_multiplier: Number(rangeCfg.minMultiplier) || 0.25,
+                max_multiplier: Number(rangeCfg.maxMultiplier) || 50,
+                base: rangeLimits?.base ?? null,
+                min: rangeLimits?.min ?? null,
+                max: rangeLimits?.max ?? null,
+                saved: picker.currentRangeSaved ? [...picker.currentRangeSaved()] : [],
+                saved_by_instrument: rangeSavedMap,
+            },
+        };
+    }
+
+    async selectCandleTypeForAi(action = {}) {
+        const picker = this.timeframePicker;
+        const type = String(action.candle_type || '').trim().toLowerCase();
+
+        if (!picker) {
+            throw new Error('Timeframe picker is not ready.');
+        }
+
+        if (!['time', 'ticks', 'range'].includes(type)) {
+            throw new Error('type must be "time", "ticks" or "range".');
+        }
+
+        const removeSaved = action.remove_saved === true || action.remove_saved === 'true';
+        const parseBool = (value) => (value === true || value === 'true'
+            ? true
+            : (value === false || value === 'false' ? false : null));
+
+        if (removeSaved) {
+            if (type === 'ticks') {
+                const rawValue = action.size ?? action.ticks ?? action.ticks_per_candle;
+                const value = Math.round(Number(rawValue));
+
+                if (!Number.isInteger(value) || !picker.isValidTicksValue(value)) {
+                    throw new Error(`Valid ticks value required to remove (${picker.candleTypesConfig.ticks.min}-${picker.candleTypesConfig.ticks.max}).`);
+                }
+
+                if (!picker.ticksSaved.includes(value)) {
+                    throw new Error(`Saved custom ticks ${value} nahi mile.`);
+                }
+
+                picker.removeTicksSaved(value);
+            } else if (type === 'range') {
+                const rawValue = action.size ?? action.range ?? action.range_size;
+                const numeric = Number(rawValue);
+
+                if (!Number.isFinite(numeric) || numeric <= 0) {
+                    throw new Error('Valid range size required to remove.');
+                }
+
+                const rounded = picker.roundRange(numeric);
+                const saved = picker.currentRangeSaved ? picker.currentRangeSaved() : [];
+
+                if (!saved.some((value) => Math.abs(Number(value) - rounded) < 1e-12)) {
+                    throw new Error(`Saved custom range ${picker.formatRangeSize(rounded)} is instrument ke liye nahi mila.`);
+                }
+
+                picker.removeRangeSaved(rounded);
+            } else {
+                throw new Error('remove_saved sirf "ticks" ya "range" ke liye supported hai.');
+            }
+
+            return {
+                context: this.getChartContext({ includeDrawings: false }),
+                candle_type: this.getCandleTypeStateForAi(),
+            };
+        }
+
+        if (type === 'time') {
+            await this.selectCandleType('time');
+            await this.engine?.waitForLoad?.();
+
+            const errorText = this.errorEl && !this.errorEl.classList.contains('hidden') ? this.errorEl.textContent.trim() : '';
+
+            if (errorText) {
+                throw new Error(errorText);
+            }
+
+            return {
+                context: this.getChartContext(),
+                candle_type: this.getCandleTypeStateForAi(),
+            };
+        }
+
+        const cfg = picker.candleTypesConfig || {};
+        const saveFlag = parseBool(action.save);
+
+        if (type === 'ticks') {
+            if (cfg.ticks?.enabled === false) {
+                throw new Error('Ticks chart type is disabled.');
+            }
+
+            const rawValue = action.size ?? action.ticks ?? action.ticks_per_candle;
+            const custom = rawValue !== undefined && rawValue !== null && rawValue !== '';
+            const fallback = picker.isValidTicksValue(picker.lastTicksSize)
+                ? Number(picker.lastTicksSize)
+                : Math.max(1, Math.round(Number(cfg.ticks?.default) || 100));
+            const value = custom ? Math.round(Number(rawValue)) : fallback;
+
+            if (!Number.isInteger(value) || !picker.isValidTicksValue(value)) {
+                throw new Error(`Ticks per candle must be an integer between ${cfg.ticks.min} and ${cfg.ticks.max}.`);
+            }
+
+            const isPreset = Array.isArray(cfg.ticks.presets) && cfg.ticks.presets.includes(value);
+            const shouldSave = saveFlag === true || (saveFlag === null && custom && !isPreset);
+
+            if (shouldSave) {
+                picker.ensureTicksSaved(value);
+            }
+
+            await this.selectCandleType('ticks', value);
+            await this.engine?.waitForLoad?.();
+        } else {
+            if (cfg.range?.enabled === false) {
+                throw new Error('Range chart type is disabled.');
+            }
+
+            const multiplierRaw = action.range_multiplier ?? action.multiplier;
+            const hasMultiplier = multiplierRaw !== undefined && multiplierRaw !== null && multiplierRaw !== '';
+            const sizeRaw = action.size ?? action.range ?? action.range_size;
+            const hasSize = sizeRaw !== undefined && sizeRaw !== null && sizeRaw !== '';
+            let size;
+
+            if (hasMultiplier) {
+                const multiplier = Number(multiplierRaw);
+                const minMultiplier = Number(cfg.range?.minMultiplier) || 0.25;
+                const maxMultiplier = Number(cfg.range?.maxMultiplier) || 50;
+
+                if (!Number.isFinite(multiplier) || multiplier < minMultiplier || multiplier > maxMultiplier) {
+                    throw new Error(`range_multiplier must be between ${minMultiplier} and ${maxMultiplier}.`);
+                }
+
+                size = picker.rangeSizeForMultiplier(multiplier);
+            } else if (hasSize) {
+                const numeric = Number(sizeRaw);
+                const limits = picker.rangeLimits();
+
+                if (!Number.isFinite(numeric) || numeric <= 0) {
+                    throw new Error('Range size must be a positive price distance.');
+                }
+
+                if (numeric < limits.min - 1e-12 || numeric > limits.max + 1e-12) {
+                    throw new Error(`Range size must be between ${picker.formatRangeSize(limits.min)} and ${picker.formatRangeSize(limits.max)} for this instrument.`);
+                }
+
+                size = picker.roundRange(numeric);
+            } else {
+                size = picker.isValidRangeValue(picker.lastRangeSize)
+                    ? picker.roundRange(picker.lastRangeSize)
+                    : picker.rangeSizeForMultiplier(1);
+            }
+
+            const presetSizes = (Array.isArray(cfg.range?.presets) ? cfg.range.presets : [])
+                .map((multiplier) => picker.rangeSizeForMultiplier(multiplier));
+            const isPreset = presetSizes.some((value) => Math.abs(Number(value) - Number(size)) < 1e-12);
+            const shouldSave = saveFlag === true || (saveFlag === null && hasSize && !isPreset);
+
+            if (shouldSave) {
+                picker.ensureRangeSaved(size);
+            }
+
+            await this.selectCandleType('range', size);
+            await this.engine?.waitForLoad?.();
+        }
+
+        const errorText = this.errorEl && !this.errorEl.classList.contains('hidden') ? this.errorEl.textContent.trim() : '';
+
+        if (errorText) {
+            throw new Error(errorText);
+        }
+
+        return {
+            context: this.getChartContext(),
+            candle_type: this.getCandleTypeStateForAi(),
+        };
+    }
+
+    async selectInstrumentForAi(query, options = {}) {
+        const key = await this.resolveInstrumentForAi(query, options);
         await this.selectInstrument(key);
         await this.engine?.waitForLoad?.();
 
@@ -1892,10 +2382,19 @@ export class ChartWorkspace {
                 return { context: await this.selectTimeframeForAi(action.timeframe) };
             case 'set_custom_timeframe':
                 return await this.selectCustomTimeframeForAi(action);
+            case 'set_candle_type':
+                return await this.selectCandleTypeForAi(action);
             case 'set_instrument':
-                return { context: await this.selectInstrumentForAi(action.instrument) };
+                return {
+                    context: await this.selectInstrumentForAi(action.instrument, {
+                        source: action.source,
+                        market_type: action.market_type,
+                    }),
+                };
             case 'configure_indicator':
                 return { indicator: this.configureIndicatorForAi(action.indicator, action.patch || action) };
+            case 'configure_canvas':
+                return { canvas: this.configureCanvasForAi(action.patch || action) };
             case 'control_replay':
                 return await this.controlReplayForAi(action);
             case 'set_chart_view':
@@ -7346,6 +7845,101 @@ export class ChartWorkspace {
     }
 
     // ---------------------------------------------------------------- canvas settings (right-click)
+
+    getCanvasStateForAi() {
+        const colors = this.candleColors();
+        const active = CANDLE_COLOR_PRESETS.find((preset) => (
+            preset.up.toLowerCase() === colors.up.toLowerCase()
+            && preset.down.toLowerCase() === colors.down.toLowerCase()
+        ));
+
+        return {
+            show_timer: this.canvasSettings.showTimer !== false,
+            show_spread: this.canvasSettings.showSpread !== false,
+            show_ask: this.canvasSettings.showAsk !== false,
+            show_bid: this.canvasSettings.showBid !== false,
+            up_color: colors.up,
+            down_color: colors.down,
+            custom_up_color: this.canvasSettings.upColor || null,
+            custom_down_color: this.canvasSettings.downColor || null,
+            active_preset: active?.id ?? null,
+            presets: CANDLE_COLOR_PRESETS.map((preset) => ({ ...preset })),
+            defaults: {
+                show_timer: true,
+                show_spread: true,
+                show_ask: true,
+                show_bid: true,
+                up_color: palette(isDark()).up,
+                down_color: palette(isDark()).down,
+            },
+        };
+    }
+
+    configureCanvasForAi(options = {}) {
+        const source = options && typeof options === 'object' && !Array.isArray(options) ? options : {};
+        const parseBool = (value) => (value === true || value === 'true'
+            ? true
+            : (value === false || value === 'false' ? false : undefined));
+        const reset = parseBool(source.reset) === true;
+        const patch = {};
+
+        if (source.preset !== undefined && source.preset !== null && source.preset !== '') {
+            const presetId = String(source.preset).trim().toLowerCase();
+            const preset = CANDLE_COLOR_PRESETS.find((item) => item.id === presetId);
+
+            if (!preset) {
+                throw new Error(`Unknown canvas color preset "${source.preset}". Valid presets: ${CANDLE_COLOR_PRESETS.map((item) => item.id).join(', ')}.`);
+            }
+
+            patch.upColor = preset.up;
+            patch.downColor = preset.down;
+        }
+
+        const toggles = {
+            show_timer: 'showTimer',
+            show_spread: 'showSpread',
+            show_ask: 'showAsk',
+            show_bid: 'showBid',
+        };
+
+        for (const [field, key] of Object.entries(toggles)) {
+            if (source[field] === undefined) {
+                continue;
+            }
+
+            const parsed = parseBool(source[field]);
+
+            if (parsed === undefined) {
+                throw new Error(`${field} must be boolean.`);
+            }
+
+            patch[key] = parsed;
+        }
+
+        const colors = { up_color: 'upColor', down_color: 'downColor' };
+
+        for (const [field, key] of Object.entries(colors)) {
+            if (source[field] === undefined || source[field] === null || source[field] === '') {
+                continue;
+            }
+
+            const value = String(source[field]).trim().toLowerCase();
+
+            if (!isHexColor(value)) {
+                throw new Error(`${field} must be a hex color like #10b981.`);
+            }
+
+            patch[key] = value;
+        }
+
+        if (reset) {
+            this.applyCanvasSettings({ ...DEFAULT_CANVAS_SETTINGS, ...patch });
+        } else if (Object.keys(patch).length > 0) {
+            this.applyCanvasSettings(patch);
+        }
+
+        return this.getCanvasStateForAi();
+    }
 
     loadCanvasSettings() {
         const settings = { ...DEFAULT_CANVAS_SETTINGS };
