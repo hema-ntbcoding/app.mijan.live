@@ -376,6 +376,20 @@ class DrawingService
             $clean['fill'] = $fill;
         }
 
+        if (array_key_exists('fillOpacity', $settings) && $settings['fillOpacity'] !== null) {
+            if (! is_numeric($settings['fillOpacity']) || ! is_finite((float) $settings['fillOpacity'])) {
+                throw ValidationException::withMessages(['settings.fillOpacity' => 'Fill opacity must be a number between 4 and 60.']);
+            }
+
+            $opacity = (float) $settings['fillOpacity'];
+
+            if ($opacity < 4 || $opacity > 60) {
+                throw ValidationException::withMessages(['settings.fillOpacity' => 'Fill opacity must be between 4 and 60.']);
+            }
+
+            $clean['fillOpacity'] = round($opacity, 2);
+        }
+
         if (array_key_exists('amount', $settings)) {
             $amount = $settings['amount'];
 
@@ -424,7 +438,7 @@ class DrawingService
             $clean[$modeKey] = $mode;
         }
 
-        foreach (['showLabels', 'showAxisLabels', 'showPrice', 'showDate', 'showTime', 'showHLine', 'showVLine', 'extendLeft', 'extendRight', 'showPriceLabels', 'autoColor', 'showDiagonal', 'showLabel', 'showPercent', 'showPoints', 'showPriceDiff', 'showBars', 'showDuration', 'locked'] as $flagKey) {
+        foreach (['showLabels', 'showAxisLabels', 'showPrice', 'showDate', 'showTime', 'showHLine', 'showVLine', 'extendLeft', 'extendRight', 'showPriceLabels', 'autoColor', 'showDiagonal', 'showLabel', 'showPercent', 'showPoints', 'showPriceDiff', 'showBars', 'showDuration', 'midline', 'locked'] as $flagKey) {
             if (! array_key_exists($flagKey, $settings)) {
                 continue;
             }

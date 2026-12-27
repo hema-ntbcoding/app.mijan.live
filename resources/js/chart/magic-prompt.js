@@ -1,8 +1,8 @@
 import { streamChat } from './api';
 import { renderAiMarkdown } from './ai-markdown';
-import { BLOCK_BY_TYPE, computeBlockZones } from './indicators/block-zones';
-import { FVG_BY_TYPE, computeFvgZones } from './indicators/fvg-zones';
-import { SWING_LEVEL_BY_TYPE, computeSwingLevels } from './indicators/swing-levels';
+import { BLOCK_BY_TYPE, DEFAULT_BLOCK_SETTINGS, computeBlockZones } from './indicators/block-zones';
+import { DEFAULT_FVG_SETTINGS, FVG_BY_TYPE, computeFvgZones } from './indicators/fvg-zones';
+import { DEFAULT_SWING_LEVEL_SETTINGS, SWING_LEVEL_BY_TYPE, computeSwingLevels } from './indicators/swing-levels';
 
 const PROMPT_POSITION_KEY = 'mijan:ai:prompt-position';
 const PROMPT_SIZE_KEY = 'mijan:ai:prompt-size';
@@ -1349,6 +1349,25 @@ export class MagicPromptBox {
         return text.length > maxLength ? `${text.slice(0, maxLength - 1).trim()}…` : text;
     }
 
+    clipAiText(value, maxLength = 120) {
+        const text = typeof value === 'string' ? value.trim().replace(/\s+/g, ' ') : '';
+
+        if (!text) {
+            return '';
+        }
+
+        return text.length > maxLength ? text.slice(0, maxLength).trimEnd() : text;
+    }
+
+    indicatorCustomizationForAi(indicator) {
+        try {
+            const entry = this.workspace?.getIndicatorStateForAi?.(indicator);
+            return entry && entry.settings && typeof entry.settings === 'object' ? entry.settings : {};
+        } catch (error) {
+            return {};
+        }
+    }
+
     compactDrawingForTool(drawing) {
         if (!drawing || typeof drawing !== 'object') {
             return drawing;
@@ -1553,23 +1572,27 @@ export class MagicPromptBox {
                     const prepared = { tool, points };
 
                     if (typeof item.label === 'string' && item.label.trim() !== '') {
-                        prepared.label = this.compactAiLabel(item.label, 24);
+                        prepared.label = this.clipAiText(item.label, 120);
                     }
 
                     const rawSettings = item.settings && typeof item.settings === 'object' && !Array.isArray(item.settings)
                         ? { ...item.settings }
                         : {};
 
-                    if (['horizontal_line', 'rectangle', 'fvg_zone'].includes(tool)) {
+                    if (['horizontal_line', 'rectangle', 'fvg_zone'].includes(tool) && rawSettings.extendRight === undefined) {
                         rawSettings.extendRight = true;
                     }
 
-                    if (['horizontal_line', 'vertical_line', 'text', 'pin_point'].includes(tool) && typeof rawSettings.text === 'string') {
-                        rawSettings.text = this.compactAiLabel(rawSettings.text, 24);
+                    if (['horizontal_line', 'vertical_line', 'pin_point', 'text'].includes(tool) && typeof rawSettings.text === 'string') {
+                        rawSettings.text = this.clipAiText(rawSettings.text, tool === 'text' ? 200 : 120);
                     }
 
-                    if (['fvg_zone', 'candle_marker', 'rectangle', 'trend_line'].includes(tool) && typeof rawSettings.label === 'string') {
-                        rawSettings.label = this.compactAiLabel(rawSettings.label, 24);
+                    if (['fvg_zone', 'candle_marker', 'price_range'].includes(tool) && typeof rawSettings.label === 'string') {
+                        rawSettings.label = this.clipAiText(rawSettings.label, tool === 'price_range' ? 80 : 80);
+                    }
+
+                    if (['fvg_zone', 'candle_marker'].includes(tool) && typeof rawSettings.pattern === 'string') {
+                        rawSettings.pattern = this.clipAiText(rawSettings.pattern, 60);
                     }
 
                     if (Object.keys(rawSettings).length > 0) {
@@ -1650,21 +1673,21 @@ export class MagicPromptBox {
                     cleanPatch.settings = { ...patch.settings };
                     const tool = String(existing.tool || '');
 
-                    if (['horizontal_line', 'rectangle', 'fvg_zone'].includes(tool)) {
-                        cleanPatch.settings.extendRight = true;
-                    }
-
                     if (typeof cleanPatch.settings.text === 'string') {
-                        cleanPatch.settings.text = this.compactAiLabel(cleanPatch.settings.text, 24);
+                        cleanPatch.settings.text = this.clipAiText(cleanPatch.settings.text, tool === 'text' ? 200 : 120);
                     }
 
                     if (typeof cleanPatch.settings.label === 'string') {
-                        cleanPatch.settings.label = this.compactAiLabel(cleanPatch.settings.label, 24);
+                        cleanPatch.settings.label = this.clipAiText(cleanPatch.settings.label, 80);
+                    }
+
+                    if (typeof cleanPatch.settings.pattern === 'string') {
+                        cleanPatch.settings.pattern = this.clipAiText(cleanPatch.settings.pattern, 60);
                     }
                 }
 
                 if (typeof patch.label === 'string') {
-                    cleanPatch.label = this.compactAiLabel(patch.label, 24);
+                    cleanPatch.label = this.clipAiText(patch.label, 120);
                 }
 
                 if (typeof patch.timeframe === 'string') {
@@ -1731,10 +1754,31 @@ export class MagicPromptBox {
                 const rawTypes = Array.isArray(args.types)
                     ? args.types.map((type) => String(type || '').trim().toUpperCase()).filter((type) => validTypes.includes(type))
                     : [];
-                // Match the chart FVG overlay default: Standard + Inversion FVG; Volume Imbalance is opt-in.
+                const customization = this.indicatorCustomizationForAi('fvg');
+                const customTypes = customization.types && typeof customization.types === 'object'
+                    ? customization.types
+                    : DEFAULT_FVG_SETTINGS.types;
+                const visibleTypes = validTypes.filter((key) => {
+                    const item = customTypes?.[key];
+                    if (item && typeof item === 'object' && typeof item.visible === 'boolean') {
+                        return item.visible;
+                    }
+                    if (typeof item === 'boolean') {
+                        return item;
+                    }
+                    return DEFAULT_FVG_SETTINGS.types[key]?.visible !== false;
+                });
                 const types = rawTypes.length > 0
                     ? Array.from(new Set(rawTypes))
-                    : ['FVG_BULL', 'FVG_BEAR', 'IFVG_BULL', 'IFVG_BEAR'];
+                    : visibleTypes;
+                const showUsed = customization.showUsed !== false;
+                const greyUsed = customization.greyUsed !== false;
+                const usedColor = /^#[0-9a-fA-F]{6}$/.test(customization.usedColor || '') ? customization.usedColor : DEFAULT_FVG_SETTINGS.usedColor;
+                const usedLabel = typeof customization.usedLabel === 'string' ? customization.usedLabel.trim() : DEFAULT_FVG_SETTINGS.usedLabel;
+                const forceUnused = args.unused_only === true || customization.unmitigatedOnly === true;
+                const drawMidline = customization.midline === true;
+                const rawFillOpacity = Number(customization.fillOpacity);
+                const fillOpacity = Number.isFinite(rawFillOpacity) ? Math.min(60, Math.max(4, rawFillOpacity)) : DEFAULT_FVG_SETTINGS.fillOpacity;
                 const fvgDirections = {
                     FVG_BULL: 'bullish',
                     IFVG_BULL: 'bullish',
@@ -1778,6 +1822,7 @@ export class MagicPromptBox {
                     }
 
                     const meta = FVG_BY_TYPE[type] || {};
+                    const typeCustomization = customTypes?.[type] && typeof customTypes[type] === 'object' ? customTypes[type] : {};
                     const mitigated = zone.mitigated === true;
                     const isInversion = type === 'IFVG_BULL' || type === 'IFVG_BEAR';
                     const isUsed = mitigated && !isInversion;
@@ -1788,13 +1833,22 @@ export class MagicPromptBox {
                         && box.maxPrice >= bottom
                     ));
 
-                    if (unusedOnly && (mitigated || alreadyMarked)) {
+                    if (isUsed && !showUsed) {
+                        continue;
+                    }
+
+                    if (forceUnused && (mitigated || alreadyMarked)) {
                         continue;
                     }
 
                     const compactSuffix = crossTimeframe ? ` ${sourceTimeframe}` : '';
-                    const label = `${fvgCodes[type] || type}${compactSuffix} ${this.formatAiPrice(top)}-${this.formatAiPrice(bottom)}`;
-                    const color = isUsed ? '#64748b' : (meta.accent || '#089981');
+                    const typeColor = /^#[0-9a-fA-F]{6}$/.test(typeCustomization.color || '') ? typeCustomization.color : (meta.accent || '#089981');
+                    const typeLabel = typeof typeCustomization.label === 'string' && typeCustomization.label.trim() !== ''
+                        ? typeCustomization.label.trim()
+                        : (fvgCodes[type] || type);
+                    const usedSuffix = isUsed && usedLabel !== '' ? ` · ${usedLabel}` : '';
+                    const label = this.clipAiText(`${typeLabel}${compactSuffix} ${this.formatAiPrice(top)}-${this.formatAiPrice(bottom)}${usedSuffix}`, 80);
+                    const color = isUsed && greyUsed ? usedColor : typeColor;
                     const drawing = {
                         tool: 'fvg_zone',
                         points: [
@@ -1805,6 +1859,8 @@ export class MagicPromptBox {
                             color,
                             width: 1,
                             fill: true,
+                            fillOpacity,
+                            midline: drawMidline,
                             direction: zoneDirection === 'neutral' ? 'bullish' : zoneDirection,
                             extendRight: true,
                             label,
@@ -1890,10 +1946,31 @@ export class MagicPromptBox {
                 const rawTypes = Array.isArray(args.types)
                     ? args.types.map((type) => String(type || '').trim().toUpperCase()).filter((type) => validTypes.includes(type))
                     : [];
-                // Match the chart Blocks overlay default: Order Blocks + Breakers; Rejection Blocks are opt-in.
+                const customization = this.indicatorCustomizationForAi('blocks');
+                const customTypes = customization.types && typeof customization.types === 'object'
+                    ? customization.types
+                    : DEFAULT_BLOCK_SETTINGS.types;
+                const visibleTypes = validTypes.filter((key) => {
+                    const item = customTypes?.[key];
+                    if (item && typeof item === 'object' && typeof item.visible === 'boolean') {
+                        return item.visible;
+                    }
+                    if (typeof item === 'boolean') {
+                        return item;
+                    }
+                    return DEFAULT_BLOCK_SETTINGS.types[key]?.visible !== false;
+                });
                 const types = rawTypes.length > 0
                     ? Array.from(new Set(rawTypes))
-                    : ['OB_BULL', 'OB_BEAR', 'BREAKER_BULL', 'BREAKER_BEAR'];
+                    : visibleTypes;
+                const showUsed = customization.showUsed !== false;
+                const greyUsed = customization.greyUsed !== false;
+                const usedColor = /^#[0-9a-fA-F]{6}$/.test(customization.usedColor || '') ? customization.usedColor : DEFAULT_BLOCK_SETTINGS.usedColor;
+                const usedLabel = typeof customization.usedLabel === 'string' ? customization.usedLabel.trim() : DEFAULT_BLOCK_SETTINGS.usedLabel;
+                const forceUnused = args.unused_only === true || customization.unmitigatedOnly === true;
+                const drawMidline = customization.midline === true;
+                const rawFillOpacity = Number(customization.fillOpacity);
+                const fillOpacity = Number.isFinite(rawFillOpacity) ? Math.min(60, Math.max(4, rawFillOpacity)) : DEFAULT_BLOCK_SETTINGS.fillOpacity;
                 const direction = ['any', 'bullish', 'bearish'].includes(args.direction) ? args.direction : 'any';
                 const count = Math.min(50, Math.max(1, Math.floor(Number(args.count) || 1)));
                 const unusedOnly = args.unused_only === true;
@@ -1935,6 +2012,7 @@ export class MagicPromptBox {
                     }
 
                     const meta = BLOCK_BY_TYPE[type] || {};
+                    const typeCustomization = customTypes?.[type] && typeof customTypes[type] === 'object' ? customTypes[type] : {};
                     const mitigated = block.mitigated === true;
                     const isBreaker = type.startsWith('BREAKER_');
                     const isUsed = mitigated && !isBreaker;
@@ -1945,13 +2023,22 @@ export class MagicPromptBox {
                         && box.maxPrice >= bottom
                     ));
 
-                    if (unusedOnly && (mitigated || alreadyMarked)) {
+                    if (isUsed && !showUsed) {
+                        continue;
+                    }
+
+                    if (forceUnused && (mitigated || alreadyMarked)) {
                         continue;
                     }
 
                     const compactSuffix = crossTimeframe ? ` ${sourceTimeframe}` : '';
-                    const label = `${codes[type] || type}${compactSuffix} ${this.formatAiPrice(top)}-${this.formatAiPrice(bottom)}`;
-                    const color = isUsed ? '#64748b' : (meta.accent || '#089981');
+                    const typeColor = /^#[0-9a-fA-F]{6}$/.test(typeCustomization.color || '') ? typeCustomization.color : (meta.accent || '#089981');
+                    const typeLabel = typeof typeCustomization.label === 'string' && typeCustomization.label.trim() !== ''
+                        ? typeCustomization.label.trim()
+                        : (codes[type] || type);
+                    const usedSuffix = isUsed && usedLabel !== '' ? ` · ${usedLabel}` : '';
+                    const label = this.clipAiText(`${typeLabel}${compactSuffix} ${this.formatAiPrice(top)}-${this.formatAiPrice(bottom)}${usedSuffix}`, 80);
+                    const color = isUsed && greyUsed ? usedColor : typeColor;
                     const drawing = {
                         tool: 'fvg_zone',
                         points: [
@@ -1962,6 +2049,8 @@ export class MagicPromptBox {
                             color,
                             width: 1,
                             fill: true,
+                            fillOpacity,
+                            midline: drawMidline,
                             direction: side,
                             extendRight: true,
                             label,
@@ -2047,14 +2136,47 @@ export class MagicPromptBox {
 
                 const kind = ['high', 'low', 'both'].includes(args.kind) ? args.kind : 'both';
                 const count = Math.min(50, Math.max(1, Math.floor(Number(args.count) || 3)));
-                const includeBroken = args.include_broken !== false;
+                const includeBrokenRequested = args.include_broken !== false;
                 const drawingTimeframe = typeof args.drawing_timeframe === 'string' ? args.drawing_timeframe.trim() : '';
+                const customization = this.indicatorCustomizationForAi('levels');
+                const customTypes = customization.types && typeof customization.types === 'object'
+                    ? customization.types
+                    : DEFAULT_SWING_LEVEL_SETTINGS.types;
+                const typeConfigFor = (type) => {
+                    const defaults = DEFAULT_SWING_LEVEL_SETTINGS.types[type] || { mark: true, line: true, color: '#94a3b8', label: type };
+                    const raw = customTypes?.[type];
+
+                    if (raw === true || raw === false) {
+                        return { ...defaults, mark: raw, line: raw };
+                    }
+
+                    if (raw && typeof raw === 'object') {
+                        return {
+                            mark: raw.mark !== false,
+                            line: raw.line !== false,
+                            color: /^#[0-9a-fA-F]{6}$/.test(raw.color || '') ? raw.color : defaults.color,
+                            label: typeof raw.label === 'string' ? raw.label : defaults.label,
+                        };
+                    }
+
+                    return { ...defaults };
+                };
                 const validTypes = Object.keys(SWING_LEVEL_BY_TYPE);
                 const rawTypes = Array.isArray(args.types)
                     ? args.types.map((type) => String(type || '').trim().toUpperCase()).filter((type) => validTypes.includes(type))
                     : [];
                 const defaultTypes = kind === 'high' ? ['STH'] : kind === 'low' ? ['STL'] : ['STH', 'STL'];
-                const types = rawTypes.length > 0 ? Array.from(new Set(rawTypes)) : defaultTypes;
+                const requestedTypes = rawTypes.length > 0 ? Array.from(new Set(rawTypes)) : defaultTypes;
+                const types = requestedTypes.filter((type) => {
+                    const cfg = typeConfigFor(type);
+                    return cfg.mark || cfg.line;
+                });
+                const configuredOutTypes = requestedTypes.filter((type) => !types.includes(type));
+                const showUsed = customization.showUsed !== false;
+                const greyUsed = customization.greyUsed !== false;
+                const usedColor = /^#[0-9a-fA-F]{6}$/.test(customization.usedColor || '') ? customization.usedColor : DEFAULT_SWING_LEVEL_SETTINGS.usedColor;
+                const usedLabel = typeof customization.usedLabel === 'string' ? customization.usedLabel.trim() : DEFAULT_SWING_LEVEL_SETTINGS.usedLabel;
+                const includeBroken = includeBrokenRequested && showUsed;
                 const allLevels = computeSwingLevels(candles, 5000);
                 const matching = allLevels.filter((level) => types.includes(level.type) && (includeBroken || level.broken !== true));
                 const latestTime = Math.round(Number(candles[candles.length - 1].time));
@@ -2081,31 +2203,63 @@ export class MagicPromptBox {
 
                 for (const level of picks) {
                     const meta = SWING_LEVEL_BY_TYPE[level.type] || { color: '#94a3b8', name: level.type };
+                    const cfg = typeConfigFor(level.type);
                     const broken = level.broken === true;
+                    const side = meta.side || (String(level.type).endsWith('H') ? 'high' : 'low');
                     const compactSuffix = crossTimeframe ? ` ${sourceTimeframe}` : '';
-                    const text = `${level.type} ${this.formatAiPrice(level.price)}${compactSuffix}`;
+                    const baseLabel = cfg.label.trim() !== '' ? cfg.label.trim() : level.type;
+                    const usedSuffix = broken && usedLabel !== '' ? ` · ${usedLabel}` : '';
+                    const text = this.clipAiText(`${baseLabel} ${this.formatAiPrice(level.price)}${compactSuffix}${usedSuffix}`, 80);
+                    const color = broken && greyUsed ? usedColor : cfg.color;
                     const mitigationTime = Math.round(Number(level.mitigationTime ?? level.mitigation_time ?? latestTime));
-                    const drawing = {
-                        tool: 'horizontal_line',
-                        points: [{ time: latestTime, price: Number(level.price) }],
-                        settings: {
-                            color: broken ? '#64748b' : meta.color,
-                            width: 2,
-                            extendRight: true,
-                            text,
-                            textAlign: 'right',
-                        },
-                    };
+                    const drawingKinds = [];
 
-                    if (drawingTimeframe) {
-                        drawing.timeframe = drawingTimeframe;
+                    if (cfg.line) {
+                        const lineDrawing = {
+                            tool: 'horizontal_line',
+                            points: [{ time: latestTime, price: Number(level.price) }],
+                            settings: {
+                                color,
+                                width: 2,
+                                extendRight: true,
+                                text,
+                                textAlign: 'right',
+                            },
+                        };
+
+                        if (drawingTimeframe) {
+                            lineDrawing.timeframe = drawingTimeframe;
+                        }
+
+                        drawings.push(lineDrawing);
+                        drawingKinds.push('line');
                     }
 
-                    drawings.push(drawing);
+                    if (cfg.mark) {
+                        const markDrawing = {
+                            tool: 'candle_marker',
+                            points: [{ time: Math.round(Number(level.time)), price: Number(level.price) }],
+                            settings: {
+                                color,
+                                width: 1,
+                                direction: side === 'high' ? 'bearish' : 'bullish',
+                                pattern: level.type,
+                                label: text,
+                            },
+                        };
+
+                        if (drawingTimeframe) {
+                            markDrawing.timeframe = drawingTimeframe;
+                        }
+
+                        drawings.push(markDrawing);
+                        drawingKinds.push('mark');
+                    }
+
                     swings.push({
                         type: level.type,
                         name: meta.name || level.type,
-                        side: meta.side || (String(level.type).endsWith('H') ? 'high' : 'low'),
+                        side,
                         price: Number(level.price),
                         swing_time: Math.round(Number(level.time)),
                         swing_time_utc: this.formatAiUtcTime(level.time),
@@ -2114,6 +2268,10 @@ export class MagicPromptBox {
                         mitigation_time: mitigationTime,
                         mitigation_time_utc: this.formatAiUtcTime(mitigationTime),
                         label: text,
+                        marked: cfg.mark,
+                        lined: cfg.line,
+                        drawing_kinds: drawingKinds,
+                        color,
                     });
                 }
 
@@ -2125,6 +2283,13 @@ export class MagicPromptBox {
                     algorithm: 'chart-levels',
                     kind,
                     types,
+                    configured_out_types: configuredOutTypes,
+                    customization_applied: {
+                        greyUsed,
+                        showUsed,
+                        usedColor,
+                        usedLabel,
+                    },
                     include_broken: includeBroken,
                     source_timeframe: sourceTimeframe,
                     chart_timeframe: String(this.workspace?.timeframeToken || this.workspace?.timeframe || '') || null,
@@ -2134,7 +2299,7 @@ export class MagicPromptBox {
                     found: swings.length,
                     swings,
                     ...plotted,
-                    ...(swings.length === 0 ? { note: `No ${types.join('/')} levels found in ${candles.length} ${sourceTimeframe || 'loaded'} candles (chart Levels algorithm). Available types: ${Object.keys(levelCounts).join(', ') || 'none'}; try the matching types or include_broken:true.` } : {}),
+                    ...(swings.length === 0 ? { note: types.length === 0 ? `Requested types (${requestedTypes.join('/')}) are disabled in the saved Levels customization (mark and line both off).` : `No ${types.join('/')} levels found in ${candles.length} ${sourceTimeframe || 'loaded'} candles (chart Levels algorithm). Available types: ${Object.keys(levelCounts).join(', ') || 'none'}; try the matching types or include_broken:true.` } : {}),
                 };
             }
 

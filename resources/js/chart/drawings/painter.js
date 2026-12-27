@@ -1172,7 +1172,9 @@ function paintFvgZone(ctx, drawing, points, env, lineWidth, fill, state) {
 
     if (width >= 0.5 && height >= 0.5) {
         if (fill) {
-            ctx.fillStyle = hexToRgba(color, 0.14);
+            const rawOpacity = Number(drawing.settings?.fillOpacity);
+            const fillAlpha = (Number.isFinite(rawOpacity) ? Math.min(60, Math.max(4, rawOpacity)) : 14) / 100;
+            ctx.fillStyle = hexToRgba(color, fillAlpha);
             ctx.fillRect(left, top, width, height);
         }
 
@@ -1188,6 +1190,19 @@ function paintFvgZone(ctx, drawing, points, env, lineWidth, fill, state) {
         ctx.moveTo(left, bottom - 0.5);
         ctx.lineTo(right, bottom - 0.5);
         ctx.stroke();
+
+        if (drawing.settings?.midline === true) {
+            const midY = (top + bottom) / 2;
+            ctx.save();
+            ctx.setLineDash([4, 4]);
+            ctx.strokeStyle = hexToRgba(color, 0.7);
+            ctx.lineWidth = 1;
+            ctx.beginPath();
+            ctx.moveTo(left, midY);
+            ctx.lineTo(right, midY);
+            ctx.stroke();
+            ctx.restore();
+        }
     }
 
     const label = fvgLabelLayout(ctx, drawing, points, env);

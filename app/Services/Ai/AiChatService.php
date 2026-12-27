@@ -128,7 +128,7 @@ class AiChatService
         $tools = $this->toolDefinitionsFor($conversation, $prompt);
 
         $messages = [
-            ['role' => 'system', 'content' => $this->systemPrompt($context, $candles, $conversation->user, $tools !== [])],
+            ['role' => 'system', 'content' => $this->systemPrompt($context, $candles, $conversation->user, true)],
         ];
 
         $historyLimit = max(1, (int) config('ai.chat.history_messages', 8));
@@ -464,19 +464,9 @@ class AiChatService
      */
     public function toolDefinitionsFor(AiConversation $conversation, string $prompt = ''): array
     {
-        $text = trim($prompt);
-
-        if ($text === '') {
-            $text = (string) (AiMessage::query()
-                ->where('ai_conversation_id', $conversation->id)
-                ->where('role', 'user')
-                ->orderByDesc('id')
-                ->value('content') ?? '');
-        }
-
         $user = $conversation->user;
 
-        return AiToolCatalog::definitionsForPrompt($text, $user ? $user->allowedFeatures() : null);
+        return AiToolCatalog::definitionsForFeatures($user ? $user->allowedFeatures() : null);
     }
 
     /**
@@ -637,9 +627,9 @@ class AiChatService
     public function streamReply(AiConversation $conversation, AiConfig $config, array $messages, callable $emit, ?array $tools = null): array
     {
         $tools ??= $this->toolDefinitionsFor($conversation);
-        $modeMaxTokens = $tools === []
-            ? (int) config('ai.chat.max_tokens_chat', 2000)
-            : (int) config('ai.chat.max_tokens_action', 4096);
+        $modeMaxTokens = $this->wantsActionBudget($conversation)
+            ? (int) config('ai.chat.max_tokens_action', 4096)
+            : (int) config('ai.chat.max_tokens_chat', 2000);
 
         if ($modeMaxTokens > 0 && $config->maxTokens > $modeMaxTokens) {
             $config = $config->withMaxTokens($modeMaxTokens);
@@ -652,6 +642,22 @@ class AiChatService
             fn (string $text) => $emit('reasoning', ['text' => $text]) !== false,
             $tools,
         );
+    }
+
+    protected function wantsActionBudget(AiConversation $conversation): bool
+    {
+        $prompt = (string) (AiMessage::query()
+            ->where('ai_conversation_id', $conversation->id)
+            ->where('role', 'user')
+            ->orderByDesc('id')
+            ->value('content') ?? '');
+
+        if ($prompt === '') {
+            return false;
+        }
+
+        return preg_match('/\b(?:draw|plot|mark|scan|delete|remove|clear|update|change|set|switch|select|focus|undo|redo|replay|enable|disable|show|hide|toggle|clean|reset|configure|move|resize|recolor|rename|annotate|highlight|add|create)\b/iu', $prompt) === 1
+            || preg_match('/(?:karo|kro|banao|bana\s*do|badlo|badal\s*do|hatao|dikhao|chhupao|band|lagao|laga\s*do|kholo|undo|redo|mark|plot|scan|draw|set|switch|change|clear|clean)/iu', $prompt) === 1;
     }
 
     /**

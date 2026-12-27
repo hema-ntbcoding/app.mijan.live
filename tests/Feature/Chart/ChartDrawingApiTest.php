@@ -852,4 +852,77 @@ class ChartDrawingApiTest extends TestCase
             ->assertStatus(422)
             ->assertJsonValidationErrors('drawings');
     }
+
+    public function test_all_14_drawing_tools_accept_full_customization_settings_and_updates_preserve_them(): void
+    {
+        $p1 = ['time' => 1766610000, 'price' => 100.5];
+        $p2 = ['time' => 1766610600, 'price' => 112.25];
+        $p3 = ['time' => 1766611200, 'price' => 94.75];
+
+        $drawings = [
+            ['tool' => 'trend_line', 'points' => [$p1, $p2], 'settings' => ['color' => '#112233', 'width' => 4, 'locked' => true]],
+            ['tool' => 'horizontal_line', 'points' => [$p1], 'settings' => ['color' => '#223344', 'width' => 3, 'text' => 'My custom level text', 'textAlign' => 'left']],
+            ['tool' => 'vertical_line', 'points' => [$p1], 'settings' => ['color' => '#334455', 'width' => 2, 'text' => 'Session open', 'textAlign' => 'center']],
+            ['tool' => 'price_range', 'points' => [$p1, $p2], 'settings' => ['color' => '#445566', 'width' => 2, 'fill' => true, 'autoColor' => false, 'showDiagonal' => false, 'showLabel' => true, 'labelPosition' => 'inside', 'label' => 'Custom range', 'showPercent' => false, 'showPoints' => false, 'showPriceDiff' => false, 'showBars' => false, 'showDuration' => false]],
+            ['tool' => 'long_position', 'points' => [$p1, $p2, $p3], 'settings' => ['color' => '#10b981', 'qty' => 0.05, 'leverage' => 200, 'amount' => 500, 'slMode' => 'percent', 'tpMode' => 'amount', 'showLabels' => false, 'showAxisLabels' => false]],
+            ['tool' => 'short_position', 'points' => [$p1, $p2, $p3], 'settings' => ['qty' => 0.02, 'leverage' => 50, 'slMode' => 'points', 'tpMode' => 'percent', 'showLabels' => true, 'showAxisLabels' => true]],
+            ['tool' => 'fib_retracement', 'points' => [$p1, $p2], 'settings' => ['color' => '#f59e0b', 'width' => 2, 'fill' => false, 'fibLevels' => [0, 0.5, 1, 1.618]]],
+            ['tool' => 'rectangle', 'points' => [$p1, $p2], 'settings' => ['color' => '#3b82f6', 'width' => 3, 'fill' => false, 'extendLeft' => true, 'extendRight' => false, 'showPriceLabels' => false]],
+            ['tool' => 'circle', 'points' => [$p1, $p2], 'settings' => ['color' => '#a855f7', 'width' => 2, 'fill' => true]],
+            ['tool' => 'brush', 'points' => [$p1, $p2, $p3], 'settings' => ['color' => '#0f172a', 'width' => 3]],
+            ['tool' => 'pin_point', 'points' => [$p1], 'settings' => ['color' => '#0891b2', 'width' => 2, 'text' => 'Pin custom text', 'textAlign' => 'center', 'showPrice' => false, 'showDate' => true, 'showTime' => false, 'labelBg' => '#123456', 'labelPosition' => 'left', 'showHLine' => true, 'showVLine' => true, 'hLineColor' => '#abcdef', 'vLineColor' => '#fedcba']],
+            ['tool' => 'fvg_zone', 'points' => [$p1, $p2], 'settings' => ['color' => '#dc3232', 'width' => 1, 'fill' => true, 'direction' => 'bearish', 'label' => 'Custom FVG label', 'extendRight' => false, 'fillOpacity' => 42, 'midline' => true]],
+            ['tool' => 'candle_marker', 'points' => [$p1], 'settings' => ['color' => '#f59e0b', 'width' => 1, 'direction' => 'neutral', 'pattern' => 'my_pattern', 'label' => 'Custom Pattern']],
+            ['tool' => 'text', 'points' => [$p1], 'settings' => ['color' => '#2563eb', 'fontSize' => 28, 'text' => 'My custom note that can be long enough']],
+        ];
+
+        $created = $this->actingAs($this->trader)
+            ->postJson(route('chart.data.drawings.batch.store'), [
+                'instrument_key' => 'symbol:2',
+                'source' => 'ai',
+                'drawings' => $drawings,
+            ])
+            ->assertCreated()
+            ->assertJsonCount(14, 'drawings');
+
+        $byTool = collect($created->json('drawings'))->keyBy('tool');
+
+        $this->assertSame(4, $byTool['trend_line']['settings']['width']);
+        $this->assertTrue($byTool['trend_line']['settings']['locked']);
+        $this->assertSame('My custom level text', $byTool['horizontal_line']['settings']['text']);
+        $this->assertSame('left', $byTool['horizontal_line']['settings']['textAlign']);
+        $this->assertSame('inside', $byTool['price_range']['settings']['labelPosition']);
+        $this->assertSame('Custom range', $byTool['price_range']['settings']['label']);
+        $this->assertFalse($byTool['price_range']['settings']['autoColor']);
+        $this->assertEqualsWithDelta(200.0, (float) $byTool['long_position']['settings']['leverage'], 0.0001);
+        $this->assertSame('amount', $byTool['long_position']['settings']['tpMode']);
+        $this->assertFalse($byTool['long_position']['settings']['showAxisLabels']);
+        $this->assertSame([0.0, 0.5, 1.0, 1.618], array_map('floatval', $byTool['fib_retracement']['settings']['fibLevels']));
+        $this->assertFalse($byTool['rectangle']['settings']['extendRight']);
+        $this->assertTrue($byTool['rectangle']['settings']['extendLeft']);
+        $this->assertFalse($byTool['rectangle']['settings']['showPriceLabels']);
+        $this->assertTrue($byTool['circle']['settings']['fill']);
+        $this->assertCount(3, $byTool['brush']['points']);
+        $this->assertSame('#123456', $byTool['pin_point']['settings']['labelBg']);
+        $this->assertSame('left', $byTool['pin_point']['settings']['labelPosition']);
+        $this->assertTrue($byTool['pin_point']['settings']['showHLine']);
+        $this->assertTrue($byTool['pin_point']['settings']['showVLine']);
+        $this->assertSame('#fedcba', $byTool['pin_point']['settings']['vLineColor']);
+        $this->assertFalse($byTool['fvg_zone']['settings']['extendRight']);
+        $this->assertTrue($byTool['fvg_zone']['settings']['midline']);
+        $this->assertEqualsWithDelta(42.0, (float) $byTool['fvg_zone']['settings']['fillOpacity'], 0.01);
+        $this->assertSame('my_pattern', $byTool['candle_marker']['settings']['pattern']);
+        $this->assertSame(28, $byTool['text']['settings']['fontSize']);
+        $this->assertSame('My custom note that can be long enough', $byTool['text']['settings']['text']);
+
+        $fvgId = $byTool['fvg_zone']['id'];
+
+        $this->actingAs($this->trader)
+            ->putJson(route('chart.data.drawings.update', $fvgId), ['settings' => ['color' => '#000000']])
+            ->assertOk()
+            ->assertJsonPath('drawing.settings.color', '#000000')
+            ->assertJsonPath('drawing.settings.extendRight', false)
+            ->assertJsonPath('drawing.settings.midline', true)
+            ->assertJsonPath('drawing.settings.fillOpacity', 42);
+    }
 }

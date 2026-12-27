@@ -28,7 +28,7 @@ class AiToolCatalog
                 'type' => 'function',
                 'function' => [
                     'name' => 'create_drawings',
-                    'description' => 'Plot one or more markings on the user chart as a single undoable group. Use built-in tools first. Common tools: fvg_zone (2 anchors = opposite corners of the exact imbalance gap: bearish [{time:candle1.time, price:candle1.low}, {time:candle3.time, price:candle3.high}], bullish [{time:candle1.time, price:candle1.high}, {time:candle3.time, price:candle3.low}]; settings.direction bullish|bearish, settings.label), candle_marker (1 anchor at candle time + price; settings.direction bullish|bearish|neutral, settings.pattern, settings.label), horizontal_line (1 anchor; settings.text optional label), trend_line (2 anchors), rectangle (2 anchors; settings.fill, extendLeft, extendRight), long_position and short_position (3 anchors: entry, target, stop), fib_retracement (2 anchors), pin_point or text (1 anchor), circle (2 anchors), vertical_line (1 anchor), brush (2+ anchors). Anchor times MUST be unix timestamps in seconds from the snapshot candles (time_epoch). Anchor prices MUST be realistic numeric prices from the snapshot near the requested levels. Optional style settings: color "#rrggbb", width 1-4, fill true|false. ALWAYS keep AI labels/text very short and compact (max ~22 chars, e.g. "STH 3662.637", "FVG 15m 3635.745-3633.524", "Bull Engulf") — never write long sentences, dates/times or repeated words in drawing labels. ALWAYS set settings.extendRight:true for horizontal_line, rectangle and fvg_zone so every AI marking extends to the right edge of the chart.',
+                    'description' => 'Plot one or more markings on the user chart as a single undoable group. Supports ALL 14 built-in drawing tools with their full customization settings: trend_line, horizontal_line, vertical_line, price_range, long_position, short_position, fib_retracement, rectangle, circle (ellipse), brush (pencil), pin_point, fvg_zone, candle_marker, text. Use built-in tools first. Common tools: fvg_zone (2 anchors = opposite corners of the exact imbalance gap: bearish [{time:candle1.time, price:candle1.low}, {time:candle3.time, price:candle3.high}], bullish [{time:candle1.time, price:candle1.high}, {time:candle3.time, price:candle3.low}]; settings.direction bullish|bearish, settings.label, settings.fill, settings.color, settings.width, settings.extendRight, settings.fillOpacity, settings.midline), candle_marker (1 anchor at candle time + price; settings.direction bullish|bearish|neutral, settings.pattern, settings.label, settings.color, settings.width), horizontal_line / vertical_line (1 anchor; settings.text, settings.textAlign left|center|right, settings.color, settings.width), trend_line (2 anchors; color, width), rectangle (2 anchors; settings.fill, extendLeft, extendRight, showPriceLabels, color, width), circle (2 anchors; color, width, fill), long_position and short_position (3 anchors: entry, target, stop; settings.qty, leverage, amount, slMode points|percent|amount, tpMode, showLabels, showAxisLabels, color), fib_retracement (2 anchors; settings.fibLevels custom ratios array 1-24 values, fill, color), price_range (2 anchors; settings.autoColor, showDiagonal, showLabel, labelPosition top|inside|bottom, label, showPercent, showPoints, showPriceDiff, showBars, showDuration, fill, color, width), pin_point (1 anchor; settings.text, textAlign, showPrice, showDate, showTime, labelBg, labelPosition top|right|bottom|left, showHLine, showVLine, hLineColor, vLineColor, color, width), text (1 anchor; settings.text required 1-200 chars, fontSize 10-32, color), brush (2-400 anchors; color, width). Anchor times MUST be unix timestamps in seconds from the snapshot candles (time_epoch). Anchor prices MUST be realistic numeric prices from the snapshot near the requested levels. Optional top-level label (max 120 chars) is drawing metadata. Keep AI-generated marking labels/text compact (max ~22 chars, e.g. "STH 3662.637", "FVG 15m 3635.745-3633.524", "Bull Engulf"), but preserve exact user-provided text/labels and custom settings. Do not force extendRight:true when the user explicitly asks false or wants an existing/custom style copied; when unspecified, default extendRight true for horizontal_line, rectangle and fvg_zone so AI markings extend right.',
                     'parameters' => [
                         'type' => 'object',
                         'properties' => [
@@ -61,7 +61,7 @@ class AiToolCatalog
                                         'points' => [
                                             'type' => 'array',
                                             'minItems' => 1,
-                                            'maxItems' => 16,
+                                            'maxItems' => 400,
                                             'items' => [
                                                 'type' => 'object',
                                                 'properties' => [
@@ -95,7 +95,7 @@ class AiToolCatalog
                 'type' => 'function',
                 'function' => [
                     'name' => 'update_drawing',
-                    'description' => 'Modify an existing drawing: move or resize anchors (patch.points), change colors/styles/options (patch.settings, merged with existing settings), rename its label (patch.label) or timeframe. Identify it with id from get_drawings or the snapshot, or omit id and use target "latest" (newest drawing) or "latest_ai" (newest AI-created drawing). Keep labels/text short and compact (max ~22 chars); keep settings.extendRight:true on horizontal_line, rectangle and fvg_zone.',
+                    'description' => 'Modify any existing drawing of any built-in tool: move or resize anchors (patch.points), change colors/styles/options (patch.settings, merged with existing settings), rename its label (patch.label, max 120 chars) or timeframe. Any setting supported by that tool can be updated (color, width, fill, text, textAlign, fontSize, extendLeft/extendRight, showPriceLabels, fibLevels, qty/leverage/amount/slMode/tpMode/showLabels/showAxisLabels, range flags, pin flags/colors/position, fvg/blocks direction/label/fillOpacity/midline, candle marker direction/pattern/label, locked). Identify it with id from get_drawings or the snapshot, or omit id and use target "latest" (newest drawing) or "latest_ai" (newest AI-created drawing). Keep AI-generated labels compact, preserve exact user-requested text/settings, and never force extendRight back to true if the user asks false or the existing drawing uses false.',
                     'parameters' => [
                         'type' => 'object',
                         'properties' => [
@@ -147,7 +147,7 @@ class AiToolCatalog
                 'type' => 'function',
                 'function' => [
                     'name' => 'scan_fvgs',
-                    'description' => 'Deterministically detect Fair Value Gaps / imbalances using the EXACT MQL-parity chart FVG algorithm (same as the chart FVG overlay: 3-candle BISI/SIBI, Volume Imbalance, ray-traced mitigation, inversion IFVG support/resistance flip and 50% CE) over the currently loaded chart candles or the exact 300-candle server window for source_timeframe. ALWAYS use this tool for FVG/imbalance scan or marking requests — never scan candles mentally and never invent gap coordinates; returned top/bottom/MID/time/type values are exact chart values. Default view matches chart overlay defaults: standard FVG_BULL/FVG_BEAR + inversion IFVG_BULL/IFVG_BEAR; VOL_IMB is opt-in via types. By default it includes mitigated/used zones too (used standard FVG grey); set unused_only:true only when the user asks for unused/unmitigated FVGs, which skips mitigated zones and already-marked overlapping zones. Supports multi-timeframe scanning: pass source_timeframe (e.g. "10m", "5m", "15m", "1h") to scan that timeframe while the chart stays on its current timeframe. count accepts up to 50 and MUST equal the number the user asked for (e.g. user asks 10 FVG → count:10). When plot=true it directly draws the selected zones as fvg_zone drawings with exact coordinates, compact labels and extendRight:true (visible on the current chart) and returns the created drawing ids — do not call create_drawings again for the same zones. Requires FVG feature permission for this account; if the feature is blocked the tool returns a permission error — refuse that request honestly and never draw FVG manually.',
+                    'description' => 'Deterministically detect Fair Value Gaps / imbalances using the EXACT MQL-parity chart FVG algorithm (same as the chart FVG overlay: 3-candle BISI/SIBI, Volume Imbalance, ray-traced mitigation, inversion IFVG support/resistance flip and 50% CE) over the currently loaded chart candles or the exact 300-candle server window for source_timeframe. ALWAYS use this tool for FVG/imbalance scan or marking requests — never scan candles mentally and never invent gap coordinates; returned top/bottom/MID/time/type values are exact chart values. When types is omitted it uses the account\'s saved FVG customization visible types (chart default: standard FVG_BULL/FVG_BEAR + inversion IFVG_BULL/IFVG_BEAR; VOL_IMB opt-in); plotted drawings follow the saved FVG customization (type colors/labels, grey used styling, showUsed/unmitigatedOnly, fillOpacity and midline). By default it includes mitigated/used zones too unless the saved customization hides used zones; set unused_only:true only when the user asks for unused/unmitigated FVGs, which skips mitigated zones and already-marked overlapping zones. Supports multi-timeframe scanning: pass source_timeframe (e.g. "10m", "5m", "15m", "1h") to scan that timeframe while the chart stays on its current timeframe. count accepts up to 50 and MUST equal the number the user asked for (e.g. user asks 10 FVG → count:10). When plot=true it directly draws the selected zones as fvg_zone drawings with exact coordinates, compact labels and extendRight:true (visible on the current chart) and returns the created drawing ids — do not call create_drawings again for the same zones. Requires FVG feature permission for this account; if the feature is blocked the tool returns a permission error — refuse that request honestly and never draw FVG manually.',
                     'parameters' => [
                         'type' => 'object',
                         'properties' => [
@@ -167,7 +167,7 @@ class AiToolCatalog
                 'type' => 'function',
                 'function' => [
                     'name' => 'scan_blocks',
-                    'description' => 'Deterministically detect institutional blocks using the EXACT MQL-parity chart Blocks algorithm (same as the chart Blocks overlay: validated Order Blocks OB_BULL/OB_BEAR, breaker inversions BREAKER_BULL/BREAKER_BEAR, rejection wick blocks REJECT_BULL/REJECT_BEAR, ray-traced mitigation and 50% mean threshold) over the currently loaded chart candles or the exact 300-candle server window for source_timeframe. ALWAYS use this tool for blocks / order block / breaker block / rejection block marking requests — never invent block coordinates; returned top/bottom/mid/time/type values are exact chart values. Default view matches chart overlay defaults: OB + Breaker types; REJECT types are opt-in via types. By default includes mitigated/used zones too (used standard blocks grey); set unused_only:true only when the user asks for unmitigated/open blocks. Supports multi-timeframe via source_timeframe while the chart stays on its current timeframe. count accepts up to 50 and should equal the requested number. When plot=true it draws exact zones as fvg_zone drawings with compact labels and extendRight:true and returns created drawing ids — do not redraw them. Requires Blocks feature permission for this account; if the feature is blocked the tool returns a permission error — refuse that request honestly and never draw blocks manually.',
+                    'description' => 'Deterministically detect institutional blocks using the EXACT MQL-parity chart Blocks algorithm (same as the chart Blocks overlay: validated Order Blocks OB_BULL/OB_BEAR, breaker inversions BREAKER_BULL/BREAKER_BEAR, rejection wick blocks REJECT_BULL/REJECT_BEAR, ray-traced mitigation and 50% mean threshold) over the currently loaded chart candles or the exact 300-candle server window for source_timeframe. ALWAYS use this tool for blocks / order block / breaker block / rejection block marking requests — never invent block coordinates; returned top/bottom/mid/time/type values are exact chart values. When types is omitted it uses the account\'s saved Blocks customization visible types (chart default: OB + Breaker; REJECT opt-in); plotted drawings follow the saved Blocks customization (type colors/labels, grey used styling, showUsed/unmitigatedOnly, fillOpacity and midline). By default it includes mitigated/used zones too unless the saved customization hides used zones; set unused_only:true only when the user asks for unmitigated/open blocks. Supports multi-timeframe via source_timeframe while the chart stays on its current timeframe. count accepts up to 50 and should equal the requested number. When plot=true it draws exact zones as fvg_zone drawings with compact labels and extendRight:true and returns created drawing ids — do not redraw them. Requires Blocks feature permission for this account; if the feature is blocked the tool returns a permission error — refuse that request honestly and never draw blocks manually.',
                     'parameters' => [
                         'type' => 'object',
                         'properties' => [
@@ -187,7 +187,7 @@ class AiToolCatalog
                 'type' => 'function',
                 'function' => [
                     'name' => 'scan_swings',
-                    'description' => 'Deterministically detect SMC swing levels using the EXACT chart Levels algorithm (same MQL-parity engine as the chart Levels overlay: raw fractals → strict high/low alternation → STH/STL → ITH/ITL promotion → LTH/LTL macro promotion, plus mitigation time and broken/used status) over the currently loaded chart candles or the exact 300-candle server window for source_timeframe. ALWAYS use this tool for STH/STL/ITH/ITL/LTH/LTL/swing-high/swing-low requests AND for generic "Levels" / "chart Levels" / "<timeframe> ke levels mark karo" requests (the chart Levels indicator) — never guess from raw candles; returned type, price, time and broken status are exact chart Levels values. kind high defaults to STH only, low to STL only, both to STH+STL; pass types explicitly for promoted tiers or all Levels types (e.g. ["STH","STL","ITH","ITL","LTH","LTL"]; for generic "Levels mark karo" use all six). Supports multi-timeframe scanning via source_timeframe (e.g. "1h", "4h", "15m", "1D") while the chart stays on its current timeframe. count accepts up to 50 per side and should equal the requested number. When plot=true it directly draws horizontal lines at the exact levels with compact type+price labels and extendRight:true (visible on the current chart) and returns created drawings — do not redraw manually. Requires Levels feature permission for this account; if the feature is blocked the tool returns a permission error — refuse that request honestly and never draw these levels manually.',
+                    'description' => 'Deterministically detect SMC swing levels using the EXACT chart Levels algorithm (same MQL-parity engine as the chart Levels overlay: raw fractals → strict high/low alternation → STH/STL → ITH/ITL promotion → LTH/LTL macro promotion, plus mitigation time and broken/used status) over the currently loaded chart candles or the exact 300-candle server window for source_timeframe. ALWAYS use this tool for STH/STL/ITH/ITL/LTH/LTL/swing-high/swing-low requests AND for generic "Levels" / "chart Levels" / "<timeframe> ke levels mark karo" requests (the chart Levels indicator) — never guess from raw candles; returned type, price, time and broken status are exact chart Levels values. kind high defaults to STH only, low to STL only, both to STH+STL; pass types explicitly for promoted tiers or all Levels types (e.g. ["STH","STL","ITH","ITL","LTH","LTL"]; for generic "Levels mark karo" use all six). Plotted output always follows the account\'s saved Levels customization: types with mark and/or line disabled are skipped as configured, mark creates candle_marker dots/labels, line creates horizontal_line levels, and custom type colors/labels plus greyUsed/showUsed/usedColor/usedLabel are applied automatically. Supports multi-timeframe scanning via source_timeframe (e.g. "1h", "4h", "15m", "1D") while the chart stays on its current timeframe. count accepts up to 50 per side and should equal the requested number. When plot=true it directly draws horizontal lines at the exact levels with compact type+price labels and extendRight:true (visible on the current chart) and returns created drawings — do not redraw manually. Requires Levels feature permission for this account; if the feature is blocked the tool returns a permission error — refuse that request honestly and never draw these levels manually.',
                     'parameters' => [
                         'type' => 'object',
                         'properties' => [
@@ -392,127 +392,14 @@ class AiToolCatalog
     }
 
     /**
-     * Return only the tools plausibly needed for the user's prompt. Normal analysis
-     * chats get no tool schemas (and no tool guide), which keeps the prompt small.
+     * Stable full tool set for the account's feature permissions. Every allowed tool
+     * is always present (no prompt-keyword filtering) so the bot never misses a
+     * feature and the provider prompt prefix stays cache-friendly.
      *
      * @return array<int, array<string, mixed>>
      */
-    public static function definitionsForPrompt(string $prompt, ?array $allowedFeatures = null): array
+    public static function definitionsForFeatures(?array $allowedFeatures = null): array
     {
-        $text = mb_strtolower(trim($prompt));
-
-        if ($text === '') {
-            return [];
-        }
-
-        $wanted = [];
-
-        $wantsDelete = preg_match('/(?:\bdelete\b|\bremove\b|\bclear\b|\bhat(?:a|ao|ado|o|na)?\b|\bmita(?:o|do|na)?\b|\berase\b|\bsaaf\b)/u', $text) === 1;
-        $wantsUpdate = preg_match('/(?:\bupdate\b|\bmodify\b|\bedit\b|\bchange\b|\brecolou?r\b|\bmove\b|\bresize\b|\brename\b|\bbad(?:a)?l(?:o|na|do)?\b|\bcolou?r\b)/u', $text) === 1;
-        $wantsCreate = preg_match('/(?:\bdraw\b|\bplot\b|\bmark\b|\bcreate\b|\badd\b|\bbana(?:o|do|na)?\b|\blaga(?:o|do|na)?\b|\blagado\b|\bpoint\b|\bannotate\b|\bhighlight\b)/u', $text) === 1;
-
-        if ($wantsCreate
-            && preg_match('/(?:\btime\s?frame\b|\btf\b|\b(?:minute|minutes|hour|hours|day|days|week|weeks|month|months|year|years)\b)/u', $text) === 1
-            && preg_match('/(?:\bdraw\b|\bplot\b|\bmark\b|\blaga(?:o|do|na)?\b|\blagado\b|\bpoint\b|\bannotate\b|\bhighlight\b)/u', $text) !== 1) {
-            $wantsCreate = false;
-        }
-        $mentionsDrawings = preg_match('/(?:\bdrawings?\b|\bmarkings?\b|\bshapes?\b|\bnotes?\b)/u', $text) === 1;
-        $wantsList = $mentionsDrawings && preg_match('/(?:\bget\b|\blist\b|\bshow\b|\bdikha(?:o)?\b|\bwhat\b|\bkitne?\b|\bsee\b|\bhai\b)/u', $text) === 1;
-
-        if ($wantsDelete) {
-            $wanted[] = 'get_drawings';
-            $wanted[] = 'delete_drawings';
-        }
-
-        if ($wantsUpdate) {
-            $wanted[] = 'get_drawings';
-            $wanted[] = 'update_drawing';
-        }
-
-        if ($wantsList) {
-            $wanted[] = 'get_drawings';
-        }
-
-        if ($wantsCreate) {
-            $wanted[] = 'create_drawings';
-        }
-
-        $scanMatchers = [
-            'scan_fvgs' => '/(?:\bfvg\b|\bfair value gap\b|\bimbalance\b|\bimbalanc\w*\b|\bgap\b)/u',
-            'scan_blocks' => '/(?:\bblocks?\b|\border blocks?\b|\bbreaker blocks?\b|\brejection blocks?\b|\bob\b|\bbb\b|\brb\b)/u',
-            'scan_swings' => '/(?:\bsth\b|\bstl\b|\bith\b|\bitl\b|\blth\b|\bltl\b|\bswings?\b|\bhigher high\b|\blower low\b|\bpivot\b|\bfractal\b|\blevels?\b)/u',
-            'scan_levels' => '/(?:\bsupport\b|\bresistance\b|\bs\/r\b|\bkey levels?\b|\blevels?\b)/u',
-            'scan_candle_patterns' => '/(?:\bengulf\w*\b|\bhammer\b|\bshooting star\b|\bdoji\b|\bcandle patterns?\b|\bcandlestick\b|\bpatterns?\b)/u',
-        ];
-
-        $scanWanted = false;
-
-        foreach ($scanMatchers as $tool => $pattern) {
-            if (preg_match($pattern, $text) === 1) {
-                $wanted[] = $tool;
-                $scanWanted = true;
-            }
-        }
-
-        $mentionsTimeframe = preg_match('/(?:\btime\s?frame\b|\btf\b|\b(?:minute|minutes|min|mins|hour|hours|hr|hrs|day|days|daily|week|weeks|weekly|month|months|monthly|year|years|yearly)\s+(?:chart|timeframe)\b|\b(?:chart|tf)\s+(?:ko\s+)?(?:change|switch|set|badal|badlo|karo)\b|(?<![\w])\d{1,4}\s*(?:m|min|mins|minute|minutes|h|hr|hrs|hour|hours|d|day|days|w|wk|weeks?|month|months|y|yr|years?)(?![\w]))/u', $text) === 1;
-        $wantsTimeframeControl = preg_match('/(?:\bswitch\b|\bchange\b|\bset\b|\bbadal\b|\bbadlo\b|\bkhol\b|\bkholo\b|\ble\s*jao\b|\bpe\s*le\s*jao\b|\bchart\s+karo\b|\btime\s?frame\s+(?:pe\s+)?(?:karo|set\s+karo)\b)/u', $text) === 1;
-        $isMarkingWorkflow = $wantsCreate || $scanWanted;
-        $wantsCustomTimeframe = $mentionsTimeframe && preg_match('/(?:\bcustom\b|\bapna\b|\bapni\b|\bcustomi[sz]ed\b|\bsave\b|\bcreate\b|\bnew\b|\bnaya\b|\bnayi\b|\bbana(?:o|do|na)?\b|\bbanao\b)/u', $text) === 1;
-        $instrumentVerb = preg_match('/(?:\bswitch\b|\bchange\b|\bset\b|\bselect\b|\bopen\b|\bload\b|\bkhol\b|\bkholo\b|\bbadal\b|\bbadlo\b|\ble\s*jao\b|\bpe\s*jao\b|\bpar\s*jao\b|\bpe\s*le\s*jao\b|\bwapas\b|\bback\b|\breturn\b)/u', $text) === 1;
-        $instrumentNoun = preg_match('/(?:\b(?:instrument|symbol|pair|asset|stock|coin|market)\b|\bchart\b|\b[a-z0-9]{2,}(?:usd|usdt|usdc|inr|eur|gbp|jpy|btc|eth)\b|\b(?:xauusd|nifty|banknifty|sensex|nasdaq|dow|spx|sbin|reliance|gold|silver|crude|oil|solana|doge|ripple)\b)/u', $text) === 1;
-        $mentionsInstrument = $instrumentVerb && $instrumentNoun;
-        $mentionsIndicator = preg_match('/(?:\blevels?\b|\bindicators?\b|\boverlays?\b|\bfvg\b|\bfair value gap\b|\bimbalanc\w*\b|\bblocks?\b|\border blocks?\b|\bbreaker blocks?\b|\brejection blocks?\b|\bvol(?:ume)?\s*imbalance\b)/u', $text) === 1;
-        $wantsIndicatorAction = preg_match('/(?:\bon\b|\boff\b|\benable\b|\bdisable\b|\benabled\b|\bdisabled\b|\bshow\b|\bhide\b|\btoggle\b|\bdikha(?:o|do|na)?\b|\bchhupa(?:o|do|na)?\b|\bband\b|\bbandh\b|\bkhol\b|\bkholo\b|\bchalu\b|\bhata(?:o|do|na)?\b|\bremove\b|\bclear\b|\bconfigure\b|\bconfig\b|\bsettings?\b|\bcolou?r\b|\blabel\b|\bfilter\b|\bopacity\b|\bmidline\b|\bunmitigated\b|\bused\b|\bsirf\b|\bonly\b|\breset\b|\bset\b)/u', $text) === 1;
-        $wantsOverlayClean = preg_match('/(?:\bclean\b|\bsaaf\b|\bsafai\b|\boverlays?\b.*\b(?:off|band|bandh|hata(?:o|do|na)?|hide|chhupa(?:o|do)?|disable|clear|clean)\b|\b(?:off|band|bandh|hata(?:o|do|na)?|hide|chhupa(?:o|do)?|disable|clear|clean)\b.*\b(?:overlays?|indicators?|sab)\b|\bsab\s+(?:band|off|hata(?:o|do|na)?|chhupa(?:o|do)?)\b|\bsirf\s+(?:candles?|price\s*action)\b|\b(?:candles?|price\s*action)\s+only\b|\bprice\s*action\s+dikha(?:o|do)?\b)/u', $text) === 1;
-        $wantsIndicatorConfig = ($mentionsIndicator && $wantsIndicatorAction) || $wantsOverlayClean;
-        $wantsReplay = preg_match('/(?:\breplay\b|\brewind\b|\bbar[\s-]by[\s-]bar\b|\bcandle[\s-]by[\s-]candle\b)/u', $text) === 1;
-        $wantsView = preg_match('/(?:\bview\s*mode\b|\bauto\s*mode\b|\bfree\s*mode\b|\bauto\s*scale\b|\bjump\s+to\s+latest\b|\bgo\s+to\s+latest\b|\b(?:jump|go|le\s*jao|pe\s*jao|par\s*jao)\b.*\blatest\b|\b(?:volume|ohlc|legend)\b.*\b(?:show|hide|on|off|enable|disable|toggle|dikha(?:o|do)?|chhupa(?:o|do)?|band|chalu|khol|kholo|hatao)\b|\b(?:show|hide|on|off|enable|disable|toggle|dikha(?:o|do)?|chhupa(?:o|do)?|band|chalu|khol|kholo|hatao)\b.*\b(?:volume|ohlc|legend)\b)/u', $text) === 1;
-        $wantsDrawingHistory = preg_match('/(?:\bundo\b|\bredo\b|\bctrl\s*\+\s*z\b|\bwapas\s+lao\b|\brestore\b.*\bdrawing\b|\bdrawing\b.*\brestore\b)/u', $text) === 1;
-        $wantsFocusDrawing = preg_match('/(?:\b(?:focus|center|centre|zoom|select)\b.*\b(?:drawings?|markings?|shapes?)\b|\b(?:drawings?|markings?|shapes?)\b.*\b(?:focus|center|centre|zoom|select)\b|\bhighlight\b.*\b(?:drawings?|markings?)\b|\b(?:drawings?|markings?)\b.*\bhighlight\b)/u', $text) === 1;
-        $wantsState = preg_match('/(?:\bchart\s+state\b|\bcurrent\s+(?:chart\s+)?(?:state|settings?|timeframe|instrument|indicator|replay|view)\b|\b(?:kya|what|which|kaunsa|kitne)\b.*\b(?:on|enabled|active|settings?|state|timeframe|timeframes|instrument|instruments|indicators?|replay|levels|fvg|blocks|custom)\b|\bavailable\s+(?:timeframes?|instruments?)\b|\btimeframes?\s+(?:list|options?|available)\b|\b(?:status|configured)\b)/u', $text) === 1;
-
-        if ($wantsState) {
-            $wanted[] = 'get_chart_state';
-        }
-
-        if ($mentionsTimeframe && (! $isMarkingWorkflow || $wantsTimeframeControl)) {
-            $wanted[] = $wantsCustomTimeframe ? 'set_custom_timeframe' : 'set_timeframe';
-        }
-
-        if ($isMarkingWorkflow && $mentionsTimeframe) {
-            $wanted[] = 'configure_indicator';
-        }
-
-        if ($mentionsInstrument) {
-            $wanted[] = 'set_instrument';
-        }
-
-        if ($wantsIndicatorConfig) {
-            $wanted[] = 'configure_indicator';
-        }
-
-        if ($wantsReplay) {
-            $wanted[] = 'control_replay';
-        }
-
-        if ($wantsView) {
-            $wanted[] = 'set_chart_view';
-        }
-
-        if ($wantsDrawingHistory) {
-            $wanted[] = 'drawing_history';
-        }
-
-        if ($wantsFocusDrawing) {
-            $wanted[] = 'focus_drawing';
-        }
-
-        $wanted = array_values(array_unique($wanted));
-
-        if ($wanted === []) {
-            return [];
-        }
-
         $featureRequirements = [
             'scan_fvgs' => 'fvg',
             'scan_blocks' => 'blocks',
@@ -523,22 +410,45 @@ class AiToolCatalog
 
         return array_values(array_filter(
             self::definitions(),
-            function (array $definition) use ($wanted, $allowedFeatures, $featureRequirements): bool {
+            function (array $definition) use ($allowedFeatures, $featureRequirements): bool {
                 $name = $definition['function']['name'] ?? '';
-
-                if (! in_array($name, $wanted, true)) {
-                    return false;
-                }
-
                 $requiredFeature = $featureRequirements[$name] ?? null;
 
-                if ($requiredFeature !== null && is_array($allowedFeatures) && ! in_array($requiredFeature, $allowedFeatures, true)) {
-                    return false;
+                if ($requiredFeature === null || ! is_array($allowedFeatures)) {
+                    return true;
                 }
 
-                return true;
+                return in_array($requiredFeature, $allowedFeatures, true);
             },
         ));
+    }
+
+    public static function definitionsForPrompt(string $prompt, ?array $allowedFeatures = null): array
+    {
+        return self::definitionsForFeatures($allowedFeatures);
+    }
+
+    public static function drawingToolGuide(): string
+    {
+        return implode("\n", [
+            '## Drawing tools — complete customization reference (ALL 14 built-in tools)',
+            '- Every tool below is available in create_drawings and update_drawing. Pass only the settings the user wants; defaults are used otherwise. Top-level label (<=120 chars) is drawing-list metadata. settings.text is drawn text on horizontal_line, vertical_line, pin_point and text. settings.label is drawn on price_range, fvg_zone and candle_marker. Colors use #rrggbb; width is 1-4; all boolean flags accept true/false.',
+            '- trend_line: 2 points; settings {color, width, locked}.',
+            '- horizontal_line: 1 point; settings {color, width, text (<=120), textAlign left|center|right, locked}.',
+            '- vertical_line: 1 point; settings {color, width, text (<=120), textAlign left|center|right, locked}.',
+            '- price_range: 2 points; settings {color, width, fill, autoColor, showDiagonal, showLabel, labelPosition top|inside|bottom, label (<=80), showPercent, showPoints, showPriceDiff, showBars, showDuration, locked}.',
+            '- long_position / short_position: 3 points [entry, target, stop]; settings {qty (>0), leverage (1-1000), amount (>0 legacy), slMode points|percent|amount, tpMode points|percent|amount, showLabels, showAxisLabels, color, locked}.',
+            '- fib_retracement: 2 points; settings {color, width, fill, fibLevels: array of 1-24 ratios between -100 and 100 (default [0,0.236,0.382,0.5,0.618,0.786,1]), locked}.',
+            '- rectangle: 2 points; settings {color, width, fill, extendLeft, extendRight, showPriceLabels, locked}.',
+            '- circle (ellipse): 2 points; settings {color, width, fill, locked}.',
+            '- brush (pencil): 2-400 points freehand; settings {color, width, locked}.',
+            '- pin_point: 1 point; settings {color, width, text (<=120), textAlign left|center|right, showPrice, showDate, showTime, labelBg, labelPosition top|right|bottom|left, showHLine, showVLine, hLineColor, vLineColor, locked}.',
+            '- fvg_zone: 2 points opposite corners; settings {color, width, fill, direction bullish|bearish, label (<=80), extendRight, fillOpacity (4-60), midline, locked}.',
+            '- candle_marker: 1 point; settings {color, width, direction bullish|bearish|neutral, pattern (<=60), label (<=80), locked}.',
+            '- text: 1 point; settings {text required 1-200 chars, fontSize 10-32, color, locked}.',
+            '- Respect customization: if the user says "same style/customization", "according to my settings", or references an existing drawing, call get_drawings and copy that drawing\'s full settings onto the new/updated drawing. update_drawing merges settings, so send only changed keys and never drop other customization. Do not override explicit user settings; default settings.extendRight:true only for new horizontal_line, rectangle and fvg_zone when extendRight is not specified, and preserve an existing or user-requested extendRight:false.',
+            '- The scanner tools automatically apply the account\'s saved Levels/FVG/Blocks customization (enabled/visible types, mark vs line flags, custom colors/labels, used/greyUsed/showUsed/usedColor/usedLabel, unmitigatedOnly, midline, fillOpacity). Do not manually restyle scanner output; for customization changes use configure_indicator and then scan/plot.',
+        ]);
     }
 
     public static function systemGuide(): string
@@ -547,6 +457,7 @@ class AiToolCatalog
             '## Chart tools — you CAN plot, modify, scan, switch timeframe/instrument, configure indicators, control replay and change chart view',
             'You are connected to the chart through tools. Whenever the user asks to mark, plot, scan, remove, change, recolor, move or modify anything on the chart, or to change timeframe/instrument/custom timeframe, configure/clean Levels/FVG/Blocks/overlays, control replay or change chart view, you MUST call the tools instead of only describing it. After tool results come back, confirm briefly what you actually did using the returned tool names and values. NEVER say "Done" or claim an overlay/setting changed unless a tool result in this turn shows ok:true with that state; if no tool was called, explicitly say nothing was changed.',
             '- Prefer built-in tools first: fvg_zone, candle_marker, horizontal_line, trend_line, rectangle, long_position, short_position, fib_retracement, price_range, pin_point, text, circle, vertical_line, brush.',
+            self::drawingToolGuide(),
             '- Deterministic scanners are the ONLY data source for markings — ALWAYS call them instead of scanning candles mentally or inventing coordinates: scan_fvgs for FVG/imbalance/IFVG, scan_blocks for order blocks/breakers/rejection blocks, scan_swings for STH/STL/ITH/ITL/LTH/LTL/swing levels, scan_levels for key support & resistance, scan_candle_patterns for bullish/bearish engulfing, hammer, shooting star and doji. They run the EXACT same MQL-parity algorithms as the chart overlays (Levels, FVG, Blocks) on the exact chart candle window (current loaded chart candles for the current timeframe; exact 300-candle server window for another source_timeframe), so their prices, types, times and zones match the chart tools. NEVER use create_drawings manually to guess indicator levels/zones — use the scanner with plot:true. Set plot:true when the user asks to mark/plot on the chart; plot:false only for scan-only questions. These tools return exact values and created drawings; summarize the exact returned values and do NOT redraw duplicates. If a scanner returns found:0 or fewer than requested, report the exact found count and filters honestly instead of inventing levels.',
             '- Feature permissions are mandatory: Levels permission is required for scan_swings and scan_levels; FVG permission is required for scan_fvgs; Blocks permission is required for scan_blocks; Replay permission is required for control_replay. If the snapshot marks a feature blocked or says it is unavailable, or a tool returns a permission error, refuse that part in ONE short sentence (e.g. "Levels aapke account me active nahi hai, isliye main ye mark nahi kar sakta."). Do NOT mention admin, Traders permissions or how to enable it; do NOT suggest turning it on; do NOT list alternative features; do NOT reveal or derive blocked values; do NOT call the related scanner/workspace tool or bypass it with manual create_drawings. A tool permission error is final — do not retry with another marking tool and plot nothing for that restricted feature.',
             '- Multi-timeframe scanning: every scanner accepts optional `source_timeframe` (e.g. "5m", "10m", "15m", "1h", "4h", "1D"). For another timeframe it fetches the exact 300-candle window from the server and runs the exact chart algorithm (same as switching the chart to that timeframe) while the chart stays on its current timeframe and timeframe-change tools are NOT called. For the current timeframe it runs on the same loaded chart candles as the chart overlays, so results match the visible chart exactly. NEVER use set_timeframe to fulfill a multi-timeframe marking request unless the user explicitly asks to change the chart timeframe. Plotted scanner drawings are visible on the current chart (do not restrict them to the source timeframe); labels include the source timeframe suffix for cross-timeframe markings.',
@@ -557,13 +468,13 @@ class AiToolCatalog
             '- horizontal_line: 1 anchor {time: latestCandleTime, price: level}. Put the label in settings.text (e.g. "STH 3650.5" or "Support 3620") plus settings.color and settings.width if useful.',
             '- long_position / short_position: 3 anchors in order [entry, target, stop]. Use the latest candle time for entry and a future timestamp roughly 10-20 candles ahead of the latest candle for target and stop.',
             '- trend_line, rectangle, circle, fib_retracement, price_range: 2 anchors. pin_point, text, vertical_line, candle_marker, horizontal_line: 1 anchor. text requires settings.text. long_position/short_position: 3 anchors.',
-            '- STH/STL/swing/Levels requests: call scan_swings with the user timeframe as source_timeframe (do NOT switch chart timeframe), types equal to exactly what the user named (e.g. STH/STL → kind:"both", types:["STH","STL"]; ITH → types:["ITH"]; all chart Levels / generic "Levels mark karo" / "<TF> ke levels mark karo" → types:["STH","STL","ITH","ITL","LTH","LTL"], kind:"both"), count = requested number per side (up to 50; default 3), include_broken:true unless the user asks only active/unbroken levels, and plot:true when marking. Reply with ONLY the exact returned type + price per level (one compact line each; skip time/broken/status unless asked) — never rename a returned ITH/LTH as STH or change a price. Use scan_levels ONLY for key support/resistance / S-R requests (call with count_per_side and plot:true; also supports source_timeframe; derived from exact chart Levels data near current price). Candle pattern requests (bullish engulfing etc.): call scan_candle_patterns with the matching pattern, count and plot:true (also supports source_timeframe). Blocks/order block/breaker/rejection requests: call scan_blocks with types (omit for chart-default OB + Breaker; use REJECT_BULL/REJECT_BEAR only when rejection/wick blocks asked), direction, count, unused_only:true only when unmitigated/open blocks asked, source_timeframe and plot:true. Reply with ONLY the marked labels + prices/zones compactly (one per line, no extra commentary).',
-            '- FVG/imbalance requests: call scan_fvgs with the user timeframe as source_timeframe (do NOT switch chart timeframe), direction, types (omit for chart-default standard + inversion FVG; include VOL_IMB only if the user asks for volume imbalance), count = the exact number the user asked for (up to 50; e.g. "10 FVG" → count:10), and plot:true when marking. unused_only:false (default) matches the chart FVG overlay by including mitigated/used zones too (used standard FVGs render grey); set unused_only:true only when the user asks for unused/unmitigated/open FVG. For "latest unused FVG mark karo" use scan_fvgs({direction:"any", count:1, unused_only:true, plot:true}). The returned zones are exact chart FVG values — in the reply list ONLY each marked label + zone (one compact line each; no CE/mitigation/time/status unless asked). If found:0 or fewer than requested, state only the exact found count in one short line. Only use create_drawings manually for an FVG when the user supplies custom coordinates independent of the scan.',
+            '- STH/STL/swing/Levels requests: call scan_swings with the user timeframe as source_timeframe (do NOT switch chart timeframe), types equal to exactly what the user named (e.g. STH/STL → kind:"both", types:["STH","STL"]; ITH → types:["ITH"]; all chart Levels / generic "Levels mark karo" / "<TF> ke levels mark karo" → types:["STH","STL","ITH","ITL","LTH","LTL"], kind:"both"), count = requested number per side (up to 50; default 3), include_broken:true unless the user asks only active/unbroken levels, and plot:true when marking. Reply with ONLY the exact returned type + price per level (one compact line each; skip time/broken/status unless asked) — never rename a returned ITH/LTH as STH or change a price. Use scan_levels ONLY for key support/resistance / S-R requests (call with count_per_side and plot:true; also supports source_timeframe; derived from exact chart Levels data near current price). Candle pattern requests (bullish engulfing etc.): call scan_candle_patterns with the matching pattern, count and plot:true (also supports source_timeframe). Blocks/order block/breaker/rejection requests: call scan_blocks with types (omit for chart-default OB + Breaker; use REJECT_BULL/REJECT_BEAR only when rejection/wick blocks asked), direction, count, unused_only:true only when unmitigated/open blocks asked, source_timeframe and plot:true. Reply with ONLY the marked labels + prices/zones compactly (one per line, no extra commentary). Scanner output automatically follows the saved Levels customization (mark/line flags, colors, labels, used styling); if the user says "according to my customization/levels settings", call scan_swings with plot:true and let the scanner apply it — change customization only through configure_indicator.',
+            '- FVG/imbalance requests: call scan_fvgs with the user timeframe as source_timeframe (do NOT switch chart timeframe), direction, types (omit for chart-default standard + inversion FVG; include VOL_IMB only if the user asks for volume imbalance), count = the exact number the user asked for (up to 50; e.g. "10 FVG" → count:10), and plot:true when marking. unused_only:false (default) matches the chart FVG overlay by including mitigated/used zones too (used standard FVGs render grey); set unused_only:true only when the user asks for unused/unmitigated/open FVG. For "latest unused FVG mark karo" use scan_fvgs({direction:"any", count:1, unused_only:true, plot:true}). The returned zones are exact chart FVG values — in the reply list ONLY each marked label + zone (one compact line each; no CE/mitigation/time/status unless asked). If found:0 or fewer than requested, state only the exact found count in one short line. Only use create_drawings manually for an FVG when the user supplies custom coordinates independent of the scan. scan_fvgs automatically applies the saved FVG customization (visible types, colors, labels, grey/showUsed/unmitigatedOnly/used styling, fillOpacity, midline) — omit manual color/label overrides when the user asks according to customization.',
             '- Clean-chart multi-timeframe marking: when the user asks to mark levels/zones using drawings while keeping the chart clean, ensure Levels/FVG/Blocks overlays are OFF (call configure_indicator indicator:"all", enabled:false if any overlay is currently ON; if all are already OFF, skip the call). Never enable overlays as part of a multi-timeframe marking request. Keep chart timeframe unchanged; plot only drawings via scan_* plot:true.',
             '- To remove or modify a drawing: if its id is already in the snapshot drawings, use it directly; otherwise call get_drawings first. For relative requests ("last wali hatao", "usko red karo", "label change karo", "neeche shift karo"), use the id or delete_drawings scope "latest" / update_drawing target "latest"; never create a duplicate. Use delete_drawings scope "all" only when the user explicitly asks to clear/remove ALL drawings, and scope "ai" only when they ask to remove all AI/bot drawings.',
             '- update_drawing.patch.points must be the complete replacement anchor list for that tool. patch.settings is merged with existing settings.',
-            '- AI marking labels/text MUST always be short and compact (max ~22 characters): e.g. "STH 3662.637", "STL 3582.574 1h", "15m 3635.745-3633.524", "R 3639.907", "Bull Engulf". NEVER write long sentences, dates/times, repeated words or "Bullish FVG · Bullish FVG ..." style labels on drawings. Scanners already generate compact labels — keep manual create_drawings/update_drawing labels/text equally compact.',
-            '- Right-edge extension: ALL AI line/zone markings must extend to the right edge — ALWAYS set settings.extendRight:true on horizontal_line, rectangle and fvg_zone (scanner tools already do this automatically; never set extendRight:false on AI markings).',
+            '- AI-generated marking labels/text should stay short and compact (~22 characters): e.g. "STH 3662.637", "STL 3582.574 1h", "15m 3635.745-3633.524", "R 3639.907", "Bull Engulf". NEVER add long sentences, dates/times or repeated words unless the user explicitly gives exact custom text/label — preserve exact user-provided wording (within tool limits). Scanners already generate compact labels.',
+            '- Right-edge extension: default settings.extendRight:true for new horizontal_line, rectangle and fvg_zone markings when extendRight is not specified (scanner tools already do this automatically). If the user explicitly asks extendRight:false or wants to copy an existing/custom style, honor it; never force extendRight back to true on update_drawing.',
             '- If a tool result has ok:false or an error, read the error, fix the arguments and retry once when possible; otherwise explain briefly in Hinglish what failed.',
             '- Workspace tools — use them whenever the user asks to change the chart, never just describe:',
             '- get_chart_state: read current instrument, timeframe, available/saved custom timeframes, Levels/FVG/Blocks indicator settings and feature access, replay state, view mode and initial accessible instruments. Use it for state questions like "kya levels on hai", "current timeframe kya hai", "available timeframes batao".',

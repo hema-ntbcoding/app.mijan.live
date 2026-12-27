@@ -311,12 +311,16 @@ class AiChatTest extends TestCase
                 && $data['stream_options']['include_usage'] === true
                 && $data['thinking'] === ['type' => 'disabled']
                 && array_key_exists('temperature', $data)
-                && ! array_key_exists('tools', $data)
+                && is_array($data['tools'] ?? null)
+                && count($data['tools']) === 18
+                && in_array('create_drawings', array_map(fn ($tool) => $tool['function']['name'] ?? '', $data['tools']), true)
+                && in_array('scan_fvgs', array_map(fn ($tool) => $tool['function']['name'] ?? '', $data['tools']), true)
                 && $data['max_tokens'] === 800
-                && str_contains($system, 'No chart tools were selected for this message')
-                && ! str_contains($system, 'Chart tools ARE connected')
-                && ! str_contains($system, '## Chart tools')
-                && ! str_contains($system, 'scan_fvgs')
+                && str_contains($system, 'Chart tools ARE connected')
+                && str_contains($system, '## Chart tools')
+                && str_contains($system, '## Drawing tools — complete customization reference')
+                && str_contains($system, 'scan_fvgs')
+                && ! str_contains($system, 'No chart tools were selected for this message')
                 && ! str_contains($system, 'NOT connected yet')
                 && str_contains($system, 'You are Mijan AI')
                 && str_contains($system, 'Trader Bot')
@@ -554,11 +558,17 @@ class AiChatTest extends TestCase
         $this->assertDatabaseCount('ai_messages', 2);
 
         $data = Http::recorded()->last()[0]->data();
+        $expectedTools = array_map(fn (array $tool) => $tool['function']['name'], AiToolCatalog::definitions());
 
-        $this->assertSame(['create_drawings', 'scan_swings'], array_map(fn ($tool) => $tool['function']['name'], $data['tools']));
+        $this->assertSame($expectedTools, array_map(fn ($tool) => $tool['function']['name'], $data['tools']));
+        $this->assertContains('create_drawings', $expectedTools);
+        $this->assertContains('scan_swings', $expectedTools);
+        $this->assertContains('scan_fvgs', $expectedTools);
+        $this->assertContains('control_replay', $expectedTools);
         $this->assertSame(2048, $data['max_tokens']);
         $this->assertStringContainsString('Chart tools ARE connected', $data['messages'][0]['content']);
         $this->assertStringContainsString('## Chart tools', $data['messages'][0]['content']);
+        $this->assertStringContainsString('## Drawing tools — complete customization reference', $data['messages'][0]['content']);
     }
 
     public function test_tool_results_continue_chat_with_tool_role_messages_and_final_reply(): void
@@ -1011,50 +1021,79 @@ class AiChatTest extends TestCase
         $this->assertStringContainsString('mitigation_epoch '.($base + 8 * 60).' | mitigated', $text);
     }
 
-    public function test_tool_definitions_are_selected_by_prompt_intent(): void
+    public function test_all_allowed_tool_definitions_are_always_exposed_for_every_prompt(): void
     {
-        $names = fn (string $prompt) => array_map(
+        $allNames = array_map(
             fn (array $tool) => $tool['function']['name'],
-            AiToolCatalog::definitionsForPrompt($prompt),
+            AiToolCatalog::definitions(),
         );
 
-        $this->assertSame([], $names('SBIN ka trend batao'));
-        $this->assertSame([], $names('Structure samjhao'));
-        $this->assertSame(['get_drawings'], $names('Drawings dikhao'));
-        $this->assertSame(['get_drawings', 'delete_drawings'], $names('Last drawing hatao'));
-        $this->assertSame(['scan_fvgs'], $names('Latest FVG scan karo'));
-        $this->assertSame(['create_drawings', 'scan_swings'], $names('Latest STH mark karo'));
-        $this->assertSame(['get_drawings', 'update_drawing'], $names('Latest drawing ka color change karo'));
-        $this->assertSame(['set_timeframe'], $names('5m timeframe pe switch karo'));
-        $this->assertSame(['set_timeframe'], $names('15 minute chart karo'));
-        $this->assertSame(['set_custom_timeframe'], $names('custom timeframe 7m banao'));
-        $this->assertSame(['set_instrument'], $names('BTCUSDT pe switch karo'));
-        $this->assertSame(['set_instrument'], $names('XAUUSD pe wapas aao'));
-        $this->assertSame(['control_replay'], $names('replay start karo 2026-12-24 12:00'));
-        $this->assertSame(['set_chart_view'], $names('volume band karo'));
-        $this->assertSame(['drawing_history'], $names('drawings undo karo'));
-        $this->assertSame(['focus_drawing'], $names('latest drawing focus karo'));
-        $this->assertContains('configure_indicator', $names('levels on karo'));
-        $this->assertContains('configure_indicator', $names('FVG band karo'));
-        $this->assertContains('configure_indicator', $names('blocks dikhao'));
-        $this->assertContains('configure_indicator', $names('Clean kro'));
-        $this->assertContains('configure_indicator', $names('chart saaf karo'));
-        $this->assertContains('configure_indicator', $names('sab overlays band karo'));
-        $this->assertContains('configure_indicator', $names('indicators hatao'));
-        $this->assertContains('configure_indicator', $names('sirf price action dikhao'));
-        $this->assertContains('configure_indicator', $names('FVG off kardo'));
-        $this->assertContains('get_chart_state', $names('kya levels on hai'));
-        $this->assertContains('get_chart_state', $names('available timeframes batao'));
+        $this->assertCount(18, $allNames);
+        $this->assertContains('create_drawings', $allNames);
+        $this->assertContains('scan_swings', $allNames);
+        $this->assertContains('scan_fvgs', $allNames);
+        $this->assertContains('control_replay', $allNames);
 
-        $complexPrompt = '1 H ki candle ka sth, stl mark kro or phir 15m ki fvg mark kro 1m k timeframe pe chart ko clean rkhte hue';
-        $complexTools = $names($complexPrompt);
-        $this->assertContains('scan_swings', $complexTools);
-        $this->assertContains('scan_fvgs', $complexTools);
-        $this->assertContains('configure_indicator', $complexTools);
-        $this->assertNotContains('set_timeframe', $complexTools);
-        $this->assertContains('scan_blocks', $names('15m order blocks mark karo'));
-        $this->assertContains('scan_swings', $names('1H ke ITH aur ITL mark karo'));
-        $this->assertContains('scan_swings', $names('15m ke levels mark karo'));
+        $prompts = [
+            'SBIN ka trend batao',
+            'Structure samjhao',
+            'Latest STH mark karo',
+            'Latest drawing ka color change karo',
+            '5m timeframe pe switch karo',
+            'Clean kro',
+            'FVG off kardo',
+            'kya levels on hai',
+            '1 H ki candle ka sth, stl mark kro or phir 15m ki fvg mark kro 1m k timeframe pe chart ko clean rkhte hue',
+            'sirf STH mark karo mere Levels customization ke according',
+        ];
+
+        foreach ($prompts as $prompt) {
+            $names = array_map(
+                fn (array $tool) => $tool['function']['name'],
+                AiToolCatalog::definitionsForPrompt($prompt),
+            );
+
+            $this->assertSame($allNames, $names, "Prompt must not filter tools: {$prompt}");
+        }
+    }
+
+    public function test_drawing_tool_catalog_exposes_all_sidebar_tools_and_full_customization_settings(): void
+    {
+        $definitions = collect(AiToolCatalog::definitions())->keyBy(fn (array $definition) => $definition['function']['name']);
+        $create = $definitions['create_drawings']['function'];
+        $itemProperties = $create['parameters']['properties']['drawings']['items']['properties'];
+
+        $this->assertSame([
+            'trend_line',
+            'horizontal_line',
+            'vertical_line',
+            'price_range',
+            'long_position',
+            'short_position',
+            'fib_retracement',
+            'rectangle',
+            'circle',
+            'brush',
+            'pin_point',
+            'fvg_zone',
+            'candle_marker',
+            'text',
+        ], $itemProperties['tool']['enum']);
+        $this->assertSame(400, $itemProperties['points']['maxItems']);
+        $this->assertTrue($itemProperties['settings']['additionalProperties']);
+
+        $guide = AiToolCatalog::systemGuide();
+
+        foreach ($itemProperties['tool']['enum'] as $tool) {
+            $this->assertStringContainsString($tool, $guide, "Drawing guide missing tool {$tool}.");
+        }
+
+        foreach (['fibLevels', 'qty', 'leverage', 'slMode', 'tpMode', 'showAxisLabels', 'extendLeft', 'extendRight', 'showPriceLabels', 'autoColor', 'showDiagonal', 'showPercent', 'showPriceDiff', 'showBars', 'showDuration', 'labelPosition', 'showHLine', 'showVLine', 'hLineColor', 'vLineColor', 'labelBg', 'fontSize', 'pattern', 'textAlign', 'fillOpacity', 'midline', 'locked'] as $setting) {
+            $this->assertStringContainsString($setting, $guide, "Drawing guide missing setting {$setting}.");
+        }
+
+        $this->assertStringContainsString('The scanner tools automatically apply the account\'s saved Levels/FVG/Blocks customization', $guide);
+        $this->assertStringContainsString('preserve an existing or user-requested extendRight:false', $guide);
     }
 
     public function test_scan_tools_expose_source_timeframe_for_multi_timeframe_scanning(): void
@@ -1144,24 +1183,27 @@ class AiChatTest extends TestCase
 
         $levelsOnly = $names('15m FVG aur order blocks aur STH/STL mark karo', ['levels']);
         $this->assertContains('scan_swings', $levelsOnly);
+        $this->assertContains('scan_levels', $levelsOnly);
+        $this->assertContains('create_drawings', $levelsOnly);
         $this->assertNotContains('scan_fvgs', $levelsOnly);
         $this->assertNotContains('scan_blocks', $levelsOnly);
-        $this->assertNotContains('scan_levels', $levelsOnly);
+        $this->assertNotContains('control_replay', $levelsOnly);
 
         $fvgOnly = $names('15m FVG aur order blocks aur STH/STL mark karo', ['fvg']);
         $this->assertContains('scan_fvgs', $fvgOnly);
+        $this->assertContains('create_drawings', $fvgOnly);
         $this->assertNotContains('scan_swings', $fvgOnly);
         $this->assertNotContains('scan_blocks', $fvgOnly);
+        $this->assertNotContains('control_replay', $fvgOnly);
 
         $none = $names('FVG mark karo', []);
         $this->assertNotContains('scan_fvgs', $none);
+        $this->assertNotContains('scan_blocks', $none);
+        $this->assertNotContains('scan_swings', $none);
         $this->assertContains('create_drawings', $none);
 
         $all = $names('FVG mark karo', ['levels', 'fvg', 'blocks', 'replay']);
         $this->assertContains('scan_fvgs', $all);
-
-        $this->assertNotContains('control_replay', $names('replay start karo', []));
-        $this->assertContains('control_replay', $names('replay start karo', ['replay']));
         $this->assertContains('scan_fvgs', $names('FVG mark karo', null));
     }
 
