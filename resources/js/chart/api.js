@@ -110,8 +110,12 @@ export async function fetchReplay(url, { instrument, timeframe, limit = 300, asO
     return payload;
 }
 
-export function fetchReplayBounds(url, instrument, { candleType = 'time', candleSize = null } = {}) {
+export function fetchReplayBounds(url, instrument, { timeframe = null, candleType = 'time', candleSize = null } = {}) {
     const params = new URLSearchParams({ instrument });
+
+    if (timeframe) {
+        params.set('timeframe', String(timeframe));
+    }
 
     if (candleType && candleType !== 'time') {
         params.set('candle_type', candleType);
@@ -124,11 +128,15 @@ export function fetchReplayBounds(url, instrument, { candleType = 'time', candle
     return requestJson(`${url}?${params.toString()}`);
 }
 
-export function fetchReplayAvailability(url, instrument, at, { atMs = null, candleType = 'time', candleSize = null } = {}) {
+export function fetchReplayAvailability(url, instrument, at, { atMs = null, timeframe = null, candleType = 'time', candleSize = null } = {}) {
     const params = new URLSearchParams({ instrument, at: String(at) });
 
     if (atMs !== null && atMs !== undefined) {
         params.set('at_ms', String(atMs));
+    }
+
+    if (timeframe) {
+        params.set('timeframe', String(timeframe));
     }
 
     if (candleType && candleType !== 'time') {

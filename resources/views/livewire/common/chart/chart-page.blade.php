@@ -1360,12 +1360,12 @@
                             </span>
                             <div class="min-w-0 flex-1">
                                 <p data-chart-replay-range class="text-[11px] font-bold text-slate-700 dark:text-slate-200">History range load ho raha hai…</p>
-                                <p class="mt-0.5 text-[10px] font-medium text-slate-400 dark:text-slate-500">Replay sirf completed candles reveal karta hai — Time par 1m base se (higher timeframe current candle revealed candles se banta hai), Ticks/Range par raw tick bars se. Koi future data nahi.</p>
+                                <p class="mt-0.5 text-[10px] font-medium text-slate-400 dark:text-slate-500">Replay sirf completed candles reveal karta hai — Time par 1m base se (seconds timeframes 1s candles se, higher timeframe current candle revealed candles se banta hai), Ticks/Range par raw tick bars se. Koi future data nahi.</p>
                             </div>
                         </div>
 
                         <div class="block">
-                            <span class="mb-1.5 block text-[10px] font-black tracking-wide text-slate-500 uppercase dark:text-slate-400">Replay from (UTC) <span class="font-bold normal-case tracking-normal text-slate-400 dark:text-slate-500">· Time: minute+ · Ticks/Range: seconds + ms</span></span>
+                            <span class="mb-1.5 block text-[10px] font-black tracking-wide text-slate-500 uppercase dark:text-slate-400">Replay from (UTC) <span class="font-bold normal-case tracking-normal text-slate-400 dark:text-slate-500">· Time: seconds / minutes+ · Ticks/Range: seconds + ms</span></span>
                             <div class="flex items-center gap-2">
                                 <input type="datetime-local" step="60" data-chart-replay-at
                                        class="h-9 min-w-0 flex-1 rounded-xl border border-slate-200 bg-slate-50 px-2.5 text-[11px] font-bold text-slate-700 outline-none focus:border-amber-500 focus:ring-2 focus:ring-amber-500/20 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100" />
@@ -1394,7 +1394,7 @@
                         <p data-chart-replay-error class="hidden rounded-xl border border-rose-200 bg-rose-50 px-2.5 py-2 text-[10px] font-bold text-rose-700 dark:border-rose-500/30 dark:bg-rose-500/10 dark:text-rose-300" role="alert"></p>
 
                         <p class="text-[10px] leading-relaxed font-medium text-slate-400 dark:text-slate-500">
-                            Replay paused state me start hota hai. Play dabao ya Step se agla bar aage badho. Time replay minute+ timeframes par chalta hai; Ticks/Range replay milliseconds precision par (seconds + ms). Seconds timeframe par Start karte hi chart 1m par switch ho jayega.
+                            Replay paused state me start hota hai. Play dabao ya Step se agla bar aage badho. Time replay seconds se lekar months/years tak har timeframe par chalta hai (seconds timeframes 1s candles se); Ticks/Range replay milliseconds precision par (seconds + ms).
                         </p>
                     </div>
 

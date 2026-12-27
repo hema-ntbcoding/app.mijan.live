@@ -74,7 +74,10 @@ class ChartPageTest extends TestCase
         $this->assertStringContainsString('replayAvailabilityUrl', $workspace);
         $this->assertStringContainsString('replayMissingDataMessage(availability)', $workspace);
         $this->assertStringContainsString('data-chart-replay-use-nearest', $workspace);
-        $this->assertStringContainsString("this.timeframe = '1m';", $workspace);
+        $this->assertStringContainsString('isSecondsReplayMode()', $workspace);
+        $this->assertStringContainsString('replayBaseStep()', $workspace);
+        $this->assertStringContainsString("timeframe: micro ? null : this.timeframe", $workspace);
+        $this->assertStringContainsString('Seconds replay · stored 1s candles se banta hai', $workspace);
     }
 
     public function test_custom_ticks_and_range_size_builders_are_wired(): void

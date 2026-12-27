@@ -100,6 +100,10 @@ class SecondCandleTest extends TestCase
         $this->assertSame($baseMs / 1000, $oneSecond->json('candles.0.time'));
         $this->assertSame(100.4, (float) $oneSecond->json('candles.0.high'));
         $this->assertSame(99.8, (float) $oneSecond->json('candles.0.low'));
+        $this->assertSame($baseMs / 1000 + 1, $oneSecond->json('bucket_start'));
+        $this->assertSame($baseMs / 1000 + 2, $oneSecond->json('bucket_end'));
+        $this->assertSame('UTC', $oneSecond->json('bucket_timezone'));
+        $this->assertIsInt($oneSecond->json('server_time_ms'));
 
         $older = $this->actingAs($this->trader)->getJson(route('chart.data.candles', [
             'instrument' => 'symbol:'.$symbol->id,
@@ -125,6 +129,8 @@ class SecondCandleTest extends TestCase
         $this->assertSame(99.8, (float) $fiveSeconds['candles'][0]['low']);
         $this->assertSame(100.6, (float) $fiveSeconds['candles'][0]['close']);
         $this->assertSame(5.0, (float) $fiveSeconds['candles'][0]['volume']);
+        $this->assertSame($baseMs / 1000, $fiveSeconds['bucket_start']);
+        $this->assertSame($baseMs / 1000 + 5, $fiveSeconds['bucket_end']);
 
         $custom = $this->actingAs($this->trader)->getJson(route('chart.data.candles', [
             'instrument' => 'symbol:'.$symbol->id,
@@ -138,11 +144,124 @@ class SecondCandleTest extends TestCase
             'timeframe' => '301s',
         ]))->assertStatus(422)->assertJsonValidationErrors('timeframe');
 
-        $this->actingAs($this->trader)->getJson(route('chart.data.replay', [
+        $baseSeconds = (int) ($baseMs / 1000);
+        $oneSecondReplay = $this->actingAs($this->trader)->getJson(route('chart.data.replay', [
             'instrument' => 'symbol:'.$symbol->id,
             'timeframe' => '1s',
-            'as_of' => $baseMs / 1000 + 10,
-        ]))->assertStatus(422)->assertJsonValidationErrors('timeframe');
+            'as_of' => $baseSeconds + 2,
+            'limit' => 10,
+        ]))->assertOk()->json();
+
+        $this->assertSame('1s', $oneSecondReplay['timeframe']);
+        $this->assertCount(2, $oneSecondReplay['candles']);
+        $this->assertSame($baseSeconds, $oneSecondReplay['candles'][0]['time']);
+        $this->assertSame($baseSeconds + 1, $oneSecondReplay['candles'][1]['time']);
+        $this->assertTrue($oneSecondReplay['candles'][0]['is_final']);
+        $this->assertSame(1, $oneSecondReplay['replay']['base_step_seconds']);
+        $this->assertSame($baseSeconds + 2, $oneSecondReplay['replay']['bucket_start']);
+        $this->assertSame($baseSeconds + 3, $oneSecondReplay['replay']['bucket_end']);
+        $this->assertSame(1, $oneSecondReplay['replay']['remaining_seconds']);
+        $this->assertFalse($oneSecondReplay['replay']['partial']);
+
+        $fiveSecondReplay = $this->actingAs($this->trader)->getJson(route('chart.data.replay', [
+            'instrument' => 'symbol:'.$symbol->id,
+            'timeframe' => '5s',
+            'as_of' => $baseSeconds + 2,
+            'limit' => 10,
+        ]))->assertOk()->json();
+
+        $this->assertCount(1, $fiveSecondReplay['candles']);
+        $this->assertSame($baseSeconds, $fiveSecondReplay['candles'][0]['time']);
+        $this->assertSame(100.0, (float) $fiveSecondReplay['candles'][0]['open']);
+        $this->assertSame(100.6, (float) $fiveSecondReplay['candles'][0]['high']);
+        $this->assertSame(99.8, (float) $fiveSecondReplay['candles'][0]['low']);
+        $this->assertSame(100.6, (float) $fiveSecondReplay['candles'][0]['close']);
+        $this->assertSame(5.0, (float) $fiveSecondReplay['candles'][0]['volume']);
+        $this->assertFalse($fiveSecondReplay['candles'][0]['is_final']);
+        $this->assertTrue($fiveSecondReplay['replay']['partial']);
+        $this->assertSame($baseSeconds, $fiveSecondReplay['replay']['bucket_start']);
+        $this->assertSame($baseSeconds + 5, $fiveSecondReplay['replay']['bucket_end']);
+        $this->assertSame(3, $fiveSecondReplay['replay']['remaining_seconds']);
+
+        $bounds = $this->actingAs($this->trader)->getJson(route('chart.data.replay.bounds', [
+            'instrument' => 'symbol:'.$symbol->id,
+            'timeframe' => '5s',
+        ]))->assertOk()->json();
+        $this->assertSame('s', $bounds['unit']);
+        $this->assertSame($baseSeconds, $bounds['min']);
+        $this->assertSame($baseSeconds + 1, $bounds['max']);
+
+        $availability = $this->actingAs($this->trader)->getJson(route('chart.data.replay.availability', [
+            'instrument' => 'symbol:'.$symbol->id,
+            'timeframe' => '5s',
+            'at' => $baseSeconds + 1,
+        ]))->assertOk()->json();
+        $this->assertTrue($availability['available']);
+        $this->assertTrue($availability['in_bounds']);
+        $this->assertSame($baseSeconds, $availability['min']);
+        $this->assertSame($baseSeconds + 1, $availability['max']);
+    }
+
+    public function test_seconds_replay_reveals_each_second_and_never_leaks_future_base_candles(): void
+    {
+        $symbol = $this->gold();
+        $baseMs = CarbonImmutable::parse('2026-12-23 12:00:00', 'UTC')->getTimestamp() * 1000;
+        $ticks = [];
+
+        for ($second = 0; $second < 12; $second++) {
+            $price = 100 + $second;
+            $ticks[] = [$baseMs + $second * 1000 + 100, $price, $price + 0.2, 0.0, 10, 134, 0.0];
+        }
+
+        app(TickStore::class)->store($symbol->id, $ticks);
+        app(SecondCandleService::class)->rollup($symbol->id, $baseMs, $baseMs + 12000, 1);
+        $baseSeconds = (int) ($baseMs / 1000);
+
+        $partial = $this->actingAs($this->trader)->getJson(route('chart.data.replay', [
+            'instrument' => 'symbol:'.$symbol->id,
+            'timeframe' => '5s',
+            'as_of' => $baseSeconds + 3,
+            'limit' => 2,
+        ]))->assertOk()->json();
+
+        $this->assertCount(1, $partial['candles']);
+        $this->assertSame($baseSeconds, $partial['candles'][0]['time']);
+        $this->assertSame(100.0, (float) $partial['candles'][0]['open']);
+        $this->assertSame(102.0, (float) $partial['candles'][0]['close']);
+        $this->assertFalse($partial['candles'][0]['is_final']);
+        $this->assertSame(2, $partial['replay']['remaining_seconds']);
+        $this->assertTrue($partial['replay']['partial']);
+        $this->assertSame($baseSeconds + 3, $partial['replay']['next_time']);
+
+        $complete = $this->actingAs($this->trader)->getJson(route('chart.data.replay', [
+            'instrument' => 'symbol:'.$symbol->id,
+            'timeframe' => '5s',
+            'as_of' => $baseSeconds + 5,
+            'limit' => 2,
+        ]))->assertOk()->json();
+
+        $this->assertCount(1, $complete['candles']);
+        $this->assertSame($baseSeconds, $complete['candles'][0]['time']);
+        $this->assertSame(104.0, (float) $complete['candles'][0]['close']);
+        $this->assertTrue($complete['candles'][0]['is_final']);
+        $this->assertFalse($complete['replay']['partial']);
+        $this->assertSame(5, $complete['replay']['remaining_seconds']);
+
+        $nextPartial = $this->actingAs($this->trader)->getJson(route('chart.data.replay', [
+            'instrument' => 'symbol:'.$symbol->id,
+            'timeframe' => '5s',
+            'as_of' => $baseSeconds + 7,
+            'limit' => 2,
+        ]))->assertOk()->json();
+
+        $this->assertCount(2, $nextPartial['candles']);
+        $this->assertSame($baseSeconds + 5, $nextPartial['candles'][1]['time']);
+        $this->assertSame(105.0, (float) $nextPartial['candles'][1]['open']);
+        $this->assertSame(106.0, (float) $nextPartial['candles'][1]['close']);
+        $this->assertFalse($nextPartial['candles'][1]['is_final']);
+        $this->assertSame(3, $nextPartial['replay']['remaining_seconds']);
+        $this->assertTrue($nextPartial['replay']['partial']);
+        $this->assertSame($baseSeconds + 7, $nextPartial['replay']['next_time']);
     }
 
     public function test_tick_import_command_and_live_collector_once_use_bridge_ticks(): void

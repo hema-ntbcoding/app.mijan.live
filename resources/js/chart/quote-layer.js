@@ -9,6 +9,7 @@
  * Native price lines only carry the two coloured axis price tags (no ASK/BID words). Lines keep
  * their true price position and only fan out to a 5px gap when the spread is narrower than a dot.
  */
+import { formatCountdownDuration } from './duration';
 import { isDark } from './theme';
 
 const MIN_GAP_PX = 5;
@@ -168,13 +169,7 @@ export class QuoteLayer {
     }
 
     countdownText(seconds) {
-        const total = Math.max(0, Math.ceil(seconds));
-        const hours = Math.floor(total / 3600);
-        const minutes = Math.floor((total % 3600) / 60);
-        const secs = total % 60;
-        const pad = (value) => String(value).padStart(2, '0');
-
-        return hours > 0 ? `${hours}:${pad(minutes)}:${pad(secs)}` : `${pad(minutes)}:${pad(secs)}`;
+        return formatCountdownDuration(seconds);
     }
 
     countdownMode(countdown) {

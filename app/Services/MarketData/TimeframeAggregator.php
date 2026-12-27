@@ -15,6 +15,7 @@ use Carbon\CarbonImmutable;
 use Carbon\CarbonInterface;
 use DateTimeZone;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
 
 /**
  * Derives higher / custom timeframes deterministically from a stored base timeframe (1m).
@@ -52,19 +53,403 @@ class TimeframeAggregator
         }
 
         $timezone = $this->timezone($symbol);
+
+        if ($this->canUseHourlySource($tf, $fromUtc, $toUtc, $timezone)) {
+            $hourly = $this->aggregateFromHourlySource($symbol, $tf, $fromUtc, $toUtc, $timezone, $base);
+
+            if ($hourly !== null) {
+                return $hourly;
+            }
+        }
+
         [$firstBucket, , $endExclusive] = $this->bounds($fromUtc, $toUtc, $tf, $timezone);
 
-        // Raw rows (no Eloquent hydration): higher timeframes fold tens of thousands of base candles per request.
-        $rows = MarketCandle::query()
-            ->where('symbol_id', $symbol->id)
-            ->where('timeframe', $base->token)
-            ->where('time', '>=', $firstBucket)
-            ->where('time', '<', $endExclusive)
-            ->orderBy('time')
-            ->toBase()
-            ->cursor();
+        $rows = $this->chunkedBaseRows(
+            $symbol->id,
+            $base->token,
+            $firstBucket,
+            $endExclusive,
+        );
 
         return $this->accumulate($rows, $tf, $timezone, $base);
+    }
+
+    /**
+     * Whether the stored 1h series can safely stand in for 1m base rows for this target.
+     * Minute/hour targets need an exact hour divisor; daily+ targets need local midnight
+     * boundaries aligned to UTC hours (whole-hour timezone offsets).
+     */
+    protected function canUseHourlySource(Timeframe $tf, CarbonImmutable $fromUtc, CarbonImmutable $toUtc, string $timezone): bool
+    {
+        if ($tf->minutes < 60 || $tf->minutes % 60 !== 0) {
+            return false;
+        }
+
+        if ($tf->isIntraday()) {
+            return true;
+        }
+
+        foreach ([$fromUtc, $toUtc] as $moment) {
+            if ($moment->setTimezone($timezone)->getOffset() % 3600 !== 0) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /**
+     * Fast path for symbols that already have a stored 1h series: use completed stored hourly
+     * candles for history and rebuild only the trailing partial hour(s) from 1m rows so the
+     * latest values/finality stay exact without loading millions of base rows into PHP memory.
+     */
+    protected function aggregateFromHourlySource(
+        Symbol $symbol,
+        Timeframe $tf,
+        CarbonImmutable $fromUtc,
+        CarbonImmutable $toUtc,
+        string $timezone,
+        Timeframe $base,
+    ): ?Collection {
+        [$firstBucket, , $endExclusive] = $this->bounds($fromUtc, $toUtc, $tf, $timezone);
+
+        $latest1m = DB::table('market_candles')
+            ->where('symbol_id', $symbol->id)
+            ->where('timeframe', '1m')
+            ->where('time', '>=', $firstBucket)
+            ->where('time', '<', $endExclusive)
+            ->orderByDesc('time')
+            ->first(['time', 'is_final']);
+
+        if (! $latest1m) {
+            return null;
+        }
+
+        $latestTime = CarbonImmutable::parse((string) $latest1m->time, 'UTC');
+        $tailStart = $latestTime->startOfHour();
+
+        $storedBase = fn () => DB::table('market_candles')
+            ->where('symbol_id', $symbol->id)
+            ->where('timeframe', '1h')
+            ->where('time', '>=', $firstBucket)
+            ->where('time', '<', $endExclusive);
+
+        $storedMax = (clone $storedBase())->where('time', '<', $tailStart)->max('time');
+
+        if ($storedMax === null) {
+            return null;
+        }
+
+        $storedMin = (clone $storedBase())->where('time', '<', $tailStart)->min('time');
+
+        if ($storedMin === null) {
+            return null;
+        }
+
+        $storedMinUtc = CarbonImmutable::parse((string) $storedMin, 'UTC');
+
+        if ($storedMinUtc->greaterThan($firstBucket)) {
+            $hasBaseBefore = DB::table('market_candles')
+                ->where('symbol_id', $symbol->id)
+                ->where('timeframe', '1m')
+                ->where('time', '>=', $firstBucket)
+                ->where('time', '<', $storedMinUtc)
+                ->exists();
+
+            if ($hasBaseBefore) {
+                return null;
+            }
+        }
+
+        $storedMaxUtc = CarbonImmutable::parse((string) $storedMax, 'UTC');
+        $afterStored = $storedMaxUtc->addHour();
+
+        if ($afterStored->lessThan($tailStart)) {
+            $tailStart = $afterStored;
+        }
+
+        if ($endExclusive->getTimestamp() - $tailStart->getTimestamp() > 31 * 86400) {
+            return null;
+        }
+
+        $storedStart = $storedMinUtc->greaterThan($firstBucket) ? $storedMinUtc : $firstBucket;
+
+        $tailRows = [];
+
+        if ($tailStart->lessThan($endExclusive)) {
+            $tailRows = $this->aggregateTailHours($symbol->id, $tailStart, $endExclusive);
+        }
+
+        $rows = (function () use ($symbol, $storedStart, $tailStart, $tailRows) {
+            if ($storedStart->lessThan($tailStart)) {
+                foreach ($this->chunkedBaseRows($symbol->id, '1h', $storedStart, $tailStart) as $row) {
+                    yield $row;
+                }
+            }
+
+            foreach ($tailRows as $row) {
+                yield $row;
+            }
+        })();
+
+        $hourBase = Timeframe::parse('1h');
+
+        return $this->accumulate($rows, $tf, $timezone, $hourBase);
+    }
+
+    /**
+     * Streaming equivalent of aggregate() for replay cursors: completed stored hours are reused
+     * and only the trailing partial hour(s) are rebuilt from base rows strictly before $asOfUtc.
+     */
+    protected function aggregateAsOfFromHourlySource(
+        Symbol $symbol,
+        Timeframe $tf,
+        CarbonImmutable $fromUtc,
+        CarbonImmutable $asOfUtc,
+        string $timezone,
+    ): ?Collection {
+        $firstBucket = $this->bucketStart($fromUtc, $tf, $timezone);
+        $asOfHour = $asOfUtc->startOfHour();
+
+        $storedBase = fn () => DB::table('market_candles')
+            ->where('symbol_id', $symbol->id)
+            ->where('timeframe', '1h')
+            ->where('time', '>=', $firstBucket)
+            ->where('time', '<', $asOfHour);
+
+        $storedMax = (clone $storedBase())->max('time');
+
+        if ($storedMax === null) {
+            return null;
+        }
+
+        $storedMin = (clone $storedBase())->min('time');
+
+        if ($storedMin === null) {
+            return null;
+        }
+
+        $storedMinUtc = CarbonImmutable::parse((string) $storedMin, 'UTC');
+
+        if ($storedMinUtc->greaterThan($firstBucket)) {
+            $hasBaseBefore = DB::table('market_candles')
+                ->where('symbol_id', $symbol->id)
+                ->where('timeframe', '1m')
+                ->where('time', '>=', $firstBucket)
+                ->where('time', '<', $storedMinUtc)
+                ->exists();
+
+            if ($hasBaseBefore) {
+                return null;
+            }
+        }
+
+        $afterStored = CarbonImmutable::parse((string) $storedMax, 'UTC')->addHour();
+        $tailStart = $afterStored->lessThan($asOfHour) ? $afterStored : $asOfHour;
+
+        if ($asOfUtc->getTimestamp() - $tailStart->getTimestamp() > 31 * 86400) {
+            return null;
+        }
+
+        $tailRows = $tailStart->lessThan($asOfUtc)
+            ? $this->aggregateTailHours($symbol->id, $tailStart, $asOfUtc)
+            : [];
+
+        $storedStart = $storedMinUtc->greaterThan($firstBucket) ? $storedMinUtc : $firstBucket;
+
+        $rows = (function () use ($symbol, $storedStart, $tailStart, $tailRows) {
+            if ($storedStart->lessThan($tailStart)) {
+                foreach ($this->chunkedBaseRows($symbol->id, '1h', $storedStart, $tailStart) as $row) {
+                    yield $row;
+                }
+            }
+
+            foreach ($tailRows as $row) {
+                yield $row;
+            }
+        })();
+
+        return $this->accumulate($rows, $tf, $timezone, Timeframe::parse('1h'));
+    }
+
+    /**
+     * @return array<int, object>
+     */
+    protected function aggregateTailHours(int $symbolId, CarbonImmutable $fromUtc, CarbonImmutable $toUtc): array
+    {
+        $buckets = [];
+
+        foreach ($this->chunkedBaseRows($symbolId, '1m', $fromUtc, $toUtc) as $row) {
+            $ts = strtotime(substr((string) $row->time, 0, 19).' UTC');
+
+            if ($ts === false) {
+                continue;
+            }
+
+            $hourTs = intdiv($ts, 3600) * 3600;
+
+            if (! isset($buckets[$hourTs])) {
+                $buckets[$hourTs] = [
+                    'time' => gmdate('Y-m-d H:i:s', $hourTs),
+                    'open' => (float) $row->open,
+                    'high' => (float) $row->high,
+                    'low' => (float) $row->low,
+                    'close' => (float) $row->close,
+                    'ask_open' => $row->ask_open !== null ? (float) $row->ask_open : null,
+                    'ask_high' => $row->ask_high !== null ? (float) $row->ask_high : null,
+                    'ask_low' => $row->ask_low !== null ? (float) $row->ask_low : null,
+                    'ask_close' => $row->ask_close !== null ? (float) $row->ask_close : null,
+                    'spread_points' => $row->spread_points !== null ? (int) $row->spread_points : null,
+                    'spread_price' => $row->spread_price !== null ? (float) $row->spread_price : null,
+                    'tick_volume' => null,
+                    'real_volume' => null,
+                    'trades_count' => null,
+                    'exact' => 0,
+                    'derived' => 0,
+                    'none' => 0,
+                    'last_time' => $ts,
+                    'is_final' => (bool) $row->is_final,
+                    'has_ask' => false,
+                ];
+            }
+
+            $bucket = &$buckets[$hourTs];
+            $bucket['high'] = max($bucket['high'], (float) $row->high);
+            $bucket['low'] = min($bucket['low'], (float) $row->low);
+            $bucket['close'] = (float) $row->close;
+
+            if ($row->ask_open !== null && $bucket['ask_open'] === null) {
+                $bucket['ask_open'] = (float) $row->ask_open;
+            }
+
+            if ($row->ask_high !== null) {
+                $bucket['ask_high'] = $bucket['ask_high'] === null
+                    ? (float) $row->ask_high
+                    : max($bucket['ask_high'], (float) $row->ask_high);
+            }
+
+            if ($row->ask_low !== null) {
+                $bucket['ask_low'] = $bucket['ask_low'] === null
+                    ? (float) $row->ask_low
+                    : min($bucket['ask_low'], (float) $row->ask_low);
+            }
+
+            if ($row->ask_close !== null) {
+                $bucket['ask_close'] = (float) $row->ask_close;
+            }
+
+            if ($row->ask_open !== null || $row->ask_high !== null || $row->ask_low !== null || $row->ask_close !== null) {
+                $bucket['has_ask'] = true;
+            }
+
+            if ($row->spread_points !== null) {
+                $bucket['spread_points'] = (int) $row->spread_points;
+            }
+
+            if ($row->spread_price !== null) {
+                $bucket['spread_price'] = (float) $row->spread_price;
+            }
+
+            if ($row->tick_volume !== null) {
+                $bucket['tick_volume'] = ($bucket['tick_volume'] ?? 0) + (int) $row->tick_volume;
+            }
+
+            if ($row->real_volume !== null) {
+                $bucket['real_volume'] = ($bucket['real_volume'] ?? 0.0) + (float) $row->real_volume;
+            }
+
+            if ($row->trades_count !== null) {
+                $bucket['trades_count'] = ($bucket['trades_count'] ?? 0) + (int) $row->trades_count;
+            }
+
+            $source = strtolower((string) $row->bid_ask_source);
+
+            if (in_array($source, ['exact', 'derived', 'none'], true)) {
+                $bucket[$source]++;
+            } else {
+                $bucket['none']++;
+            }
+
+            $bucket['last_time'] = $ts;
+            $bucket['is_final'] = (bool) $row->is_final;
+            unset($bucket);
+        }
+
+        ksort($buckets);
+        $rows = [];
+
+        foreach ($buckets as $hourTs => $bucket) {
+            if (! $bucket['has_ask']) {
+                $source = 'none';
+            } elseif ($bucket['exact'] > 0 && $bucket['derived'] === 0 && $bucket['none'] === 0) {
+                $source = 'exact';
+            } else {
+                $source = 'derived';
+            }
+
+            $rows[] = (object) [
+                'time' => $bucket['time'],
+                'open' => $bucket['open'],
+                'high' => $bucket['high'],
+                'low' => $bucket['low'],
+                'close' => $bucket['close'],
+                'ask_open' => $bucket['ask_open'],
+                'ask_high' => $bucket['ask_high'],
+                'ask_low' => $bucket['ask_low'],
+                'ask_close' => $bucket['ask_close'],
+                'spread_points' => $bucket['spread_points'],
+                'spread_price' => $bucket['spread_price'],
+                'tick_volume' => $bucket['tick_volume'],
+                'real_volume' => $bucket['real_volume'],
+                'trades_count' => $bucket['trades_count'],
+                'bid_ask_source' => $source,
+                'is_final' => $bucket['is_final'] && ($bucket['last_time'] + 60 >= $hourTs + 3600),
+            ];
+        }
+
+        return $rows;
+    }
+
+    /**
+     * Keyset-chunked base row stream: keeps memory bounded even when a fallback aggregation
+     * spans millions of 1m rows.
+     *
+     * @return \Generator<int, object>
+     */
+    protected function chunkedBaseRows(int $symbolId, string $timeframe, CarbonImmutable $fromUtc, CarbonImmutable $toUtc): \Generator
+    {
+        $columns = [
+            'time', 'open', 'high', 'low', 'close',
+            'ask_open', 'ask_high', 'ask_low', 'ask_close',
+            'spread_points', 'spread_price',
+            'tick_volume', 'real_volume', 'trades_count',
+            'bid_ask_source', 'is_final',
+        ];
+        $lastTime = null;
+
+        while (true) {
+            $query = DB::table('market_candles')
+                ->where('symbol_id', $symbolId)
+                ->where('timeframe', $timeframe)
+                ->where('time', '>=', $fromUtc)
+                ->where('time', '<', $toUtc);
+
+            if ($lastTime !== null) {
+                $query->where('time', '>', $lastTime);
+            }
+
+            $chunk = $query->orderBy('time')->limit(2500)->get($columns);
+
+            if ($chunk->isEmpty()) {
+                return;
+            }
+
+            foreach ($chunk as $row) {
+                yield $row;
+            }
+
+            $lastTime = $chunk->last()->time;
+        }
     }
 
     /**
@@ -135,18 +520,23 @@ class TimeframeAggregator
         }
 
         $timezone = $this->timezone($symbol);
+
+        if ($this->canUseHourlySource($tf, $fromUtc, $asOfUtc, $timezone)) {
+            $hourly = $this->aggregateAsOfFromHourlySource($symbol, $tf, $fromUtc, $asOfUtc, $timezone);
+
+            if ($hourly !== null) {
+                return $hourly;
+            }
+        }
+
         $firstBucket = $this->bucketStart($fromUtc, $tf, $timezone);
 
-        $rows = MarketCandle::query()
-            ->where('symbol_id', $symbol->id)
-            ->where('timeframe', $base->token)
-            ->where('time', '>=', $firstBucket)
-            ->where('time', '<', $asOfUtc)
-            ->orderBy('time')
-            ->toBase()
-            ->cursor();
-
-        return $this->accumulate($rows, $tf, $timezone, $base);
+        return $this->accumulate(
+            $this->chunkedBaseRows($symbol->id, $base->token, $firstBucket, $asOfUtc),
+            $tf,
+            $timezone,
+            $base,
+        );
     }
 
     /**
@@ -405,6 +795,11 @@ class TimeframeAggregator
                 );
             })
             ->values();
+    }
+
+    public function timezoneFor(Symbol $symbol): string
+    {
+        return $this->timezone($symbol);
     }
 
     protected function timezone(Symbol $symbol): string

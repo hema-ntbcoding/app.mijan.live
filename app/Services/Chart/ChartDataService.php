@@ -630,7 +630,8 @@ class ChartDataService
         return match ($tf->unit) {
             // Indian cash/F&O sessions are ~6h/day on weekdays (~18% of calendar time) → pad 6x.
             'm', 'h' => $buckets * 6,
-            'd', 'w' => $buckets * 2,
+            'd' => $buckets + max(20, (int) ceil($buckets * 0.6)),
+            'w' => $buckets + max(12, (int) ceil($buckets * 0.1)),
             default => $buckets,
         };
     }
@@ -874,6 +875,14 @@ class ChartDataService
                 }
             }
 
+            $bucketMeta = $this->bucketMetaFor(
+                $type === 'symbol' ? $symbol : null,
+                $type === 'dataset' ? $dataset : null,
+                $tf,
+                $window->last(),
+                $type === 'symbol' && ! empty($native),
+            );
+
             return [
                 'instrument' => $instrument,
                 'timeframe' => $tf->token,
@@ -883,6 +892,7 @@ class ChartDataService
                 'has_more' => false,
                 'has_more_newer' => $hasMoreNewer,
                 'quote' => $quotePayload,
+                ...$bucketMeta,
             ];
         }
 
@@ -912,6 +922,14 @@ class ChartDataService
             }
         }
 
+        $bucketMeta = $this->bucketMetaFor(
+            $type === 'symbol' ? $symbol : null,
+            $type === 'dataset' ? $dataset : null,
+            $tf,
+            $window->last(),
+            $type === 'symbol' && ! empty($native),
+        );
+
         return [
             'instrument' => $instrument,
             'timeframe' => $tf->token,
@@ -921,6 +939,7 @@ class ChartDataService
             'has_more' => $hasMore,
             'has_more_newer' => false,
             'quote' => $quotePayload,
+            ...$bucketMeta,
         ];
     }
 
@@ -1122,6 +1141,7 @@ class ChartDataService
         }
 
         $quote = MarketQuote::where('symbol_id', $symbol->id)->first();
+        $lastTimestamp = $candles !== [] ? (int) end($candles)['time'] : null;
 
         return [
             'instrument' => $this->instrumentPayload($symbol),
@@ -1131,6 +1151,10 @@ class ChartDataService
             'candles' => $candles,
             'has_more' => $hasMore,
             'has_more_newer' => $hasMoreNewer,
+            'bucket_start' => $lastTimestamp,
+            'bucket_end' => $lastTimestamp !== null ? $lastTimestamp + $interval : null,
+            'bucket_timezone' => 'UTC',
+            'server_time_ms' => (int) floor(microtime(true) * 1000),
             'quote' => $quote ? [
                 'bid' => (float) $quote->bid,
                 'ask' => (float) $quote->ask,
@@ -1141,11 +1165,179 @@ class ChartDataService
     }
 
     /**
+     * Replay snapshot for time-based second timeframes, aggregated from stored 1s candles
+     * strictly before the cursor. The current bucket is a true partial candle.
+     *
+     * @return array<string, mixed>
+     */
+    protected function replaySecondCandles(
+        Symbol $symbol,
+        Timeframe $tf,
+        CarbonImmutable $asOfUtc,
+        int $limit,
+        ?CarbonImmutable $beforeUtc,
+    ): array {
+        $interval = max(1, $tf->seconds());
+        $cursorTs = $asOfUtc->getTimestamp();
+        $upperTs = $beforeUtc && $beforeUtc->lessThan($asOfUtc) ? $beforeUtc->getTimestamp() : $cursorTs;
+        $bucketStart = intdiv($cursorTs, $interval) * $interval;
+        $bucketEnd = $bucketStart + $interval;
+        $upperBucketStart = intdiv($upperTs, $interval) * $interval;
+        $firstStart = $upperBucketStart - ($limit + 1) * $interval;
+        $rawLimit = min(500000, max(100, ($limit + 2) * $interval + $interval));
+
+        $rows = $this->chunkedSecondRows($symbol->id, $firstStart, $upperTs, $rawLimit);
+
+        $buckets = [];
+
+        foreach ($rows as $row) {
+            $ts = strtotime(substr((string) $row->time, 0, 19).' UTC');
+
+            if ($ts === false) {
+                continue;
+            }
+
+            $start = intdiv($ts, $interval) * $interval;
+            $open = (float) $row->open;
+            $high = (float) $row->high;
+            $low = (float) $row->low;
+            $close = (float) $row->close;
+            $volume = (float) ($row->tick_volume ?? 0);
+
+            if (! isset($buckets[$start])) {
+                $buckets[$start] = [
+                    'open' => $open,
+                    'high' => $high,
+                    'low' => $low,
+                    'close' => $close,
+                    'volume' => $volume,
+                ];
+
+                continue;
+            }
+
+            $buckets[$start]['high'] = max($buckets[$start]['high'], $high);
+            $buckets[$start]['low'] = min($buckets[$start]['low'], $low);
+            $buckets[$start]['close'] = $close;
+            $buckets[$start]['volume'] += $volume;
+        }
+
+        ksort($buckets);
+        $buckets = array_slice($buckets, -$limit, null, true);
+        $candles = [];
+
+        foreach ($buckets as $start => $bucket) {
+            $candles[] = [
+                'time' => (int) $start,
+                'open' => $bucket['open'],
+                'high' => $bucket['high'],
+                'low' => $bucket['low'],
+                'close' => $bucket['close'],
+                'volume' => $bucket['volume'],
+                'is_final' => ((int) $start + $interval) <= $cursorTs,
+            ];
+        }
+
+        $hasMore = false;
+
+        if ($candles !== []) {
+            $hasMore = DB::table('market_second_candles')
+                ->where('symbol_id', $symbol->id)
+                ->where('interval_seconds', 1)
+                ->where('time', '<', gmdate('Y-m-d H:i:s', (int) $candles[0]['time']))
+                ->exists();
+        }
+
+        $nextTime = null;
+
+        if ($limit <= 2) {
+            $next = DB::table('market_second_candles')
+                ->where('symbol_id', $symbol->id)
+                ->where('interval_seconds', 1)
+                ->where('time', '>=', gmdate('Y-m-d H:i:s', $cursorTs))
+                ->min('time');
+            $nextTime = $next ? CarbonImmutable::parse((string) $next, 'UTC')->getTimestamp() : null;
+        }
+
+        $last = $candles !== [] ? $candles[count($candles) - 1] : null;
+        $partial = $last !== null
+            && (int) $last['time'] === $bucketStart
+            && $cursorTs < $bucketEnd;
+
+        return [
+            'instrument' => $this->instrumentPayload($symbol),
+            'timeframe' => $tf->token,
+            'candle_type' => 'time',
+            'candle_size' => null,
+            'candles' => $candles,
+            'has_more' => $hasMore,
+            'has_more_newer' => false,
+            'quote' => null,
+            'replay' => [
+                'as_of' => $cursorTs,
+                'bucket_start' => $bucketStart,
+                'bucket_end' => $bucketEnd,
+                'remaining_seconds' => max(0, $bucketEnd - $cursorTs),
+                'partial' => $partial,
+                'base_step_seconds' => 1,
+                'timeframe_minutes' => 0,
+                'timeframe_seconds' => $interval,
+                'next_time' => $nextTime,
+            ],
+        ];
+    }
+
+    /**
+     * Keyset-chunked stream of stored 1s base candles so second replay never loads a whole
+     * multi-minute range of raw rows into memory at once.
+     *
+     * @return \Generator<int, object>
+     */
+    protected function chunkedSecondRows(int $symbolId, int $fromTs, int $toTs, int $maxRows): \Generator
+    {
+        $columns = ['time', 'open', 'high', 'low', 'close', 'tick_volume'];
+        $from = gmdate('Y-m-d H:i:s', $fromTs);
+        $to = gmdate('Y-m-d H:i:s', $toTs);
+        $cursor = null;
+        $fetched = 0;
+
+        while ($fetched < $maxRows) {
+            $query = DB::table('market_second_candles')
+                ->where('symbol_id', $symbolId)
+                ->where('interval_seconds', 1)
+                ->where('time', '>=', $from)
+                ->where('time', '<', $to);
+
+            if ($cursor !== null) {
+                $query->where('time', '>', $cursor);
+            }
+
+            $size = min(5000, $maxRows - $fetched);
+            $chunk = $query->orderBy('time')->limit($size)->get($columns);
+
+            if ($chunk->isEmpty()) {
+                return;
+            }
+
+            foreach ($chunk as $row) {
+                yield $row;
+            }
+
+            $fetched += $chunk->count();
+            $cursor = $chunk->last()->time;
+
+            if ($chunk->count() < $size) {
+                return;
+            }
+        }
+    }
+
+    /**
      * Available base-history bounds for replay/date jump.
      *
      * @return array<string, mixed>
      */
-    public function replayBounds(string $instrumentKey, ?User $user = null, string $candleType = 'time', int|float|string|null $candleSize = null): array
+    public function replayBounds(string $instrumentKey, ?User $user = null, string $candleType = 'time', int|float|string|null $candleSize = null, ?string $timeframeToken = null): array
     {
         [$type, $id] = $this->parseKey($instrumentKey);
         $candleType = strtolower(trim($candleType ?: 'time'));
@@ -1189,6 +1381,46 @@ class ChartDataService
                 'min_iso' => $minUtc->toIso8601String(),
                 'max_iso' => $maxUtc->toIso8601String(),
                 'previous_iso' => $previousUtc->toIso8601String(),
+            ];
+        }
+
+        $secondsTf = $timeframeToken ? Timeframe::parse($timeframeToken) : null;
+
+        if ($secondsTf && $secondsTf->isSeconds()) {
+            if ($type !== 'symbol') {
+                throw new InvalidArgumentException('Seconds replay is only available for live market symbols.');
+            }
+
+            $symbol = Symbol::with('source')->find($id);
+
+            if (! $symbol) {
+                throw new InvalidArgumentException("Unknown instrument [{$instrumentKey}].");
+            }
+
+            if ($symbol->market_type && ! in_array($symbol->market_type->value, $this->allowedMarketTypes($user), true)) {
+                throw new InvalidArgumentException("Unknown or inaccessible instrument [{$instrumentKey}].");
+            }
+
+            $base = fn () => DB::table('market_second_candles')
+                ->where('symbol_id', $symbol->id)
+                ->where('interval_seconds', 1);
+            $min = $base()->min('time');
+            $max = $base()->max('time');
+            $previous = $max ? (clone $base())->where('time', '<', $max)->max('time') : null;
+            $minUtc = $min ? CarbonImmutable::parse((string) $min, 'UTC') : null;
+            $maxUtc = $max ? CarbonImmutable::parse((string) $max, 'UTC') : null;
+            $previousUtc = $previous ? CarbonImmutable::parse((string) $previous, 'UTC') : null;
+
+            return [
+                'instrument' => $this->instrumentPayload($symbol),
+                'timeframe' => $secondsTf->token,
+                'unit' => 's',
+                'min' => $minUtc?->getTimestamp(),
+                'max' => $maxUtc?->getTimestamp(),
+                'previous' => $previousUtc?->getTimestamp(),
+                'min_iso' => $minUtc?->toIso8601String(),
+                'max_iso' => $maxUtc?->toIso8601String(),
+                'previous_iso' => $previousUtc?->toIso8601String(),
             ];
         }
 
@@ -1268,6 +1500,7 @@ class ChartDataService
         string $candleType = 'time',
         int|float|string|null $candleSize = null,
         ?int $atMs = null,
+        ?string $timeframeToken = null,
     ): array {
         [$type, $id] = $this->parseKey($instrumentKey);
         $asOfUtc = CarbonImmutable::instance($asOf)->utc();
@@ -1323,6 +1556,59 @@ class ChartDataService
                 'nearest_after_ms' => $afterMs,
                 'nearest_after_iso' => $afterUtc?->toIso8601String(),
                 'tolerance_ms' => $data['tolerance_ms'],
+            ];
+        }
+
+        $secondsTf = $timeframeToken ? Timeframe::parse($timeframeToken) : null;
+
+        if ($secondsTf && $secondsTf->isSeconds()) {
+            if ($type !== 'symbol') {
+                throw new InvalidArgumentException('Seconds replay is only available for live market symbols.');
+            }
+
+            $symbol = Symbol::with('source')->find($id);
+
+            if (! $symbol) {
+                throw new InvalidArgumentException("Unknown instrument [{$instrumentKey}].");
+            }
+
+            if ($symbol->market_type && ! in_array($symbol->market_type->value, $this->allowedMarketTypes($user), true)) {
+                throw new InvalidArgumentException("Unknown or inaccessible instrument [{$instrumentKey}].");
+            }
+
+            $timeString = $asOfUtc->format('Y-m-d H:i:s');
+            $base = fn () => DB::table('market_second_candles')
+                ->where('symbol_id', $symbol->id)
+                ->where('interval_seconds', 1);
+            $minTime = $base()->min('time');
+            $maxTime = $base()->max('time');
+            $exact = $base()->where('time', $timeString)->exists();
+            $beforeTime = $base()->where('time', '<', $timeString)->max('time');
+            $afterTime = $base()->where('time', '>', $timeString)->min('time');
+            $minUtc = $minTime ? CarbonImmutable::parse((string) $minTime, 'UTC') : null;
+            $maxUtc = $maxTime ? CarbonImmutable::parse((string) $maxTime, 'UTC') : null;
+            $beforeUtc = $beforeTime ? CarbonImmutable::parse((string) $beforeTime, 'UTC') : null;
+            $afterUtc = $afterTime ? CarbonImmutable::parse((string) $afterTime, 'UTC') : null;
+            $inBounds = $minUtc !== null && $maxUtc !== null
+                && $asOfUtc->greaterThanOrEqualTo($minUtc)
+                && $asOfUtc->lessThanOrEqualTo($maxUtc);
+
+            return [
+                'instrument' => $this->instrumentPayload($symbol),
+                'timeframe' => $secondsTf->token,
+                'unit' => 's',
+                'at' => $asOfUtc->getTimestamp(),
+                'at_iso' => $asOfUtc->toIso8601String(),
+                'available' => $exact,
+                'in_bounds' => $inBounds,
+                'min' => $minUtc?->getTimestamp(),
+                'max' => $maxUtc?->getTimestamp(),
+                'min_iso' => $minUtc?->toIso8601String(),
+                'max_iso' => $maxUtc?->toIso8601String(),
+                'nearest_before' => $beforeUtc?->getTimestamp(),
+                'nearest_before_iso' => $beforeUtc?->toIso8601String(),
+                'nearest_after' => $afterUtc?->getTimestamp(),
+                'nearest_after_iso' => $afterUtc?->toIso8601String(),
             ];
         }
 
@@ -1464,12 +1750,26 @@ class ChartDataService
             ];
         }
 
-        if ($tf->isSeconds()) {
-            throw new InvalidArgumentException('Replay is only available for minute or higher timeframes.');
-        }
-
         $asOfUtc = CarbonImmutable::instance($asOf)->utc();
         $beforeUtc = $before ? CarbonImmutable::instance($before)->utc() : null;
+
+        if ($tf->isSeconds()) {
+            if ($type !== 'symbol') {
+                throw new InvalidArgumentException('Seconds replay is only available for live market symbols.');
+            }
+
+            $symbol = Symbol::with('source')->find($id);
+
+            if (! $symbol) {
+                throw new InvalidArgumentException("Unknown instrument [{$instrumentKey}].");
+            }
+
+            if ($symbol->market_type && ! in_array($symbol->market_type->value, $this->allowedMarketTypes($user), true)) {
+                throw new InvalidArgumentException("Unknown or inaccessible instrument [{$instrumentKey}].");
+            }
+
+            return $this->replaySecondCandles($symbol, $tf, $asOfUtc, $limit, $beforeUtc);
+        }
         $upper = $beforeUtc && $beforeUtc->lessThan($asOfUtc) ? $beforeUtc : $asOfUtc;
         $buckets = $this->symbolWindowBuckets($tf, $limit);
         $from = $this->windowStart($upper, $tf, $buckets);
@@ -1666,6 +1966,7 @@ class ChartDataService
             'market_type' => $symbol->market_type?->value,
             'source' => $symbol->source?->code,
             'source_name' => $symbol->source?->name,
+            'timezone' => $this->aggregator->timezoneFor($symbol),
             'digits' => (int) $symbol->digits,
         ];
     }
@@ -1684,13 +1985,76 @@ class ChartDataService
             'market_type' => 'synthetic',
             'source' => 'custom',
             'source_name' => 'Custom / Generated',
+            'timezone' => 'UTC',
             'digits' => 2,
         ];
     }
 
     /**
+     * Exact close boundary of the newest candle bucket (calendar/DST/timezone aware) so the
+     * chart countdown is correct for every timeframe from seconds to months/years.
+     *
      * @return array<string, mixed>
      */
+    protected function bucketMetaFor(?Symbol $symbol, ?ChartDataset $dataset, Timeframe $tf, ?CandleData $lastCandle, bool $native = false): array
+    {
+        $serverNowMs = (int) floor(microtime(true) * 1000);
+        $timezone = $symbol ? $this->aggregator->timezoneFor($symbol) : 'UTC';
+
+        if (! $lastCandle) {
+            return [
+                'bucket_start' => null,
+                'bucket_end' => null,
+                'bucket_timezone' => $timezone,
+                'server_time_ms' => $serverNowMs,
+            ];
+        }
+
+        $start = $lastCandle->time->getTimestamp();
+
+        if ($tf->isSeconds()) {
+            return [
+                'bucket_start' => $start,
+                'bucket_end' => $start + max(1, $tf->seconds()),
+                'bucket_timezone' => 'UTC',
+                'server_time_ms' => $serverNowMs,
+            ];
+        }
+
+        if ($symbol) {
+            if ($native) {
+                return [
+                    'bucket_start' => $start,
+                    'bucket_end' => $start + max(60, $tf->seconds()),
+                    'bucket_timezone' => $timezone,
+                    'server_time_ms' => $serverNowMs,
+                ];
+            }
+
+            $window = $this->aggregator->bucketWindow($symbol, $tf, $lastCandle->time);
+        } elseif ($dataset) {
+            $window = $this->aggregator->datasetBucketWindow($dataset, $tf, $lastCandle->time);
+        } else {
+            $window = null;
+        }
+
+        if ($window) {
+            return [
+                'bucket_start' => $start,
+                'bucket_end' => $window['end']->getTimestamp(),
+                'bucket_timezone' => $window['timezone'],
+                'server_time_ms' => $serverNowMs,
+            ];
+        }
+
+        return [
+            'bucket_start' => $start,
+            'bucket_end' => $start + max(1, $tf->seconds()),
+            'bucket_timezone' => $timezone,
+            'server_time_ms' => $serverNowMs,
+        ];
+    }
+
     protected function candlePayload(CandleData $candle): array
     {
         return [

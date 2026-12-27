@@ -247,6 +247,68 @@ class TimeframeAggregatorTest extends TestCase
         $this->assertSame(1, $candles[1]->extra['base_candles']);
     }
 
+    public function test_large_timeframes_reuse_stored_hourly_history_and_rebuild_only_the_tail(): void
+    {
+        $symbol = $this->btc();
+        $dayStart = $this->at('2026-12-23 00:00:00');
+
+        for ($hour = 0; $hour < 24; $hour++) {
+            MarketCandle::create([
+                'symbol_id' => $symbol->id,
+                'timeframe' => '1h',
+                'time' => $dayStart->addHours($hour)->format('Y-m-d H:i:s'),
+                'open' => 100 + $hour,
+                'high' => 101 + $hour,
+                'low' => 99 + $hour,
+                'close' => 100.5 + $hour,
+                'tick_volume' => 10,
+                'bid_ask_source' => BidAskSource::None,
+                'origin' => 'backfill',
+                'is_final' => true,
+            ]);
+        }
+
+        for ($minute = 0; $minute < 60; $minute++) {
+            $this->baseCandle($symbol, $this->at('2026-12-24 00:00:00')->addMinutes($minute), [
+                'open' => 200 + $minute,
+                'high' => 201 + $minute,
+                'low' => 199 + $minute,
+                'close' => 200.5 + $minute,
+                'tick_volume' => 10,
+            ]);
+        }
+
+        $candles = $this->aggregator()->aggregate($symbol, '1D', $dayStart, $this->at('2026-12-24 01:00:00'));
+
+        $this->assertCount(2, $candles);
+
+        $first = $candles[0];
+        $this->assertSame('2026-12-23 00:00:00', $first->time->format('Y-m-d H:i:s'));
+        $this->assertEqualsWithDelta(100.0, $first->open, 0.000001);
+        $this->assertEqualsWithDelta(124.0, $first->high, 0.000001);
+        $this->assertEqualsWithDelta(99.0, $first->low, 0.000001);
+        $this->assertEqualsWithDelta(123.5, $first->close, 0.000001);
+        $this->assertSame(240, $first->tickVolume);
+        $this->assertTrue($first->isFinal);
+
+        $tail = $candles[1];
+        $this->assertSame('2026-12-24 00:00:00', $tail->time->format('Y-m-d H:i:s'));
+        $this->assertEqualsWithDelta(200.0, $tail->open, 0.000001);
+        $this->assertEqualsWithDelta(260.0, $tail->high, 0.000001);
+        $this->assertEqualsWithDelta(199.0, $tail->low, 0.000001);
+        $this->assertEqualsWithDelta(259.5, $tail->close, 0.000001);
+        $this->assertSame(600, $tail->tickVolume);
+        $this->assertFalse($tail->isFinal);
+
+        $replay = $this->aggregator()->aggregateAsOf($symbol, '1D', $dayStart, $this->at('2026-12-24 00:30:00'));
+
+        $this->assertCount(2, $replay);
+        $this->assertEqualsWithDelta(229.5, $replay[1]->close, 0.000001);
+        $this->assertEqualsWithDelta(230.0, $replay[1]->high, 0.000001);
+        $this->assertSame(300, $replay[1]->tickVolume);
+        $this->assertFalse($replay[1]->isFinal);
+    }
+
     public function test_mixed_ask_data_degrades_to_derived_and_bid_only_buckets_to_none(): void
     {
         $symbol = $this->btc();

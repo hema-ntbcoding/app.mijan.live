@@ -397,6 +397,35 @@ class ChartDataApiTest extends TestCase
         }
     }
 
+    public function test_candle_payload_exposes_exact_bucket_close_metadata_for_every_timeframe_family(): void
+    {
+        $gold = Symbol::with('source')->where('code', 'XAUUSD')->firstOrFail();
+        $this->seedRecentMinutes($gold, 90);
+
+        $aggregator = app(\App\Services\MarketData\TimeframeAggregator::class);
+
+        foreach (['1m', '1h', '1D', '1W', '1M', '1Y'] as $token) {
+            $response = $this->actingAs($this->trader)->getJson(route('chart.data.candles', [
+                'instrument' => 'symbol:'.$gold->id,
+                'timeframe' => $token,
+                'limit' => 5,
+            ]))->assertOk();
+
+            $json = $response->json();
+            $candles = $json['candles'];
+            $this->assertNotEmpty($candles, "No candles returned for {$token}");
+
+            $lastTime = end($candles)['time'];
+            $window = $aggregator->bucketWindow($gold, \App\Support\MarketData\Timeframe::parse($token), CarbonImmutable::createFromTimestampUTC($lastTime));
+
+            $this->assertSame($lastTime, $json['bucket_start'], "bucket_start mismatch for {$token}");
+            $this->assertSame($window['end']->getTimestamp(), $json['bucket_end'], "bucket_end mismatch for {$token}");
+            $this->assertSame('Europe/Athens', $json['bucket_timezone'], "timezone mismatch for {$token}");
+            $this->assertIsInt($json['server_time_ms']);
+            $this->assertLessThan(10000, abs((int) floor(microtime(true) * 1000) - $json['server_time_ms']));
+        }
+    }
+
     public function test_symbol_candles_fall_back_to_latest_available_data_when_market_is_closed(): void
     {
         $btc = $this->btc();

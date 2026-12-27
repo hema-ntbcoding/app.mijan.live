@@ -7,6 +7,7 @@ import {
     createChart,
 } from 'lightweight-charts';
 import { fetchCandles, fetchReplay, fetchReplayAvailability, fetchReplayBounds } from './api';
+import { formatCountdownDuration } from './duration';
 import { DrawingEngine } from './drawings/engine';
 import { drawingColor } from './drawings/painter';
 import { distanceFromValue, formatMoney, formatPositionPct, formatPositionRatio, positionMetrics, stopPriceFor, targetPriceFor, valueFromDistance } from './drawings/position';
@@ -94,6 +95,83 @@ const DEFAULT_RIGHT_BARS = 5;
 const QUOTE_BID_COLOR = '#f43f5e';
 const QUOTE_ASK_COLOR = '#10b981';
 const QUOTE_LINE_WIDTH = 2;
+
+const timezoneFormatterCache = new Map();
+
+function timeZoneDateParts(timestampMs, timeZone) {
+    const date = new Date(timestampMs);
+    const zone = String(timeZone || 'UTC');
+
+    if (zone === 'UTC') {
+        return {
+            year: date.getUTCFullYear(),
+            month: date.getUTCMonth(),
+            day: date.getUTCDate(),
+            hour: date.getUTCHours(),
+            minute: date.getUTCMinutes(),
+            second: date.getUTCSeconds(),
+        };
+    }
+
+    let formatter = timezoneFormatterCache.get(zone);
+
+    if (!formatter) {
+        formatter = new Intl.DateTimeFormat('en-US', {
+            timeZone: zone,
+            year: 'numeric',
+            month: '2-digit',
+            day: '2-digit',
+            hour: '2-digit',
+            minute: '2-digit',
+            second: '2-digit',
+            hourCycle: 'h23',
+        });
+        timezoneFormatterCache.set(zone, formatter);
+    }
+
+    const values = {};
+
+    for (const part of formatter.formatToParts(date)) {
+        if (part.type !== 'literal') {
+            values[part.type] = part.value;
+        }
+    }
+
+    return {
+        year: Number(values.year),
+        month: Number(values.month) - 1,
+        day: Number(values.day),
+        hour: Number(values.hour) % 24,
+        minute: Number(values.minute),
+        second: Number(values.second),
+    };
+}
+
+function zonedWallTimeToUtcMs(year, monthIndex, day, hour, minute, second, timeZone) {
+    const zone = String(timeZone || 'UTC');
+    const wallAsUtc = Date.UTC(year, monthIndex, day, hour, minute, second);
+
+    if (zone === 'UTC') {
+        return wallAsUtc;
+    }
+
+    let guess = wallAsUtc;
+
+    for (let i = 0; i < 4; i += 1) {
+        const parts = timeZoneDateParts(guess, zone);
+        const localAsUtc = Date.UTC(parts.year, parts.month, parts.day, parts.hour, parts.minute, parts.second);
+        const offset = localAsUtc - guess;
+        const next = wallAsUtc - offset;
+
+        if (Math.abs(next - guess) < 1000) {
+            return next;
+        }
+
+        guess = next;
+    }
+
+    return guess;
+}
 
 function escapeHtml(value) {
     return String(value ?? '')
@@ -259,6 +337,7 @@ export class ChartWorkspace {
             atEnd: false,
             bounds: null,
             boundsLoading: null,
+            boundsLoadingKey: null,
             timer: null,
             uiTimer: null,
             requestSeq: 0,
@@ -298,6 +377,9 @@ export class ChartWorkspace {
         this.restorePending = false;
         this.restoreAlignTimer = null;
         this.countdown = null;
+        this.countdownBucket = null;
+        this.serverClockOffsetMs = 0;
+        this.zeroPolledKey = null;
         this.viewAnimFrame = null;
         this.seriesPriceLineVisible = true;
         this.quoteLayer = null;
@@ -745,6 +827,7 @@ export class ChartWorkspace {
 
     selectTimeframe(token) {
         const next = String(token || '').trim();
+        const previousTimeframe = this.timeframe;
         const wasMicro = this.candleType !== 'time';
         const replayWasMicro = this.isMicroReplayActive();
 
@@ -762,7 +845,7 @@ export class ChartWorkspace {
         this.syncToolbar();
 
         if (this.replayState.active && this.instrument) {
-            if (this.isSecondsTimeframe(next) || replayWasMicro) {
+            if (replayWasMicro) {
                 return this.exitReplay();
             }
 
@@ -770,7 +853,17 @@ export class ChartWorkspace {
 
             this.pauseReplay();
 
-            return this.loadReplaySnapshot({
+            // Minute+ replay reads base 1m candles by open time; when coming from a mid-minute
+            // seconds cursor, advance to the next minute boundary so no unfinished 1m candle leaks.
+            if (this.isSecondsTimeframe(previousTimeframe) && !this.isSecondsTimeframe(next)) {
+                const cursor = Number(this.replayState.cursor);
+
+                if (Number.isFinite(cursor) && cursor > 0) {
+                    this.replayState.cursor = Math.ceil(cursor / REPLAY_BASE_STEP_SECONDS) * REPLAY_BASE_STEP_SECONDS;
+                }
+            }
+
+            const loadAtSameCursor = () => this.loadReplaySnapshot({
                 limit: INITIAL_LIMIT,
                 asOf: this.replayState.cursor,
                 initial: true,
@@ -779,6 +872,29 @@ export class ChartWorkspace {
                     this.playReplay();
                 }
             });
+
+            if (this.isSecondsTimeframe(next)) {
+                return this.loadReplayBounds(true).then((bounds) => {
+                    const cursor = Number(this.replayState.cursor);
+                    const inRange = bounds
+                        && bounds.unit === 's'
+                        && bounds.min !== null && bounds.min !== undefined
+                        && bounds.max !== null && bounds.max !== undefined
+                        && Number.isFinite(cursor)
+                        && cursor >= Number(bounds.min)
+                        && cursor <= Number(bounds.max) + 1;
+
+                    if (!inRange) {
+                        this.showDrawToast('Seconds replay history is time par available nahi hai — live seconds chart load kar rahe hain.');
+
+                        return this.exitReplay();
+                    }
+
+                    return loadAtSameCursor();
+                });
+            }
+
+            return loadAtSameCursor();
         }
 
         return this.loadInitial();
@@ -1238,7 +1354,7 @@ export class ChartWorkspace {
                 : (state.cursor !== null && state.cursor !== undefined ? iso(state.cursor) : null),
             cursor_label: ms
                 ? (cursorMs !== null ? this.formatReplayUtcMs(cursorMs) : null)
-                : (state.cursor !== null && state.cursor !== undefined ? this.formatReplayUtc(Number(state.cursor) - REPLAY_BASE_STEP_SECONDS) : null),
+                : (state.cursor !== null && state.cursor !== undefined ? this.formatReplayUtc(Number(state.cursor) - this.replayBaseStep()) : null),
             next_time_ms: state.nextTimeMs !== null && state.nextTimeMs !== undefined ? Number(state.nextTimeMs) : null,
             remaining_seconds: Number(state.remainingSeconds) || 0,
             partial: !!state.partial,
@@ -1340,18 +1456,6 @@ export class ChartWorkspace {
             throw new Error(this.replayMissingDataMessage(availability));
         }
 
-        let switchedForReplay = false;
-
-        if (!micro && this.isSecondsTimeframe()) {
-            this.timeframe = '1m';
-            this.timeframeToken = '1m';
-            switchedForReplay = true;
-        }
-
-        if (switchedForReplay) {
-            this.syncToolbar();
-        }
-
         this.pauseReplay();
         this.stopReplayTimers();
         this.setViewMode('auto');
@@ -1359,7 +1463,7 @@ export class ChartWorkspace {
         this.replayState.playing = false;
         this.replayState.atEnd = false;
         this.replayState.mode = micro ? this.candleType : 'time';
-        this.replayState.cursor = micro ? null : startAt + REPLAY_BASE_STEP_SECONDS;
+        this.replayState.cursor = micro ? null : startAt + this.replayBaseStep();
         this.replayState.cursorMs = micro ? startMs : null;
         this.replayState.nextTimeMs = null;
         this.replayState.bucketStartMs = null;
@@ -1389,10 +1493,7 @@ export class ChartWorkspace {
             this.replayState.cursorMs = null;
             this.stopReplayTimers();
             this.syncReplayUi();
-
-            if (switchedForReplay) {
-                this.loadInitial().catch(() => {});
-            }
+            this.loadInitial().catch(() => {});
 
             throw error;
         }
@@ -1409,10 +1510,7 @@ export class ChartWorkspace {
             this.replayState.cursorMs = null;
             this.stopReplayTimers();
             this.syncReplayUi();
-
-            if (switchedForReplay) {
-                this.loadInitial().catch(() => {});
-            }
+            this.loadInitial().catch(() => {});
 
             throw new Error('Is time par koi candle available nahi hai. Dusra time choose karo.');
         }
@@ -2488,6 +2586,11 @@ export class ChartWorkspace {
         });
         this.chart?.applyOptions({ timeScale: { secondsVisible: this.isSecondsTimeframe() || this.isMicroCandleType() } });
         this.magicPrompt?.syncContext();
+
+        if (this.replayState?.active) {
+            this.syncReplayTypeNote();
+        }
+
         window.requestAnimationFrame(() => this.updateToolbarScroll());
     }
 
@@ -2560,7 +2663,7 @@ export class ChartWorkspace {
         }
 
         const rawUnit = match[2];
-        const unit = rawUnit === 'M' || rawUnit === 'Y' ? rawUnit : rawUnit.toLowerCase();
+        const unit = rawUnit === 'M' ? 'M' : (rawUnit.toLowerCase() === 'y' ? 'Y' : rawUnit.toLowerCase());
         const multiplier = { s: 1 / 60, m: 1, h: 60, d: 1440, w: 10080, M: 43200, Y: 525600 }[unit] || 1;
 
         return parseInt(match[1], 10) * multiplier;
@@ -2580,22 +2683,55 @@ export class ChartWorkspace {
     timeframeCloseAt(lastTime) {
         const match = /^(\d+)([smMhHdDwWyY])$/.exec(this.timeframe || '');
 
-        if (match && (match[2] === 'M' || match[2] === 'Y')) {
-            const amount = parseInt(match[1], 10);
-            const date = new Date(lastTime * 1000);
+        if (!match) {
+            return lastTime + 60;
+        }
 
-            if (match[2] === 'M') {
-                return Math.floor(Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + amount, 1) / 1000);
+        const amount = parseInt(match[1], 10);
+        const rawUnit = match[2];
+        const unit = rawUnit === 'M' ? 'M' : (rawUnit.toLowerCase() === 'y' ? 'Y' : rawUnit.toLowerCase());
+
+        if (unit === 's') {
+            return lastTime + amount;
+        }
+
+        if (unit === 'm' || unit === 'h') {
+            return lastTime + (unit === 'h' ? amount * 60 : amount) * 60;
+        }
+
+        const timeZone = this.instrumentMeta?.timezone || 'UTC';
+
+        try {
+            const parts = timeZoneDateParts(lastTime * 1000, timeZone);
+
+            if (unit === 'M') {
+                const totalMonths = parts.year * 12 + parts.month + amount;
+                const year = Math.floor(totalMonths / 12);
+                const month = ((totalMonths % 12) + 12) % 12;
+
+                return Math.floor(zonedWallTimeToUtcMs(year, month, 1, 0, 0, 0, timeZone) / 1000);
             }
 
-            return Math.floor(Date.UTC(date.getUTCFullYear() + amount, 0, 1) / 1000);
-        }
+            if (unit === 'Y') {
+                return Math.floor(zonedWallTimeToUtcMs(parts.year + amount, 0, 1, 0, 0, 0, timeZone) / 1000);
+            }
 
-        if (match && String(match[2]).toLowerCase() === 's') {
-            return lastTime + parseInt(match[1], 10);
-        }
+            const localDayUtc = Date.UTC(parts.year, parts.month, parts.day);
+            const days = unit === 'w' ? amount * 7 : amount;
+            const target = new Date(localDayUtc + days * 86400000);
 
-        return lastTime + this.timeframeMinutes() * 60;
+            return Math.floor(zonedWallTimeToUtcMs(
+                target.getUTCFullYear(),
+                target.getUTCMonth(),
+                target.getUTCDate(),
+                0,
+                0,
+                0,
+                timeZone,
+            ) / 1000);
+        } catch (error) {
+            return lastTime + this.timeframeMinutes() * 60;
+        }
     }
 
     liveDelay() {
@@ -2668,6 +2804,10 @@ export class ChartWorkspace {
                 return;
             }
 
+            if (this.isSecondsTimeframe(payload.timeframe || this.timeframe) && !(payload.candles || []).length) {
+                throw new Error('Is symbol ke liye seconds candles available nahi hain. Dusra symbol ya timeframe choose karo.');
+            }
+
             this.hasMore = !!payload.has_more;
             this.candles = (payload.candles || []).map((candle) => ({ ...candle }));
             this.liveEnabled = payload.instrument?.type === 'symbol';
@@ -2715,6 +2855,7 @@ export class ChartWorkspace {
             this.syncToolbar();
             this.engine?.onTimeframeChange();
             this.engine?.load(this.instrument);
+            this.applyCountdownBucket(payload);
             this.startCountdown();
             this.scheduleLivePoll();
             // Let the focused range + price-scale width settle, then make sure the quote-card gap is intact.
@@ -2752,6 +2893,7 @@ export class ChartWorkspace {
             this.updateQuoteLines(null);
             this.renderLastLegend();
             this.timeframe = this.timeframeToken;
+            this.countdownBucket = null;
             this.syncToolbar();
             this.showError(error.message || 'Chart data load nahi ho paya.');
         } finally {
@@ -3093,6 +3235,7 @@ export class ChartWorkspace {
                 this.refreshBlockZones();
 
                 if (!this.trimmedNewer) {
+                    this.applyCountdownBucket(payload);
                     this.updateCountdown();
                     this.scheduleLivePoll();
                 }
@@ -3171,6 +3314,10 @@ export class ChartWorkspace {
         const incoming = payload.candles || [];
 
         if (incoming.length === 0) {
+            this.applyCountdownBucket(payload);
+            this.updateQuoteLines(payload.quote);
+            this.updateCountdown();
+
             return;
         }
 
@@ -3257,7 +3404,9 @@ export class ChartWorkspace {
             }
         }
 
+        this.applyCountdownBucket(payload);
         this.updateQuoteLines(payload.quote);
+        this.updateCountdown();
         this.ensureFollowingGap();
 
         if (!this.hoverCandle) {
@@ -3276,6 +3425,32 @@ export class ChartWorkspace {
      * Time candles show time-left, tick bars show remaining ticks and range bars show the
      * remaining price distance to the next bar.
      */
+    applyCountdownBucket(payload) {
+        if (!payload || typeof payload !== 'object') {
+            return;
+        }
+
+        const serverMs = Number(payload.server_time_ms);
+
+        if (Number.isFinite(serverMs) && serverMs > 0) {
+            this.serverClockOffsetMs = serverMs - Date.now();
+        }
+
+        const last = this.candles[this.candles.length - 1];
+        const start = Number(payload.bucket_start);
+        const end = Number(payload.bucket_end);
+
+        if (last && Number.isFinite(start) && Number.isFinite(end) && start === Number(last.time)) {
+            this.countdownBucket = { time: Number(last.time), closeAt: end };
+        } else {
+            this.countdownBucket = null;
+        }
+    }
+
+    nowMs() {
+        return Date.now() + (Number(this.serverClockOffsetMs) || 0);
+    }
+
     startCountdown() {
         if (this.countdownTimer) {
             clearInterval(this.countdownTimer);
@@ -3337,17 +3512,25 @@ export class ChartWorkspace {
             return;
         }
 
-        const closeAt = this.timeframeCloseAt(last.time);
+        const closeAt = this.countdownBucket && Number(this.countdownBucket.time) === Number(last.time)
+            ? Number(this.countdownBucket.closeAt)
+            : this.timeframeCloseAt(last.time);
         const candleSeconds = Math.max(1, closeAt - last.time);
-        const remaining = closeAt - Date.now() / 1000;
+        const nowMs = this.nowMs();
+        const remaining = closeAt - nowMs / 1000;
 
         if (remaining <= 0) {
             this.countdown = { seconds: 0, total: candleSeconds };
             this.quoteLayer?.redraw();
             this.ensureFollowingGap();
 
-            if (!this.polling && Date.now() - this.lastZeroPollAt > 3000) {
-                this.lastZeroPollAt = Date.now();
+            const zeroKey = `${last.time}:${closeAt}`;
+
+            // Poll once immediately at rollover, then let the normal liveDelay cadence take over
+            // so a closed/stale market does not hammer the API every few seconds.
+            if (!this.polling && this.zeroPolledKey !== zeroKey) {
+                this.zeroPolledKey = zeroKey;
+                this.lastZeroPollAt = nowMs;
                 this.pollTimer && clearTimeout(this.pollTimer);
                 this.pollLive();
             }
@@ -3370,8 +3553,8 @@ export class ChartWorkspace {
             clearInterval(this.countdownTimer);
             this.countdownTimer = null;
         }
-
         this.countdown = null;
+        this.countdownBucket = null;
     }
 
     // ---------------------------------------------------------------- series data
@@ -3746,7 +3929,7 @@ export class ChartWorkspace {
         return Math.min(2, Math.max(0.25, Number.isFinite(speed) && speed > 0 ? speed : 1));
     }
 
-    formatReplayUtc(epochSeconds) {
+    formatReplayUtc(epochSeconds, withSeconds = this.isSecondsTimeframe()) {
         const date = new Date(Number(epochSeconds) * 1000);
         const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
@@ -3754,7 +3937,9 @@ export class ChartWorkspace {
             return '—';
         }
 
-        return `${pad2(date.getUTCDate())} ${months[date.getUTCMonth()]} ${date.getUTCFullYear()} ${pad2(date.getUTCHours())}:${pad2(date.getUTCMinutes())} UTC`;
+        const seconds = withSeconds ? `:${pad2(date.getUTCSeconds())}` : '';
+
+        return `${pad2(date.getUTCDate())} ${months[date.getUTCMonth()]} ${date.getUTCFullYear()} ${pad2(date.getUTCHours())}:${pad2(date.getUTCMinutes())}${seconds} UTC`;
     }
 
     formatReplayUtcMs(epochMs) {
@@ -3803,6 +3988,14 @@ export class ChartWorkspace {
         return this.replayState.active && ['ticks', 'range'].includes(this.replayState.mode);
     }
 
+    isSecondsReplayMode() {
+        return this.candleType === 'time' && this.isSecondsTimeframe();
+    }
+
+    replayBaseStep() {
+        return this.isSecondsReplayMode() ? 1 : REPLAY_BASE_STEP_SECONDS;
+    }
+
     replayTypeLabel(mode = this.replayState.mode || this.candleType) {
         if (mode === 'ticks') {
             return 'Ticks';
@@ -3824,16 +4017,7 @@ export class ChartWorkspace {
     }
 
     formatReplayDuration(seconds) {
-        const total = Math.max(0, Math.ceil(Number(seconds) || 0));
-        const hours = Math.floor(total / 3600);
-        const minutes = Math.floor((total % 3600) / 60);
-        const secs = total % 60;
-
-        if (hours > 0) {
-            return `${hours}h ${pad2(minutes)}m`;
-        }
-
-        return `${pad2(minutes)}:${pad2(secs)}`;
+        return formatCountdownDuration(seconds);
     }
 
     datetimeLocalFromEpoch(epochSeconds, withSeconds = false) {
@@ -3869,7 +4053,7 @@ export class ChartWorkspace {
         if (this.replayAtInput) {
             this.replayAtInput.value = micro
                 ? this.datetimeLocalFromMs(ms)
-                : this.datetimeLocalFromEpoch(Math.floor(ms / 1000));
+                : this.datetimeLocalFromEpoch(Math.floor(ms / 1000), this.isSecondsReplayMode());
         }
 
         if (this.replayMsInput) {
@@ -3895,20 +4079,21 @@ export class ChartWorkspace {
 
     syncReplayInputPrecision() {
         const micro = this.isMicroReplayMode();
+        const precise = micro || this.isSecondsReplayMode();
 
         if (this.replayMsWrapEl) {
             this.replayMsWrapEl.hidden = !micro;
         }
 
         if (this.replayAtInput) {
-            this.replayAtInput.step = micro ? '1' : '60';
+            this.replayAtInput.step = precise ? '1' : '60';
 
             const value = this.replayAtInput.value;
 
             if (value) {
-                if (micro && value.length === 16) {
+                if (precise && value.length === 16) {
                     this.replayAtInput.value = `${value}:00`;
-                } else if (!micro && value.length > 16) {
+                } else if (!precise && value.length > 16) {
                     this.replayAtInput.value = value.slice(0, 16);
                 }
             }
@@ -3932,6 +4117,7 @@ export class ChartWorkspace {
             micro ? Math.floor(value / 1000) : value,
             {
                 atMs: micro ? value : null,
+                timeframe: micro ? null : this.timeframe,
                 candleType: micro ? this.candleType : 'time',
                 candleSize: micro ? this.candleSize : null,
             },
@@ -4017,7 +4203,8 @@ export class ChartWorkspace {
             note = `${label} replay · milliseconds precision — Step next ${label.toLowerCase()} bar reveal karta hai.`;
             info = true;
         } else if (this.isSecondsTimeframe()) {
-            note = 'Seconds timeframe par replay nahi chalta — Start karte hi chart 1m par switch ho jayega.';
+            note = 'Seconds replay · stored 1s candles se banta hai — Step next second reveal karta hai.';
+            info = true;
         }
 
         if (note) {
@@ -4193,7 +4380,7 @@ export class ChartWorkspace {
         if (payload?.unit === 'ms') {
             this.setReplayInputFromMs(candidate, true);
         } else {
-            this.replayAtInput.value = this.datetimeLocalFromEpoch(candidate);
+            this.replayAtInput.value = this.datetimeLocalFromEpoch(candidate, this.isSecondsReplayMode());
             if (this.replayMsInput) {
                 this.replayMsInput.value = '0';
             }
@@ -4255,14 +4442,14 @@ export class ChartWorkspace {
                     if (this.replayState.active) {
                         base = this.isMicroReplayActive()
                             ? this.replayState.cursorMs
-                            : (this.replayState.cursor ? this.replayState.cursor - REPLAY_BASE_STEP_SECONDS : base);
+                            : (this.replayState.cursor ? this.replayState.cursor - this.replayBaseStep() : base);
                     }
 
                     if (base !== null && base !== undefined) {
                         if (bounds.unit === 'ms') {
                             this.setReplayInputFromMs(base, true);
                         } else {
-                            this.replayAtInput.value = this.datetimeLocalFromEpoch(base);
+                            this.replayAtInput.value = this.datetimeLocalFromEpoch(base, this.isSecondsReplayMode());
                             if (this.replayMsInput) {
                                 this.replayMsInput.value = '0';
                             }
@@ -4277,9 +4464,10 @@ export class ChartWorkspace {
 
     loadReplayBounds(force = false) {
         const micro = this.isMicroReplayMode();
+        const requestKey = micro ? 'micro' : (this.isSecondsTimeframe() ? this.timeframe : 'minute');
         const existing = this.replayState.bounds;
 
-        if (!force && existing && existing.instrument?.key === this.instrument && ((existing.unit === 'ms') === micro)) {
+        if (!force && existing && existing.instrument?.key === this.instrument && existing.__replayKey === requestKey) {
             return Promise.resolve(existing);
         }
 
@@ -4287,31 +4475,39 @@ export class ChartWorkspace {
             return Promise.resolve(null);
         }
 
-        if (this.replayState.boundsLoading) {
+        if (this.replayState.boundsLoading && this.replayState.boundsLoadingKey === requestKey) {
             return this.replayState.boundsLoading;
         }
 
         const instrument = this.instrument;
         const requestMode = micro;
         const request = fetchReplayBounds(this.replayBoundsUrl, instrument, {
+            timeframe: micro ? null : this.timeframe,
             candleType: micro ? this.candleType : 'time',
             candleSize: micro ? this.candleSize : null,
         })
             .then((payload) => {
-                if (instrument !== this.instrument || requestMode !== this.isMicroReplayMode()) {
+                const currentKey = requestMode ? 'micro' : (this.isSecondsTimeframe() ? this.timeframe : 'minute');
+
+                if (instrument !== this.instrument || requestMode !== this.isMicroReplayMode() || currentKey !== requestKey) {
                     return null;
                 }
 
+                payload.__replayKey = requestKey;
                 this.replayState.bounds = payload;
                 this.populateReplayBounds(payload);
 
                 return payload;
             })
             .finally(() => {
-                this.replayState.boundsLoading = null;
+                if (this.replayState.boundsLoading === request) {
+                    this.replayState.boundsLoading = null;
+                    this.replayState.boundsLoadingKey = null;
+                }
             });
 
         this.replayState.boundsLoading = request;
+        this.replayState.boundsLoadingKey = requestKey;
 
         return request;
     }
@@ -4353,15 +4549,17 @@ export class ChartWorkspace {
         }
 
         if (this.replayAtInput) {
+            const withSeconds = this.isSecondsReplayMode();
+
             if (bounds.min !== null && bounds.min !== undefined) {
-                this.replayAtInput.min = this.datetimeLocalFromEpoch(bounds.min);
+                this.replayAtInput.min = this.datetimeLocalFromEpoch(bounds.min, withSeconds);
             }
 
             if (bounds.max !== null && bounds.max !== undefined) {
-                this.replayAtInput.max = this.datetimeLocalFromEpoch(bounds.max);
+                this.replayAtInput.max = this.datetimeLocalFromEpoch(bounds.max, withSeconds);
 
                 if (!this.replayAtInput.value) {
-                    this.replayAtInput.value = this.datetimeLocalFromEpoch(this.defaultReplayStartTime(bounds));
+                    this.replayAtInput.value = this.datetimeLocalFromEpoch(this.defaultReplayStartTime(bounds), withSeconds);
                 }
             }
         }
@@ -4395,7 +4593,7 @@ export class ChartWorkspace {
 
         const previous = bounds.previous !== null && bounds.previous !== undefined
             ? Number(bounds.previous)
-            : Number(bounds.max) - REPLAY_BASE_STEP_SECONDS;
+            : Number(bounds.max) - this.replayBaseStep();
 
         if (bounds.min !== null && bounds.min !== undefined) {
             return Math.max(Number(bounds.min), previous);
@@ -4444,7 +4642,7 @@ export class ChartWorkspace {
         }
 
         if (this.replayAtInput) {
-            this.replayAtInput.value = this.datetimeLocalFromEpoch(target);
+            this.replayAtInput.value = this.datetimeLocalFromEpoch(target, this.isSecondsReplayMode());
             if (this.replayMsInput) {
                 this.replayMsInput.value = '0';
             }
@@ -4707,7 +4905,8 @@ export class ChartWorkspace {
             partial: this.replayState.partial,
         };
         const lastBefore = this.candles.length ? this.candles[this.candles.length - 1] : null;
-        let nextCursor = Number(this.replayState.cursor) + REPLAY_BASE_STEP_SECONDS;
+        const baseStep = this.replayBaseStep();
+        let nextCursor = Number(this.replayState.cursor) + baseStep;
 
         const normalizeIncoming = (candles) => (candles || [])
             .map((candle) => ({ ...candle }))
@@ -4751,7 +4950,7 @@ export class ChartWorkspace {
             let incoming = normalizeIncoming(payload.candles);
 
             if (!hasAdvance(incoming) && meta.next_time !== null && meta.next_time !== undefined) {
-                const jumpCursor = Number(meta.next_time) + REPLAY_BASE_STEP_SECONDS;
+                const jumpCursor = Number(meta.next_time) + baseStep;
 
                 if (Number.isFinite(jumpCursor) && jumpCursor > nextCursor) {
                     nextCursor = jumpCursor;
@@ -5090,10 +5289,11 @@ export class ChartWorkspace {
         const baseCursor = Number(this.replayState.clockBaseCursor) || 0;
 
         if (this.replayState.playing && this.replayState.clockBaseReal) {
+            const baseStep = this.replayBaseStep();
             const elapsed = ((performance.now() - this.replayState.clockBaseReal) / 1000)
                 * this.normalizeReplaySpeed(this.replayState.speed)
-                * REPLAY_BASE_STEP_SECONDS;
-            effectiveCursor = baseCursor + Math.min(elapsed, REPLAY_BASE_STEP_SECONDS);
+                * baseStep;
+            effectiveCursor = baseCursor + Math.min(elapsed, baseStep);
         }
 
         const bucketEnd = Number(this.replayState.bucketEnd) || 0;
@@ -5140,6 +5340,8 @@ export class ChartWorkspace {
 
             if (this.isMicroReplayActive()) {
                 this.replayStepBtn.setAttribute('aria-label', `Step next ${this.replayTypeLabel(this.replayState.mode).toLowerCase()} bar`);
+            } else if (this.isSecondsReplayMode()) {
+                this.replayStepBtn.setAttribute('aria-label', 'Step one second');
             } else {
                 this.replayStepBtn.setAttribute('aria-label', 'Step one minute');
             }
@@ -5159,9 +5361,9 @@ export class ChartWorkspace {
                 const cursor = Number(this.replayState.cursor) || 0;
 
                 this.replayTimeEl.textContent = active && cursor > 0
-                    ? `${this.timeframe} · ${this.formatReplayUtc(cursor - REPLAY_BASE_STEP_SECONDS)}`
+                    ? `${this.timeframe} · ${this.formatReplayUtc(cursor - this.replayBaseStep())}`
                     : '—';
-                this.replayTimeEl.title = active ? 'Minute replay cursor' : '';
+                this.replayTimeEl.title = active ? (this.isSecondsReplayMode() ? 'Second replay cursor' : 'Minute replay cursor') : '';
             }
         }
 

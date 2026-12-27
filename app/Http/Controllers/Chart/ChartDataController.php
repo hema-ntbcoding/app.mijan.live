@@ -128,6 +128,7 @@ class ChartDataController extends Controller
             'instrument' => ['required', 'string', 'max:40'],
             'candle_type' => ['sometimes', 'nullable', 'string', 'in:time,ticks,range'],
             'candle_size' => ['sometimes', 'nullable', 'numeric', 'gt:0'],
+            'timeframe' => ['sometimes', 'nullable', 'string', 'max:8'],
         ]);
 
         try {
@@ -136,7 +137,10 @@ class ChartDataController extends Controller
                 $request->user(),
                 (string) ($data['candle_type'] ?? 'time'),
                 $data['candle_size'] ?? null,
+                $data['timeframe'] ?? null,
             );
+        } catch (UnsupportedTimeframeException $e) {
+            throw ValidationException::withMessages(['timeframe' => $e->getMessage()]);
         } catch (InvalidArgumentException $e) {
             throw ValidationException::withMessages(['instrument' => $e->getMessage()]);
         }
@@ -154,6 +158,7 @@ class ChartDataController extends Controller
             'at_ms' => ['sometimes', 'nullable', 'integer', 'min:1'],
             'candle_type' => ['sometimes', 'nullable', 'string', 'in:time,ticks,range'],
             'candle_size' => ['sometimes', 'nullable', 'numeric', 'gt:0'],
+            'timeframe' => ['sometimes', 'nullable', 'string', 'max:8'],
         ]);
 
         try {
@@ -170,7 +175,10 @@ class ChartDataController extends Controller
                 (string) ($data['candle_type'] ?? 'time'),
                 $data['candle_size'] ?? null,
                 isset($data['at_ms']) ? (int) $data['at_ms'] : null,
+                $data['timeframe'] ?? null,
             );
+        } catch (UnsupportedTimeframeException $e) {
+            throw ValidationException::withMessages(['timeframe' => $e->getMessage()]);
         } catch (InvalidArgumentException $e) {
             throw ValidationException::withMessages(['at' => $e->getMessage()]);
         }
