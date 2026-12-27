@@ -64,7 +64,7 @@
             <div class="min-w-0">
                 <p class="text-[10px] font-black uppercase tracking-[0.12em] text-slate-400 dark:text-slate-500">API Calls</p>
                 <p class="mt-0.5 text-xl font-black leading-none text-slate-900 dark:text-white" data-ai-prompt-stat="api-calls">{{ number_format($stats['api_calls']) }}</p>
-                <p class="mt-1 truncate text-[10px] font-medium text-slate-400 dark:text-slate-500">All DeepSeek calls in matches</p>
+                <p class="mt-1 truncate text-[10px] font-medium text-slate-400 dark:text-slate-500">Peak {{ number_format($stats['peak_calls'] ?? 0) }} · Off-peak {{ number_format($stats['off_peak_calls'] ?? 0) }}</p>
             </div>
         </div>
 

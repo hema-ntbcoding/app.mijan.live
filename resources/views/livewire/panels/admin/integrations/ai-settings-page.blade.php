@@ -212,12 +212,16 @@
                     </label>
                 </div>
 
+                @php
+                    $pricingModels = $status['pricing']['models'] ?? [];
+                @endphp
+
                 <div class="mt-4 rounded-2xl border border-violet-200/70 bg-violet-50/40 p-3.5 dark:border-violet-500/20 dark:bg-violet-500/[0.06]" data-ai-pricing-settings>
                     <div class="flex flex-wrap items-start justify-between gap-2">
                         <div>
-                            <h4 class="text-xs font-black text-slate-800 dark:text-white">Token cost calculation (DeepSeek pricing)</h4>
-                            <p class="mt-0.5 text-[10px] leading-relaxed font-medium text-slate-500 dark:text-slate-400">
-                                Rates per 1,000,000 tokens — DeepSeek console ke same rates bharo taaki prompt cost analytics se match kare. Har usage record apni rate snapshot rakhega.
+                            <h4 class="text-xs font-black text-slate-800 dark:text-white">Model pricing (DeepSeek — peak / off-peak)</h4>
+                            <p class="mt-0.5 max-w-2xl text-[10px] leading-relaxed font-medium text-slate-500 dark:text-slate-400">
+                                Rates per 1,000,000 tokens. <strong class="font-black text-slate-700 dark:text-slate-300">Peak hours:</strong> 01:00–04:00 and 06:00–10:00 UTC, Monday–Friday (excluding Chinese public holidays). Baaki sab — weekends aur holidays — <strong class="font-black text-slate-700 dark:text-slate-300">Off-Peak</strong>.
                             </p>
                         </div>
                         <span class="inline-flex items-center gap-1 rounded-full border border-violet-200 bg-white px-2 py-0.5 text-[9px] font-black uppercase tracking-wide text-violet-700 dark:border-violet-500/20 dark:bg-slate-900/60 dark:text-violet-300">
@@ -225,8 +229,8 @@
                         </span>
                     </div>
 
-                    <div class="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-                        <div class="space-y-1.5">
+                    <div class="mt-3 flex flex-wrap items-end gap-3">
+                        <div class="w-24 space-y-1.5">
                             <label for="ai-pricing-currency" class="block text-[10px] font-black uppercase tracking-wider text-slate-500 dark:text-slate-400">Currency</label>
                             <input id="ai-pricing-currency" type="text" wire:model="currency" maxlength="3" spellcheck="false" autocomplete="off"
                                    placeholder="USD"
@@ -235,36 +239,60 @@
                                 <p class="text-[10px] font-semibold text-rose-600 dark:text-rose-400">{{ $message }}</p>
                             @enderror
                         </div>
+                        <p class="pb-2 text-[10px] leading-relaxed font-medium text-slate-500 dark:text-slate-400">
+                            Formula: <span class="font-mono font-bold text-slate-700 dark:text-slate-200">(cache hit ÷ 1M × hit rate) + (cache miss ÷ 1M × miss rate) + (output ÷ 1M × output rate)</span>
+                        </p>
+                    </div>
 
-                        <div class="space-y-1.5">
-                            <label for="ai-price-hit" class="block text-[10px] font-black uppercase tracking-wider text-slate-500 dark:text-slate-400">Input cache hit</label>
-                            <input id="ai-price-hit" type="number" step="any" min="0" wire:model="inputCacheHitRate"
-                                   class="h-9 w-full rounded-xl border border-slate-200 bg-white px-3 font-mono text-xs font-bold text-slate-700 outline-none transition focus:border-violet-500 focus:ring-2 focus:ring-violet-500/20 dark:border-slate-700 dark:bg-slate-800/60 dark:text-slate-200" />
-                            @error('inputCacheHitRate')
-                                <p class="text-[10px] font-semibold text-rose-600 dark:text-rose-400">{{ $message }}</p>
-                            @enderror
-                            <p class="text-[9px] font-medium text-slate-400 dark:text-slate-500">Cached prompt tokens</p>
-                        </div>
+                    <div class="mt-3 space-y-3">
+                        @foreach ($pricingModels as $modelKey => $modelMeta)
+                            <div class="rounded-2xl border border-violet-200/70 bg-white/80 p-3 dark:border-violet-500/20 dark:bg-slate-900/50" data-ai-pricing-model="{{ $modelKey }}">
+                                <div class="flex flex-wrap items-center justify-between gap-2">
+                                    <div class="min-w-0">
+                                        <p class="text-[11px] font-black text-slate-800 dark:text-white">{{ $modelMeta['label'] ?? $modelKey }}</p>
+                                        <p class="font-mono text-[9px] font-bold text-slate-400 dark:text-slate-500">{{ $modelKey }}</p>
+                                    </div>
+                                    @if (!empty($modelMeta['aliases']) && count($modelMeta['aliases']) > 1)
+                                        <span class="rounded-full border border-slate-200 bg-slate-50 px-2 py-0.5 font-mono text-[8px] font-bold text-slate-400 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-500">legacy aliases billed at this model</span>
+                                    @endif
+                                </div>
 
-                        <div class="space-y-1.5">
-                            <label for="ai-price-miss" class="block text-[10px] font-black uppercase tracking-wider text-slate-500 dark:text-slate-400">Input cache miss</label>
-                            <input id="ai-price-miss" type="number" step="any" min="0" wire:model="inputCacheMissRate"
-                                   class="h-9 w-full rounded-xl border border-slate-200 bg-white px-3 font-mono text-xs font-bold text-slate-700 outline-none transition focus:border-violet-500 focus:ring-2 focus:ring-violet-500/20 dark:border-slate-700 dark:bg-slate-800/60 dark:text-slate-200" />
-                            @error('inputCacheMissRate')
-                                <p class="text-[10px] font-semibold text-rose-600 dark:text-rose-400">{{ $message }}</p>
-                            @enderror
-                            <p class="text-[9px] font-medium text-slate-400 dark:text-slate-500">Uncached prompt tokens</p>
-                        </div>
-
-                        <div class="space-y-1.5">
-                            <label for="ai-price-output" class="block text-[10px] font-black uppercase tracking-wider text-slate-500 dark:text-slate-400">Output tokens</label>
-                            <input id="ai-price-output" type="number" step="any" min="0" wire:model="outputRate"
-                                   class="h-9 w-full rounded-xl border border-slate-200 bg-white px-3 font-mono text-xs font-bold text-slate-700 outline-none transition focus:border-violet-500 focus:ring-2 focus:ring-violet-500/20 dark:border-slate-700 dark:bg-slate-800/60 dark:text-slate-200" />
-                            @error('outputRate')
-                                <p class="text-[10px] font-semibold text-rose-600 dark:text-rose-400">{{ $message }}</p>
-                            @enderror
-                            <p class="text-[9px] font-medium text-slate-400 dark:text-slate-500">Completion tokens</p>
-                        </div>
+                                <div class="mt-2.5 grid gap-2.5 lg:grid-cols-2">
+                                    @foreach (['off_peak' => 'Off-Peak', 'peak' => 'Peak'] as $tier => $tierLabel)
+                                        <div class="rounded-xl border {{ $tier === 'peak' ? 'border-rose-200/80 bg-rose-50/40 dark:border-rose-500/20 dark:bg-rose-500/[0.05]' : 'border-emerald-200/80 bg-emerald-50/40 dark:border-emerald-500/20 dark:bg-emerald-500/[0.05]' }} p-2.5" data-ai-pricing-tier="{{ $tier }}">
+                                            <div class="flex items-center justify-between gap-2">
+                                                <span class="text-[10px] font-black uppercase tracking-wider {{ $tier === 'peak' ? 'text-rose-600 dark:text-rose-400' : 'text-emerald-600 dark:text-emerald-400' }}">{{ $tierLabel }}</span>
+                                                <span class="font-mono text-[9px] font-bold text-slate-400 dark:text-slate-500">{{ $tier === 'peak' ? '2× rate' : 'base rate' }}</span>
+                                            </div>
+                                            <div class="mt-2 grid grid-cols-3 gap-2">
+                                                @foreach ([
+                                                    'input_cache_hit_rate' => ['label' => 'Cache hit', 'hint' => 'cached input'],
+                                                    'input_cache_miss_rate' => ['label' => 'Cache miss', 'hint' => 'uncached input'],
+                                                    'output_rate' => ['label' => 'Output', 'hint' => 'completion'],
+                                                ] as $field => $fieldMeta)
+                                                    @php
+                                                        $inputId = 'ai-price-'.$modelKey.'-'.$tier.'-'.$field;
+                                                        $errorKey = 'pricingRates.'.$modelKey.'.'.$tier.'.'.$field;
+                                                    @endphp
+                                                    <div class="space-y-1">
+                                                        <label for="{{ $inputId }}" class="block text-[9px] font-black text-slate-600 dark:text-slate-300">{{ $fieldMeta['label'] }}</label>
+                                                        <input id="{{ $inputId }}" type="number" step="any" min="0"
+                                                               wire:model="pricingRates.{{ $modelKey }}.{{ $tier }}.{{ $field }}"
+                                                               data-ai-price-input="{{ $modelKey }}.{{ $tier }}.{{ $field }}"
+                                                               aria-label="{{ ($modelMeta['label'] ?? $modelKey).' '.$tierLabel.' '.$fieldMeta['label'].' rate per 1M tokens' }}"
+                                                               class="h-8 w-full rounded-lg border border-slate-200 bg-white px-2 font-mono text-[11px] font-bold text-slate-700 outline-none transition focus:border-violet-500 focus:ring-2 focus:ring-violet-500/20 dark:border-slate-700 dark:bg-slate-800/60 dark:text-slate-200" />
+                                                        @error($errorKey)
+                                                            <p class="text-[9px] font-semibold text-rose-600 dark:text-rose-400">{{ $message }}</p>
+                                                        @enderror
+                                                        <p class="text-[8px] font-medium text-slate-400 dark:text-slate-500">{{ $fieldMeta['hint'] }}</p>
+                                                    </div>
+                                                @endforeach
+                                            </div>
+                                        </div>
+                                    @endforeach
+                                </div>
+                            </div>
+                        @endforeach
                     </div>
 
                     <p class="mt-2.5 text-[10px] leading-relaxed font-medium text-slate-500 dark:text-slate-400">

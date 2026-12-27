@@ -2,6 +2,7 @@
 
 namespace App\Services\Ai;
 
+use App\Models\AiPricingRate;
 use App\Models\AiSetting;
 use App\Services\Ai\Data\AiConfig;
 
@@ -78,27 +79,55 @@ class AiSettingsService
     }
 
     /**
-     * Active per-1M-token rates used for cost calculation.
+     * Active per-1M-token rates used for cost calculation, grouped by model and
+     * peak/off-peak tier. DB overrides win over config defaults per field.
      *
-     * @return array{currency:string, input_cache_hit_rate:float, input_cache_miss_rate:float, output_rate:float}
+     * @return array{currency:string, models:array<string, array<string, mixed>>}
      */
     public function pricing(): array
     {
         $defaults = (array) config('ai.pricing', []);
         $setting = $this->setting();
 
+        $rows = AiPricingRate::query()
+            ->where('provider', $this->provider())
+            ->get()
+            ->keyBy(fn (AiPricingRate $rate) => $rate->model.'|'.$rate->tier);
+
+        $models = [];
+
+        foreach ((array) ($defaults['models'] ?? []) as $model => $meta) {
+            $modelKey = (string) $model;
+
+            $entry = [
+                'label' => (string) ($meta['label'] ?? $modelKey),
+                'aliases' => array_values(array_map('strval', (array) ($meta['aliases'] ?? [$modelKey]))),
+            ];
+
+            foreach (['off_peak', 'peak'] as $tier) {
+                $defaultRates = (array) ($meta[$tier] ?? []);
+                $row = $rows->get($modelKey.'|'.$tier);
+
+                $entry[$tier] = [
+                    'input_cache_hit_rate' => (float) ($row?->input_cache_hit_rate ?? ($defaultRates['input_cache_hit_rate'] ?? 0)),
+                    'input_cache_miss_rate' => (float) ($row?->input_cache_miss_rate ?? ($defaultRates['input_cache_miss_rate'] ?? 0)),
+                    'output_rate' => (float) ($row?->output_rate ?? ($defaultRates['output_rate'] ?? 0)),
+                ];
+            }
+
+            $models[$modelKey] = $entry;
+        }
+
         return [
             'currency' => strtoupper(trim((string) ($setting?->currency ?: ($defaults['currency'] ?? 'USD')))),
-            'input_cache_hit_rate' => (float) ($setting?->input_cache_hit_rate ?? ($defaults['input_cache_hit_rate'] ?? 0)),
-            'input_cache_miss_rate' => (float) ($setting?->input_cache_miss_rate ?? ($defaults['input_cache_miss_rate'] ?? 0)),
-            'output_rate' => (float) ($setting?->output_rate ?? ($defaults['output_rate'] ?? 0)),
+            'models' => $models,
         ];
     }
 
     /**
      * Persist admin settings. A blank api_key keeps the existing stored key.
      *
-     * @param  array{api_key?: ?string, model?: string, base_url?: string, thinking_enabled?: bool, is_enabled?: bool, currency?: string, input_cache_hit_rate?: mixed, input_cache_miss_rate?: mixed, output_rate?: mixed}  $data
+     * @param  array{api_key?: ?string, model?: string, base_url?: string, thinking_enabled?: bool, is_enabled?: bool, currency?: string, pricing_rates?: array<string, mixed>}  $data
      */
     public function save(array $data): AiSetting
     {
@@ -111,14 +140,19 @@ class AiSettingsService
         $setting->thinking_enabled = (bool) ($data['thinking_enabled'] ?? false);
         $setting->is_enabled = (bool) ($data['is_enabled'] ?? true);
         $setting->currency = strtoupper(trim((string) ($data['currency'] ?? $setting->currency ?? ($pricingDefaults['currency'] ?? 'USD'))));
-        $setting->input_cache_hit_rate = (float) ($data['input_cache_hit_rate'] ?? $setting->input_cache_hit_rate ?? ($pricingDefaults['input_cache_hit_rate'] ?? 0));
-        $setting->input_cache_miss_rate = (float) ($data['input_cache_miss_rate'] ?? $setting->input_cache_miss_rate ?? ($pricingDefaults['input_cache_miss_rate'] ?? 0));
-        $setting->output_rate = (float) ($data['output_rate'] ?? $setting->output_rate ?? ($pricingDefaults['output_rate'] ?? 0));
 
-        if (array_key_exists('currency', $data)
-            || array_key_exists('input_cache_hit_rate', $data)
-            || array_key_exists('input_cache_miss_rate', $data)
-            || array_key_exists('output_rate', $data)) {
+        $pricingUpdated = false;
+
+        if (array_key_exists('currency', $data)) {
+            $pricingUpdated = true;
+        }
+
+        if (array_key_exists('pricing_rates', $data) && is_array($data['pricing_rates'])) {
+            $this->savePricingRates($data['pricing_rates']);
+            $pricingUpdated = true;
+        }
+
+        if ($pricingUpdated) {
             $setting->pricing_updated_at = now();
         }
 
@@ -133,6 +167,45 @@ class AiSettingsService
         $setting->save();
 
         return $setting;
+    }
+
+    /**
+     * @param  array<string, mixed>  $pricingRates
+     */
+    protected function savePricingRates(array $pricingRates): void
+    {
+        $provider = $this->provider();
+        $defaults = (array) config('ai.pricing.models', []);
+
+        foreach ($defaults as $model => $meta) {
+            foreach (['off_peak', 'peak'] as $tier) {
+                $input = $pricingRates[$model][$tier] ?? null;
+
+                if (! is_array($input)) {
+                    continue;
+                }
+
+                $fallback = (array) ($meta[$tier] ?? []);
+
+                AiPricingRate::query()->updateOrCreate(
+                    [
+                        'provider' => $provider,
+                        'model' => (string) $model,
+                        'tier' => $tier,
+                    ],
+                    [
+                        'input_cache_hit_rate' => $this->rateValue($input['input_cache_hit_rate'] ?? null, $fallback['input_cache_hit_rate'] ?? 0),
+                        'input_cache_miss_rate' => $this->rateValue($input['input_cache_miss_rate'] ?? null, $fallback['input_cache_miss_rate'] ?? 0),
+                        'output_rate' => $this->rateValue($input['output_rate'] ?? null, $fallback['output_rate'] ?? 0),
+                    ],
+                );
+            }
+        }
+    }
+
+    protected function rateValue(mixed $value, mixed $fallback): float
+    {
+        return is_numeric($value) ? max(0.0, (float) $value) : max(0.0, (float) $fallback);
     }
 
     public function removeKey(): void

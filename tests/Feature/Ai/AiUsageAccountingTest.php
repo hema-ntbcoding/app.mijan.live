@@ -6,6 +6,7 @@ use App\Livewire\Panels\Admin\Prompts\AiConversationsPage;
 use App\Livewire\Panels\Admin\Prompts\AiPromptsPage;
 use App\Models\AiConversation;
 use App\Models\AiMessage;
+use App\Models\AiPricingRate;
 use App\Models\AiSetting;
 use App\Models\AiUsageRecord;
 use App\Models\User;
@@ -39,12 +40,22 @@ class AiUsageAccountingTest extends TestCase
                 'thinking_enabled' => false,
                 'is_enabled' => true,
                 'currency' => $currency,
-                'input_cache_hit_rate' => $hit,
-                'input_cache_miss_rate' => $miss,
-                'output_rate' => $output,
                 'pricing_updated_at' => now(),
             ],
         );
+
+        foreach (['deepseek-flash', 'deepseek-v4-pro'] as $model) {
+            foreach (['off_peak', 'peak'] as $tier) {
+                AiPricingRate::query()->updateOrCreate(
+                    ['provider' => 'deepseek', 'model' => $model, 'tier' => $tier],
+                    [
+                        'input_cache_hit_rate' => $hit,
+                        'input_cache_miss_rate' => $miss,
+                        'output_rate' => $output,
+                    ],
+                );
+            }
+        }
     }
 
     private function makeConversation(User $trader, string $title): AiConversation
@@ -125,6 +136,104 @@ class AiUsageAccountingTest extends TestCase
         $this->assertFalse($missing['has_usage']);
         $this->assertSame(0, $missing['total_tokens']);
         $this->assertSame('USD 0.000000', $pricing->formatCost($missing['total_cost']));
+    }
+
+    public function test_model_and_peak_off_peak_rates_match_deepseek_schedule_and_holidays(): void
+    {
+        $pricing = app(AiPricingService::class);
+
+        $flashPeak = $pricing->ratesFor('deepseek-flash', '2026-12-23 02:00:00');
+        $this->assertSame('peak', $flashPeak['tier']);
+        $this->assertSame('deepseek-flash', $flashPeak['pricing_model']);
+        $this->assertEqualsWithDelta(0.006, $flashPeak['input_cache_hit_rate'], 0.0000000001);
+        $this->assertEqualsWithDelta(0.3, $flashPeak['input_cache_miss_rate'], 0.0000000001);
+        $this->assertEqualsWithDelta(1.2, $flashPeak['output_rate'], 0.0000000001);
+
+        $flashOffPeak = $pricing->ratesFor('deepseek-flash', '2026-12-23 05:00:00');
+        $this->assertSame('off_peak', $flashOffPeak['tier']);
+        $this->assertEqualsWithDelta(0.003, $flashOffPeak['input_cache_hit_rate'], 0.0000000001);
+        $this->assertEqualsWithDelta(0.15, $flashOffPeak['input_cache_miss_rate'], 0.0000000001);
+        $this->assertEqualsWithDelta(0.6, $flashOffPeak['output_rate'], 0.0000000001);
+
+        $proPeak = $pricing->ratesFor('deepseek-v4-pro', '2026-12-23 02:00:00');
+        $this->assertSame('peak', $proPeak['tier']);
+        $this->assertEqualsWithDelta(0.044, $proPeak['input_cache_hit_rate'], 0.0000000001);
+        $this->assertEqualsWithDelta(1.32, $proPeak['input_cache_miss_rate'], 0.0000000001);
+        $this->assertEqualsWithDelta(3.96, $proPeak['output_rate'], 0.0000000001);
+
+        $proOffPeak = $pricing->ratesFor('deepseek-v4-pro', '2026-12-23 05:00:00');
+        $this->assertSame('off_peak', $proOffPeak['tier']);
+        $this->assertEqualsWithDelta(0.022, $proOffPeak['input_cache_hit_rate'], 0.0000000001);
+        $this->assertEqualsWithDelta(0.66, $proOffPeak['input_cache_miss_rate'], 0.0000000001);
+        $this->assertEqualsWithDelta(1.98, $proOffPeak['output_rate'], 0.0000000001);
+
+        $this->assertSame('peak', $pricing->tierFor('2026-12-23 01:00:00'));
+        $this->assertSame('off_peak', $pricing->tierFor('2026-12-23 04:00:00'));
+        $this->assertSame('peak', $pricing->tierFor('2026-12-23 06:00:00'));
+        $this->assertSame('off_peak', $pricing->tierFor('2026-12-23 10:00:00'));
+        $this->assertSame('peak', $pricing->tierFor('2026-12-25 02:00:00'), 'Friday peak window');
+        $this->assertSame('off_peak', $pricing->tierFor('2026-12-26 02:00:00'), 'Saturday is off-peak');
+        $this->assertSame('off_peak', $pricing->tierFor('2026-12-27 02:00:00'), 'Sunday is off-peak');
+        $this->assertSame('off_peak', $pricing->tierFor('2026-02-17 02:00:00'), 'Chinese public holiday is off-peak');
+
+        $alias = $pricing->ratesFor('deepseek-v4-flash', '2026-12-23 02:00:00');
+        $this->assertSame('deepseek-flash', $alias['pricing_model']);
+        $this->assertEqualsWithDelta(0.006, $alias['input_cache_hit_rate'], 0.0000000001);
+    }
+
+    public function test_mixed_peak_and_off_peak_calls_use_each_models_rate_in_prompt_cost(): void
+    {
+        $admin = User::factory()->admin()->create();
+        $trader = User::factory()->create(['first_name' => 'Rahul', 'username' => 'rahul']);
+        $conversation = $this->makeConversation($trader, 'Peak and off-peak pricing');
+        $prompt = $this->addMessage($conversation, 'user', 'Mixed tier pricing check');
+
+        $peakAssistant = $this->addMessage($conversation, 'assistant', null, [
+            'provider' => 'deepseek',
+            'model' => 'deepseek-flash',
+            'finish_reason' => 'tool_calls',
+            'usage' => $this->usage(1000, 100, 1100, 800, 200),
+        ]);
+        AiMessage::whereKey($peakAssistant->id)->update(['created_at' => '2026-12-23 02:00:00']);
+        $peakAssistant->refresh();
+
+        $offPeakAssistant = $this->addMessage($conversation, 'assistant', 'Mixed tier reply', [
+            'provider' => 'deepseek',
+            'model' => 'deepseek-v4-pro',
+            'finish_reason' => 'stop',
+            'usage' => $this->usage(1000, 100, 1100, 800, 200),
+        ]);
+        AiMessage::whereKey($offPeakAssistant->id)->update(['created_at' => '2026-12-23 05:00:00']);
+        $offPeakAssistant->refresh();
+
+        $usageService = app(AiUsageService::class);
+        $peakRecord = $usageService->recordForAssistantMessage($peakAssistant);
+        $offPeakRecord = $usageService->recordForAssistantMessage($offPeakAssistant);
+
+        $this->assertSame('peak', $peakRecord->pricing_tier);
+        $this->assertSame('off_peak', $offPeakRecord->pricing_tier);
+        $this->assertEqualsWithDelta(0.0001848, (float) $peakRecord->total_cost, 0.000000000001);
+        $this->assertEqualsWithDelta(0.0003476, (float) $offPeakRecord->total_cost, 0.000000000001);
+
+        $row = app(AiPromptHistoryService::class)->paginate('', 10)->getCollection()->firstWhere('id', $prompt->id);
+
+        $this->assertNotNull($row);
+        $this->assertSame(2, $row['api_calls']);
+        $this->assertSame(1, $row['usage_calls'][0]['pricing_tier'] === 'peak' ? 1 : 0);
+        $this->assertSame('off_peak', $row['usage_calls'][1]['pricing_tier']);
+        $this->assertEqualsWithDelta(0.0005324, $row['total_cost'], 0.000000000001);
+        $this->assertSame('USD 0.000532', $row['cost_display']);
+
+        Livewire::actingAs($admin)
+            ->test(AiPromptsPage::class)
+            ->assertSee('USD 0.000532')
+            ->assertSee('USD 0.000185')
+            ->assertSee('USD 0.000348')
+            ->assertSeeHtml('data-ai-usage-tier="peak"')
+            ->assertSeeHtml('data-ai-usage-tier="off_peak"')
+            ->assertViewHas('stats', fn ($stats) => $stats['api_calls'] === 2
+                && $stats['peak_calls'] === 1
+                && $stats['off_peak_calls'] === 1);
     }
 
     public function test_recording_each_assistant_call_links_to_prompt_and_keeps_rate_snapshot_consistent(): void

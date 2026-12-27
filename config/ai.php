@@ -63,16 +63,58 @@ return [
 
     /*
     |--------------------------------------------------------------------------
-    | Token pricing (admin editable)
+    | Token pricing (admin editable, per model + peak/off-peak)
     |--------------------------------------------------------------------------
-    | Rates are per 1,000,000 tokens in the configured currency. Admins can
-    | override them in Admin -> AI Settings; each usage record keeps a snapshot.
+    | Rates are per 1,000,000 tokens in the configured currency. DeepSeek bills
+    | peak hours at 2x the off-peak rate. Peak hours are 01:00-04:00 and
+    | 06:00-10:00 UTC, Monday-Friday, excluding Chinese public holidays; all
+    | other hours (including weekends and holidays in full) are off-peak.
+    | Admins can override these rates in Admin -> AI Settings; every usage
+    | record stores its own rate snapshot and pricing tier.
     */
     'pricing' => [
         'currency' => env('AI_PRICING_CURRENCY', 'USD'),
-        'input_cache_hit_rate' => (float) env('AI_PRICE_INPUT_CACHE_HIT_PER_MILLION', 0),
-        'input_cache_miss_rate' => (float) env('AI_PRICE_INPUT_CACHE_MISS_PER_MILLION', 0),
-        'output_rate' => (float) env('AI_PRICE_OUTPUT_PER_MILLION', 0),
+        'timezone' => 'UTC',
+        'peak_hours_utc' => [
+            [1, 4],
+            [6, 10],
+        ],
+        // Chinese statutory public holidays (UTC dates). Extend yearly when the
+        // State Council publishes the next holiday calendar.
+        'peak_excluded_dates' => [
+            '2026-01-01', '2026-02-17', '2026-05-01', '2026-06-19', '2026-09-25', '2026-10-01',
+            '2027-01-01', '2027-02-06', '2027-05-01', '2027-06-09', '2027-09-15', '2027-10-01',
+        ],
+        'models' => [
+            'deepseek-flash' => [
+                'label' => 'DeepSeek V4.1 Flash',
+                'aliases' => ['deepseek-flash', 'deepseek-v4-flash', 'deepseek-v4-flash-vision-exp'],
+                'off_peak' => [
+                    'input_cache_hit_rate' => 0.003,
+                    'input_cache_miss_rate' => 0.15,
+                    'output_rate' => 0.6,
+                ],
+                'peak' => [
+                    'input_cache_hit_rate' => 0.006,
+                    'input_cache_miss_rate' => 0.3,
+                    'output_rate' => 1.2,
+                ],
+            ],
+            'deepseek-v4-pro' => [
+                'label' => 'DeepSeek V4 Pro',
+                'aliases' => ['deepseek-v4-pro'],
+                'off_peak' => [
+                    'input_cache_hit_rate' => 0.022,
+                    'input_cache_miss_rate' => 0.66,
+                    'output_rate' => 1.98,
+                ],
+                'peak' => [
+                    'input_cache_hit_rate' => 0.044,
+                    'input_cache_miss_rate' => 1.32,
+                    'output_rate' => 3.96,
+                ],
+            ],
+        ],
     ],
 
 ];

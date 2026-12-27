@@ -52,7 +52,7 @@ class AiConversationsPage extends CorePanelComponent
 
     public function render(AiUsageService $usageService, AiPricingService $pricing)
     {
-        $currency = $pricing->currentRates()['currency'];
+        $currency = $pricing->currency();
 
         if ($this->conversation !== null) {
             $selected = AiConversation::query()->with('user')->findOrFail($this->conversation);

@@ -27,7 +27,9 @@ class AiUsageService
 
         $metadata = is_array($assistant->metadata) ? $assistant->metadata : [];
         $usage = $usageOverride ?? (is_array($metadata['usage'] ?? null) ? $metadata['usage'] : []);
-        $calculated = $this->pricing->calculate($usage);
+        $calledAt = $assistant->created_at instanceof CarbonInterface ? $assistant->created_at : now();
+        $model = (string) ($metadata['model'] ?? $conversation->model ?? $this->pricing->canonicalModel(null));
+        $calculated = $this->pricing->calculate($usage, $this->pricing->ratesFor($model, $calledAt));
 
         if (! $calculated['has_usage'] && ! $recordWhenMissing) {
             return null;
@@ -50,7 +52,6 @@ class AiUsageService
                 ->count() + 1;
         }
 
-        $calledAt = $assistant->created_at instanceof CarbonInterface ? $assistant->created_at : now();
         $durationMs ??= $existing?->duration_ms;
 
         return AiUsageRecord::query()->updateOrCreate(
@@ -60,7 +61,8 @@ class AiUsageService
                 'ai_user_message_id' => $promptId,
                 'user_id' => $conversation->user_id,
                 'provider' => (string) ($metadata['provider'] ?? $conversation->provider ?? config('ai.default_provider', 'deepseek')),
-                'model' => (string) ($metadata['model'] ?? $conversation->model ?? ''),
+                'model' => $model,
+                'pricing_tier' => $calculated['tier'],
                 'call_index' => $callIndex,
                 'prompt_tokens' => $calculated['prompt_tokens'],
                 'completion_tokens' => $calculated['completion_tokens'],
@@ -99,13 +101,11 @@ class AiUsageService
 
     /**
      * @param  Collection<int, AiMessage>  $assistantMessages
-     * @param  array<string, mixed>|null  $rates
-     * @return array{has_usage:bool, api_calls:int, prompt_tokens:int, completion_tokens:int, total_tokens:?int, cached_tokens:int, cache_miss_tokens:int, reasoning_tokens:int, total_cost:float, currency:string, cost_display:string, calls:array<int, array<string, mixed>>}
+     * @return array{has_usage:bool, api_calls:int, prompt_tokens:int, completion_tokens:int, total_tokens:?int, cached_tokens:int, cache_miss_tokens:int, reasoning_tokens:int, total_cost:float, peak_calls:int, off_peak_calls:int, peak_cost:float, off_peak_cost:float, currency:string, cost_display:string, calls:array<int, array<string, mixed>>}
      */
-    public function summarizeMessages(Collection $assistantMessages, ?array $rates = null): array
+    public function summarizeMessages(Collection $assistantMessages): array
     {
-        $rates = array_merge($this->pricing->currentRates(), $rates ?? []);
-        $currency = strtoupper((string) ($rates['currency'] ?? 'USD'));
+        $currency = $this->pricing->currency();
         $assistantMessages = $assistantMessages->filter(fn ($message) => $message instanceof AiMessage && $message->role === 'assistant')->values();
         $ids = $assistantMessages->pluck('id')->map(fn ($id) => (int) $id)->filter()->values();
 
@@ -126,14 +126,15 @@ class AiUsageService
 
             if ($record) {
                 $currency = $record->currency ?: $currency;
-                $calls[] = $this->callFromRecord($record, $rates);
+                $calls[] = $this->callFromRecord($record);
 
                 continue;
             }
 
             $metadata = is_array($message->metadata) ? $message->metadata : [];
             $usage = is_array($metadata['usage'] ?? null) ? $metadata['usage'] : [];
-            $calculated = $this->pricing->calculate($usage, $rates);
+            $model = (string) ($metadata['model'] ?? $message->conversation?->model ?? $this->pricing->canonicalModel(null));
+            $calculated = $this->pricing->calculate($usage, $this->pricing->ratesFor($model, $message->created_at));
 
             if (! $calculated['has_usage']) {
                 continue;
@@ -145,7 +146,6 @@ class AiUsageService
                 $metadata,
                 $calculated,
                 $fallbackIndex,
-                $rates,
             );
         }
 
@@ -158,6 +158,10 @@ class AiUsageService
             'cache_miss_tokens' => 0,
             'reasoning_tokens' => 0,
             'total_cost' => 0.0,
+            'peak_calls' => 0,
+            'off_peak_calls' => 0,
+            'peak_cost' => 0.0,
+            'off_peak_cost' => 0.0,
         ];
 
         foreach ($calls as $call) {
@@ -168,9 +172,19 @@ class AiUsageService
             $totals['cache_miss_tokens'] += $call['cache_miss_tokens'];
             $totals['reasoning_tokens'] += $call['reasoning_tokens'];
             $totals['total_cost'] += $call['total_cost'];
+
+            if (($call['pricing_tier'] ?? 'off_peak') === 'peak') {
+                $totals['peak_calls']++;
+                $totals['peak_cost'] += $call['total_cost'];
+            } else {
+                $totals['off_peak_calls']++;
+                $totals['off_peak_cost'] += $call['total_cost'];
+            }
         }
 
         $totals['total_cost'] = round($totals['total_cost'], 12);
+        $totals['peak_cost'] = round($totals['peak_cost'], 12);
+        $totals['off_peak_cost'] = round($totals['off_peak_cost'], 12);
 
         return [
             'has_usage' => $hasUsage,
@@ -182,6 +196,10 @@ class AiUsageService
             'cache_miss_tokens' => $totals['cache_miss_tokens'],
             'reasoning_tokens' => $totals['reasoning_tokens'],
             'total_cost' => $totals['total_cost'],
+            'peak_calls' => $totals['peak_calls'],
+            'off_peak_calls' => $totals['off_peak_calls'],
+            'peak_cost' => $totals['peak_cost'],
+            'off_peak_cost' => $totals['off_peak_cost'],
             'currency' => $currency,
             'cost_display' => $this->pricing->formatCost($totals['total_cost'], $currency),
             'calls' => $calls,
@@ -189,13 +207,13 @@ class AiUsageService
     }
 
     /**
-     * @param  array<string, mixed>  $rates
      * @return array<string, mixed>
      */
-    private function callFromRecord(AiUsageRecord $record, array $rates): array
+    private function callFromRecord(AiUsageRecord $record): array
     {
-        $currency = $record->currency ?: strtoupper((string) ($rates['currency'] ?? 'USD'));
+        $currency = $record->currency ?: $this->pricing->currency();
         $totalCost = (float) $record->total_cost;
+        $tier = $record->pricing_tier ?: $this->pricing->tierFor($record->called_at);
 
         return [
             'call_index' => (int) $record->call_index,
@@ -203,6 +221,8 @@ class AiUsageService
             'kind_label' => $this->callKindLabel($record->finish_reason),
             'model' => (string) ($record->model ?? ''),
             'provider' => (string) ($record->provider ?? ''),
+            'pricing_tier' => $tier,
+            'tier_label' => $this->pricing->tierLabel($tier),
             'prompt_tokens' => (int) $record->prompt_tokens,
             'completion_tokens' => (int) $record->completion_tokens,
             'total_tokens' => (int) $record->total_tokens,
@@ -228,13 +248,13 @@ class AiUsageService
     /**
      * @param  array<string, mixed>  $metadata
      * @param  array<string, mixed>  $calculated
-     * @param  array<string, mixed>  $rates
      * @return array<string, mixed>
      */
-    private function callFromCalculated(AiMessage $message, array $metadata, array $calculated, int $callIndex, array $rates): array
+    private function callFromCalculated(AiMessage $message, array $metadata, array $calculated, int $callIndex): array
     {
         $finishReason = isset($metadata['finish_reason']) ? (string) $metadata['finish_reason'] : null;
         $currency = $calculated['currency'];
+        $tier = (string) ($calculated['tier'] ?? 'off_peak');
 
         return [
             'call_index' => $callIndex,
@@ -242,6 +262,8 @@ class AiUsageService
             'kind_label' => $this->callKindLabel($finishReason),
             'model' => (string) ($metadata['model'] ?? $message->conversation?->model ?? ''),
             'provider' => (string) ($metadata['provider'] ?? $message->conversation?->provider ?? ''),
+            'pricing_tier' => $tier,
+            'tier_label' => (string) ($calculated['tier_label'] ?? $this->pricing->tierLabel($tier)),
             'prompt_tokens' => $calculated['prompt_tokens'],
             'completion_tokens' => $calculated['completion_tokens'],
             'total_tokens' => $calculated['total_tokens'],
@@ -357,7 +379,11 @@ class AiUsageService
             'cache_miss_tokens' => 0,
             'reasoning_tokens' => 0,
             'total_cost' => 0.0,
-            'currency' => $this->pricing->currentRates()['currency'],
+            'peak_calls' => 0,
+            'off_peak_calls' => 0,
+            'peak_cost' => 0.0,
+            'off_peak_cost' => 0.0,
+            'currency' => $this->pricing->currency(),
         ];
 
         foreach ($turns as $turn) {
@@ -375,9 +401,15 @@ class AiUsageService
             $totals['cache_miss_tokens'] += (int) ($usage['cache_miss_tokens'] ?? 0);
             $totals['reasoning_tokens'] += (int) ($usage['reasoning_tokens'] ?? 0);
             $totals['total_cost'] += (float) ($usage['total_cost'] ?? 0);
+            $totals['peak_calls'] += (int) ($usage['peak_calls'] ?? 0);
+            $totals['off_peak_calls'] += (int) ($usage['off_peak_calls'] ?? 0);
+            $totals['peak_cost'] += (float) ($usage['peak_cost'] ?? 0);
+            $totals['off_peak_cost'] += (float) ($usage['off_peak_cost'] ?? 0);
         }
 
         $totals['total_cost'] = round($totals['total_cost'], 12);
+        $totals['peak_cost'] = round($totals['peak_cost'], 12);
+        $totals['off_peak_cost'] = round($totals['off_peak_cost'], 12);
         $totals['cost_display'] = $this->pricing->formatCost($totals['total_cost'], $totals['currency']);
 
         return $totals;

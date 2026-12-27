@@ -37,7 +37,7 @@ class AiPromptHistoryService
     /**
      * Stats follow the active search/range so every top card reflects the matches.
      *
-     * @return array{total_prompts: int, unique_users: int, today_prompts: int, last_prompt_at: mixed, api_calls:int, prompt_tokens:int, completion_tokens:int, total_tokens:int, cached_tokens:int, cache_miss_tokens:int, reasoning_tokens:int, total_cost:float, currency:string, cost_display:string}
+     * @return array{total_prompts: int, unique_users: int, today_prompts: int, last_prompt_at: mixed, api_calls:int, peak_calls:int, off_peak_calls:int, prompt_tokens:int, completion_tokens:int, total_tokens:int, cached_tokens:int, cache_miss_tokens:int, reasoning_tokens:int, total_cost:float, currency:string, cost_display:string}
      */
     public function stats(string $search = '', string $range = 'all'): array
     {
@@ -53,6 +53,7 @@ class AiPromptHistoryService
 
         $usage = (clone $usageBase)
             ->selectRaw('count(*) as api_calls')
+            ->selectRaw("coalesce(sum(case when pricing_tier = 'peak' then 1 else 0 end), 0) as peak_calls")
             ->selectRaw('coalesce(sum(prompt_tokens), 0) as prompt_tokens')
             ->selectRaw('coalesce(sum(completion_tokens), 0) as completion_tokens')
             ->selectRaw('coalesce(sum(total_tokens), 0) as total_tokens')
@@ -62,7 +63,7 @@ class AiPromptHistoryService
             ->selectRaw('coalesce(sum(total_cost), 0) as total_cost')
             ->first();
 
-        $currency = $this->pricingService->currentRates()['currency'];
+        $currency = $this->pricingService->currency();
         $cost = round((float) ($usage->total_cost ?? 0), 12);
 
         return [
@@ -71,6 +72,8 @@ class AiPromptHistoryService
             'today_prompts' => (clone $base)->whereDate('ai_messages.created_at', now('UTC')->toDateString())->count(),
             'last_prompt_at' => (clone $base)->max('ai_messages.created_at'),
             'api_calls' => (int) ($usage->api_calls ?? 0),
+            'peak_calls' => (int) ($usage->peak_calls ?? 0),
+            'off_peak_calls' => max(0, (int) ($usage->api_calls ?? 0) - (int) ($usage->peak_calls ?? 0)),
             'prompt_tokens' => (int) ($usage->prompt_tokens ?? 0),
             'completion_tokens' => (int) ($usage->completion_tokens ?? 0),
             'total_tokens' => (int) ($usage->total_tokens ?? 0),

@@ -10,6 +10,7 @@
                 <tr>
                     <th class="whitespace-nowrap px-2.5 py-1.5">Call</th>
                     <th class="whitespace-nowrap px-2.5 py-1.5">Type</th>
+                    <th class="whitespace-nowrap px-2.5 py-1.5">Period</th>
                     <th class="whitespace-nowrap px-2.5 py-1.5">Model</th>
                     <th class="whitespace-nowrap px-2.5 py-1.5 text-right">Cache hit</th>
                     <th class="whitespace-nowrap px-2.5 py-1.5 text-right">Cache miss</th>
@@ -27,6 +28,14 @@
                         <td class="whitespace-nowrap px-2.5 py-1.5">
                             <span class="inline-flex items-center rounded-md px-1.5 py-0.5 text-[9px] font-black uppercase tracking-wide {{ $call['kind'] === 'tool_decision' ? 'bg-amber-100 text-amber-700 dark:bg-amber-500/15 dark:text-amber-300' : 'bg-emerald-100 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300' }}">
                                 {{ $call['kind_label'] }}
+                            </span>
+                        </td>
+                        <td class="whitespace-nowrap px-2.5 py-1.5">
+                            @php
+                                $tier = $call['pricing_tier'] ?? 'off_peak';
+                            @endphp
+                            <span class="inline-flex items-center rounded-md px-1.5 py-0.5 text-[9px] font-black uppercase tracking-wide {{ $tier === 'peak' ? 'bg-rose-100 text-rose-700 dark:bg-rose-500/15 dark:text-rose-300' : 'bg-sky-100 text-sky-700 dark:bg-sky-500/15 dark:text-sky-300' }}" data-ai-usage-tier="{{ $tier }}">
+                                {{ $call['tier_label'] ?? ($tier === 'peak' ? 'Peak' : 'Off-Peak') }}
                             </span>
                         </td>
                         <td class="whitespace-nowrap px-2.5 py-1.5 font-mono text-[9px] font-bold text-slate-600 dark:text-slate-300">{{ $call['model'] !== '' ? $call['model'] : '—' }}</td>

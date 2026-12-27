@@ -24,11 +24,8 @@ class AiSettingsPage extends CorePanelComponent
 
     public string $currency = 'USD';
 
-    public string $inputCacheHitRate = '0';
-
-    public string $inputCacheMissRate = '0';
-
-    public string $outputRate = '0';
+    /** @var array<string, array<string, array<string, string>>> */
+    public array $pricingRates = [];
 
     public ?string $feedback = null;
 
@@ -53,9 +50,17 @@ class AiSettingsPage extends CorePanelComponent
         $this->thinkingEnabled = $config->thinking;
         $this->isEnabled = $config->enabled;
         $this->currency = $pricing['currency'];
-        $this->inputCacheHitRate = (string) $pricing['input_cache_hit_rate'];
-        $this->inputCacheMissRate = (string) $pricing['input_cache_miss_rate'];
-        $this->outputRate = (string) $pricing['output_rate'];
+        $this->pricingRates = [];
+
+        foreach (($pricing['models'] ?? []) as $modelKey => $meta) {
+            foreach (['off_peak', 'peak'] as $tier) {
+                $rates = (array) ($meta[$tier] ?? []);
+
+                foreach (['input_cache_hit_rate', 'input_cache_miss_rate', 'output_rate'] as $field) {
+                    $this->pricingRates[$modelKey][$tier][$field] = (string) ($rates[$field] ?? 0);
+                }
+            }
+        }
     }
 
     public function save(AiSettingsService $settings): void
@@ -71,9 +76,7 @@ class AiSettingsPage extends CorePanelComponent
             'thinking_enabled' => (bool) $data['thinkingEnabled'],
             'is_enabled' => (bool) $data['isEnabled'],
             'currency' => strtoupper(trim((string) $data['currency'])),
-            'input_cache_hit_rate' => $data['inputCacheHitRate'],
-            'input_cache_miss_rate' => $data['inputCacheMissRate'],
-            'output_rate' => $data['outputRate'],
+            'pricing_rates' => $data['pricingRates'],
         ]);
 
         $this->apiKey = '';
@@ -125,7 +128,7 @@ class AiSettingsPage extends CorePanelComponent
     }
 
     /**
-     * @return array{apiKey?: ?string, model: string, baseUrl: string, thinkingEnabled: bool, isEnabled: bool}
+     * @return array{apiKey?: ?string, model: string, baseUrl: string, thinkingEnabled: bool, isEnabled: bool, currency: string, pricingRates: array<string, mixed>}
      */
     protected function validateSettings(): array
     {
@@ -136,22 +139,26 @@ class AiSettingsPage extends CorePanelComponent
             'thinkingEnabled' => ['boolean'],
             'isEnabled' => ['boolean'],
             'currency' => ['required', 'string', 'max:8', 'regex:/^[A-Za-z]{3}$/'],
-            'inputCacheHitRate' => ['required', 'numeric', 'min:0', 'max:1000000'],
-            'inputCacheMissRate' => ['required', 'numeric', 'min:0', 'max:1000000'],
-            'outputRate' => ['required', 'numeric', 'min:0', 'max:1000000'],
+            'pricingRates' => ['required', 'array'],
+            'pricingRates.*' => ['array'],
+            'pricingRates.*.*' => ['array'],
+            'pricingRates.*.*.input_cache_hit_rate' => ['required', 'numeric', 'min:0', 'max:1000000'],
+            'pricingRates.*.*.input_cache_miss_rate' => ['required', 'numeric', 'min:0', 'max:1000000'],
+            'pricingRates.*.*.output_rate' => ['required', 'numeric', 'min:0', 'max:1000000'],
         ], [
             'apiKey.regex' => 'API key me sirf letters, numbers, dash, underscore aur dot allowed hain.',
             'model.regex' => 'Model ID me invalid characters hain.',
             'baseUrl.url' => 'Base URL valid HTTPS URL hona chahiye.',
             'currency.regex' => 'Currency 3-letter code hona chahiye (e.g. USD, CNY).',
+            'pricingRates.*.*.input_cache_hit_rate.numeric' => 'Input cache hit rate numeric hona chahiye.',
+            'pricingRates.*.*.input_cache_miss_rate.numeric' => 'Input cache miss rate numeric hona chahiye.',
+            'pricingRates.*.*.output_rate.numeric' => 'Output rate numeric hona chahiye.',
         ], [
             'apiKey' => 'API key',
             'model' => 'Model ID',
             'baseUrl' => 'Base URL',
             'currency' => 'Currency',
-            'inputCacheHitRate' => 'Input cache hit rate',
-            'inputCacheMissRate' => 'Input cache miss rate',
-            'outputRate' => 'Output rate',
+            'pricingRates' => 'Model pricing rates',
         ]);
     }
 

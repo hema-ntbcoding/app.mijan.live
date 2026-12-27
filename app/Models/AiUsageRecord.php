@@ -14,6 +14,7 @@ class AiUsageRecord extends Model
         'user_id',
         'provider',
         'model',
+        'pricing_tier',
         'call_index',
         'prompt_tokens',
         'completion_tokens',

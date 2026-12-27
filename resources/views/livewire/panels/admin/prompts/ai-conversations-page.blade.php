@@ -72,6 +72,7 @@
                 <div class="rounded-2xl border border-slate-200/80 bg-white p-3.5 shadow-sm dark:border-slate-800 dark:bg-slate-900">
                     <p class="text-[10px] font-black uppercase tracking-wider text-slate-400">API Calls</p>
                     <p class="mt-1 font-mono text-lg font-black text-slate-900 dark:text-white" data-ai-conversation-stat="api-calls">{{ number_format($totals['api_calls']) }}</p>
+                    <p class="mt-0.5 text-[10px] font-medium text-slate-400">Peak {{ number_format($totals['peak_calls'] ?? 0) }} · Off-peak {{ number_format($totals['off_peak_calls'] ?? 0) }}</p>
                 </div>
                 <div class="rounded-2xl border border-slate-200/80 bg-white p-3.5 shadow-sm dark:border-slate-800 dark:bg-slate-900">
                     <p class="text-[10px] font-black uppercase tracking-wider text-slate-400">Total Tokens</p>

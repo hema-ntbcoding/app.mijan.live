@@ -3,6 +3,7 @@
 namespace Tests\Feature\Ai;
 
 use App\Livewire\Panels\Admin\Integrations\AiSettingsPage;
+use App\Models\AiPricingRate;
 use App\Models\AiSetting;
 use App\Models\User;
 use App\Services\Ai\AiSettingsService;
@@ -194,16 +195,20 @@ class AiSettingsTest extends TestCase
         $this->assertTrue($status['configured']);
     }
 
-    public function test_admin_can_save_ai_pricing_rates_with_validation_and_existing_rates_survive_other_edits(): void
+    public function test_admin_can_save_model_peak_off_peak_pricing_with_validation_and_other_edits_preserve_it(): void
     {
         $admin = User::factory()->admin()->create();
         $this->actingAs($admin);
 
         Livewire::test(AiSettingsPage::class)
+            ->assertSet('pricingRates.deepseek-flash.off_peak.input_cache_hit_rate', '0.003')
+            ->assertSet('pricingRates.deepseek-flash.peak.output_rate', '1.2')
+            ->assertSet('pricingRates.deepseek-v4-pro.off_peak.input_cache_miss_rate', '0.66')
+            ->assertSet('pricingRates.deepseek-v4-pro.peak.output_rate', '3.96')
             ->set('currency', 'usd')
-            ->set('inputCacheHitRate', '0.1')
-            ->set('inputCacheMissRate', '0.5')
-            ->set('outputRate', '2')
+            ->set('pricingRates.deepseek-flash.off_peak.input_cache_hit_rate', '0.01')
+            ->set('pricingRates.deepseek-flash.peak.output_rate', '2.5')
+            ->set('pricingRates.deepseek-v4-pro.peak.input_cache_miss_rate', '1.5')
             ->call('save')
             ->assertHasNoErrors()
             ->assertSee('Mijan AI settings saved.');
@@ -211,23 +216,32 @@ class AiSettingsTest extends TestCase
         $setting = AiSetting::query()->where('provider', 'deepseek')->firstOrFail();
 
         $this->assertSame('USD', $setting->currency);
-        $this->assertEqualsWithDelta(0.1, (float) $setting->input_cache_hit_rate, 0.0000000001);
-        $this->assertEqualsWithDelta(0.5, (float) $setting->input_cache_miss_rate, 0.0000000001);
-        $this->assertEqualsWithDelta(2.0, (float) $setting->output_rate, 0.0000000001);
         $this->assertNotNull($setting->pricing_updated_at);
+        $this->assertDatabaseCount('ai_pricing_rates', 4);
 
-        $status = app(AiSettingsService::class)->status();
+        $flashOffPeak = AiPricingRate::query()->where(['provider' => 'deepseek', 'model' => 'deepseek-flash', 'tier' => 'off_peak'])->firstOrFail();
+        $flashPeak = AiPricingRate::query()->where(['provider' => 'deepseek', 'model' => 'deepseek-flash', 'tier' => 'peak'])->firstOrFail();
+        $proPeak = AiPricingRate::query()->where(['provider' => 'deepseek', 'model' => 'deepseek-v4-pro', 'tier' => 'peak'])->firstOrFail();
 
-        $this->assertSame('USD', $status['pricing']['currency']);
-        $this->assertEqualsWithDelta(0.1, $status['pricing']['input_cache_hit_rate'], 0.0000000001);
-        $this->assertEqualsWithDelta(0.5, $status['pricing']['input_cache_miss_rate'], 0.0000000001);
-        $this->assertEqualsWithDelta(2.0, $status['pricing']['output_rate'], 0.0000000001);
+        $this->assertEqualsWithDelta(0.01, (float) $flashOffPeak->input_cache_hit_rate, 0.0000000001);
+        $this->assertEqualsWithDelta(0.15, (float) $flashOffPeak->input_cache_miss_rate, 0.0000000001);
+        $this->assertEqualsWithDelta(0.6, (float) $flashOffPeak->output_rate, 0.0000000001);
+        $this->assertEqualsWithDelta(0.006, (float) $flashPeak->input_cache_hit_rate, 0.0000000001);
+        $this->assertEqualsWithDelta(0.3, (float) $flashPeak->input_cache_miss_rate, 0.0000000001);
+        $this->assertEqualsWithDelta(2.5, (float) $flashPeak->output_rate, 0.0000000001);
+        $this->assertEqualsWithDelta(1.5, (float) $proPeak->input_cache_miss_rate, 0.0000000001);
+
+        $statusPricing = app(AiSettingsService::class)->status()['pricing'];
+
+        $this->assertSame('USD', $statusPricing['currency']);
+        $this->assertEqualsWithDelta(0.01, $statusPricing['models']['deepseek-flash']['off_peak']['input_cache_hit_rate'], 0.0000000001);
+        $this->assertEqualsWithDelta(2.5, $statusPricing['models']['deepseek-flash']['peak']['output_rate'], 0.0000000001);
+        $this->assertEqualsWithDelta(1.5, $statusPricing['models']['deepseek-v4-pro']['peak']['input_cache_miss_rate'], 0.0000000001);
 
         Livewire::test(AiSettingsPage::class)
             ->assertSet('currency', 'USD')
-            ->assertSet('inputCacheHitRate', '0.1')
-            ->assertSet('inputCacheMissRate', '0.5')
-            ->assertSet('outputRate', '2')
+            ->assertSet('pricingRates.deepseek-flash.off_peak.input_cache_hit_rate', '0.01')
+            ->assertSet('pricingRates.deepseek-flash.peak.output_rate', '2.5')
             ->set('model', 'deepseek-v4-pro')
             ->call('save')
             ->assertHasNoErrors();
@@ -236,15 +250,19 @@ class AiSettingsTest extends TestCase
 
         $this->assertSame('deepseek-v4-pro', $setting->model);
         $this->assertSame('USD', $setting->currency);
-        $this->assertEqualsWithDelta(0.1, (float) $setting->input_cache_hit_rate, 0.0000000001);
-        $this->assertEqualsWithDelta(0.5, (float) $setting->input_cache_miss_rate, 0.0000000001);
-        $this->assertEqualsWithDelta(2.0, (float) $setting->output_rate, 0.0000000001);
+        $this->assertDatabaseCount('ai_pricing_rates', 4);
+        $this->assertEqualsWithDelta(0.01, (float) $flashOffPeak->fresh()->input_cache_hit_rate, 0.0000000001);
+        $this->assertEqualsWithDelta(2.5, (float) $flashPeak->fresh()->output_rate, 0.0000000001);
 
         Livewire::test(AiSettingsPage::class)
             ->set('currency', 'US')
-            ->set('inputCacheHitRate', '-1')
-            ->set('outputRate', 'not-a-number')
+            ->set('pricingRates.deepseek-flash.off_peak.input_cache_hit_rate', '-1')
+            ->set('pricingRates.deepseek-v4-pro.peak.output_rate', 'not-a-number')
             ->call('save')
-            ->assertHasErrors(['currency', 'inputCacheHitRate', 'outputRate']);
+            ->assertHasErrors([
+                'currency',
+                'pricingRates.deepseek-flash.off_peak.input_cache_hit_rate',
+                'pricingRates.deepseek-v4-pro.peak.output_rate',
+            ]);
     }
 }
