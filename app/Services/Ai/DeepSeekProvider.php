@@ -65,12 +65,13 @@ class DeepSeekProvider
      *
      * @param  array<int, array<string, mixed>>  $messages
      * @param  array<int, array<string, mixed>>|null  $tools
-     * @return array{content: string, reasoning: ?string, usage: array<string, mixed>, finish_reason: ?string, model: string, refusal: ?string, tool_calls: array<int, array<string, mixed>>}
+     * @return array{content: string, reasoning: ?string, usage: array<string, mixed>, finish_reason: ?string, model: string, refusal: ?string, tool_calls: array<int, array<string, mixed>>, duration_ms: int}
      */
     public function chat(AiConfig $config, array $messages, ?callable $onDelta = null, ?callable $onReasoning = null, ?array $tools = null): array
     {
         $this->ensureConfigured($config);
 
+        $startedAt = microtime(true);
         $streaming = $onDelta !== null;
 
         $payload = [
@@ -120,9 +121,13 @@ class DeepSeekProvider
             throw $this->httpError($response->status(), $this->responseBody($response), 'DeepSeek request failed');
         }
 
-        return $streaming
+        $result = $streaming
             ? $this->readStream($response, $config, $onDelta, $onReasoning)
             : $this->readJson($response, $config);
+
+        $result['duration_ms'] = (int) round((microtime(true) - $startedAt) * 1000);
+
+        return $result;
     }
 
     /**

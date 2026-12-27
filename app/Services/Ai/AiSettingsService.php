@@ -78,19 +78,49 @@ class AiSettingsService
     }
 
     /**
+     * Active per-1M-token rates used for cost calculation.
+     *
+     * @return array{currency:string, input_cache_hit_rate:float, input_cache_miss_rate:float, output_rate:float}
+     */
+    public function pricing(): array
+    {
+        $defaults = (array) config('ai.pricing', []);
+        $setting = $this->setting();
+
+        return [
+            'currency' => strtoupper(trim((string) ($setting?->currency ?: ($defaults['currency'] ?? 'USD')))),
+            'input_cache_hit_rate' => (float) ($setting?->input_cache_hit_rate ?? ($defaults['input_cache_hit_rate'] ?? 0)),
+            'input_cache_miss_rate' => (float) ($setting?->input_cache_miss_rate ?? ($defaults['input_cache_miss_rate'] ?? 0)),
+            'output_rate' => (float) ($setting?->output_rate ?? ($defaults['output_rate'] ?? 0)),
+        ];
+    }
+
+    /**
      * Persist admin settings. A blank api_key keeps the existing stored key.
      *
-     * @param  array{api_key?: ?string, model?: string, base_url?: string, thinking_enabled?: bool, is_enabled?: bool}  $data
+     * @param  array{api_key?: ?string, model?: string, base_url?: string, thinking_enabled?: bool, is_enabled?: bool, currency?: string, input_cache_hit_rate?: mixed, input_cache_miss_rate?: mixed, output_rate?: mixed}  $data
      */
     public function save(array $data): AiSetting
     {
         $defaults = $this->defaults();
+        $pricingDefaults = (array) config('ai.pricing', []);
         $setting = AiSetting::query()->firstOrNew(['provider' => $this->provider()]);
 
         $setting->model = trim((string) ($data['model'] ?? $setting->model ?? ($defaults['model'] ?? 'deepseek-flash')));
         $setting->base_url = rtrim(trim((string) ($data['base_url'] ?? $setting->base_url ?? ($defaults['base_url'] ?? 'https://api.deepseek.com'))), '/');
         $setting->thinking_enabled = (bool) ($data['thinking_enabled'] ?? false);
         $setting->is_enabled = (bool) ($data['is_enabled'] ?? true);
+        $setting->currency = strtoupper(trim((string) ($data['currency'] ?? $setting->currency ?? ($pricingDefaults['currency'] ?? 'USD'))));
+        $setting->input_cache_hit_rate = (float) ($data['input_cache_hit_rate'] ?? $setting->input_cache_hit_rate ?? ($pricingDefaults['input_cache_hit_rate'] ?? 0));
+        $setting->input_cache_miss_rate = (float) ($data['input_cache_miss_rate'] ?? $setting->input_cache_miss_rate ?? ($pricingDefaults['input_cache_miss_rate'] ?? 0));
+        $setting->output_rate = (float) ($data['output_rate'] ?? $setting->output_rate ?? ($pricingDefaults['output_rate'] ?? 0));
+
+        if (array_key_exists('currency', $data)
+            || array_key_exists('input_cache_hit_rate', $data)
+            || array_key_exists('input_cache_miss_rate', $data)
+            || array_key_exists('output_rate', $data)) {
+            $setting->pricing_updated_at = now();
+        }
 
         $newKey = trim((string) ($data['api_key'] ?? ''));
         if ($newKey !== '') {
@@ -167,6 +197,7 @@ class AiSettingsService
             'model' => $config->model,
             'base_url' => $config->baseUrl,
             'thinking' => $config->thinking,
+            'pricing' => $this->pricing(),
             'last_tested_at' => $setting?->last_tested_at,
             'last_test_status' => $setting?->last_test_status,
             'last_error' => $setting?->last_error,

@@ -32,4 +32,9 @@ class AiConversation extends Model
     {
         return $this->hasMany(AiMessage::class)->orderBy('id');
     }
+
+    public function usageRecords(): HasMany
+    {
+        return $this->hasMany(AiUsageRecord::class, 'ai_conversation_id');
+    }
 }

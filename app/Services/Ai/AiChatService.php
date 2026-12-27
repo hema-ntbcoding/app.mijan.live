@@ -680,6 +680,12 @@ class AiChatService
             'metadata' => $metadata !== [] ? $metadata : null,
         ]);
 
+        app(AiUsageService::class)->recordForAssistantMessage(
+            $assistant,
+            is_array($result['usage'] ?? null) ? $result['usage'] : [],
+            isset($result['duration_ms']) ? (int) $result['duration_ms'] : null,
+        );
+
         $conversation->model = $result['model'] ?? $conversation->model;
         $conversation->last_message_at = now();
         $conversation->save();
@@ -720,6 +726,12 @@ class AiChatService
             'content' => $content,
             'metadata' => $metadata !== [] ? $metadata : null,
         ]);
+
+        app(AiUsageService::class)->recordForAssistantMessage(
+            $assistant,
+            is_array($result['usage'] ?? null) ? $result['usage'] : [],
+            isset($result['duration_ms']) ? (int) $result['duration_ms'] : null,
+        );
 
         $conversation->model = $result['model'] ?? $conversation->model;
         $conversation->last_message_at = now();

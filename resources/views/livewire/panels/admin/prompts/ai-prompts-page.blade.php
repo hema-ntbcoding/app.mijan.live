@@ -17,7 +17,7 @@
         </x-slot:actions>
     </x-panel-hero>
 
-    <div class="grid grid-cols-1 gap-3 sm:grid-cols-3" data-ai-prompt-stats>
+    <div class="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3" data-ai-prompt-stats>
         <div class="flex items-center gap-3 rounded-2xl border border-slate-200/80 bg-white p-3.5 shadow-sm dark:border-slate-800 dark:bg-slate-900">
             <span class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-violet-500/10 text-violet-600 ring-1 ring-violet-500/20 ring-inset dark:text-violet-400">
                 <x-heroicon-o-chat-bubble-left-ellipsis class="h-5 w-5" />
@@ -56,6 +56,43 @@
                 </p>
             </div>
         </div>
+
+        <div class="flex items-center gap-3 rounded-2xl border border-slate-200/80 bg-white p-3.5 shadow-sm dark:border-slate-800 dark:bg-slate-900">
+            <span class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-amber-500/10 text-amber-600 ring-1 ring-amber-500/20 ring-inset dark:text-amber-400">
+                <x-heroicon-o-cpu-chip class="h-5 w-5" />
+            </span>
+            <div class="min-w-0">
+                <p class="text-[10px] font-black uppercase tracking-[0.12em] text-slate-400 dark:text-slate-500">API Calls</p>
+                <p class="mt-0.5 text-xl font-black leading-none text-slate-900 dark:text-white" data-ai-prompt-stat="api-calls">{{ number_format($stats['api_calls']) }}</p>
+                <p class="mt-1 truncate text-[10px] font-medium text-slate-400 dark:text-slate-500">All DeepSeek calls in matches</p>
+            </div>
+        </div>
+
+        <div class="flex items-center gap-3 rounded-2xl border border-slate-200/80 bg-white p-3.5 shadow-sm dark:border-slate-800 dark:bg-slate-900">
+            <span class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-sky-500/10 text-sky-600 ring-1 ring-sky-500/20 ring-inset dark:text-sky-400">
+                <x-heroicon-o-chart-bar class="h-5 w-5" />
+            </span>
+            <div class="min-w-0">
+                <p class="text-[10px] font-black uppercase tracking-[0.12em] text-slate-400 dark:text-slate-500">Total Tokens</p>
+                <p class="mt-0.5 text-xl font-black leading-none text-slate-900 dark:text-white" data-ai-prompt-stat="total-tokens">{{ number_format($stats['total_tokens']) }}</p>
+                <p class="mt-1 truncate text-[10px] font-medium text-slate-400 dark:text-slate-500">
+                    In {{ number_format($stats['prompt_tokens']) }} · cached {{ number_format($stats['cached_tokens']) }} · out {{ number_format($stats['completion_tokens']) }}
+                </p>
+            </div>
+        </div>
+
+        <div class="flex items-center gap-3 rounded-2xl border border-slate-200/80 bg-white p-3.5 shadow-sm dark:border-slate-800 dark:bg-slate-900">
+            <span class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-emerald-500/10 text-emerald-600 ring-1 ring-emerald-500/20 ring-inset dark:text-emerald-400">
+                <x-heroicon-o-banknotes class="h-5 w-5" />
+            </span>
+            <div class="min-w-0">
+                <p class="text-[10px] font-black uppercase tracking-[0.12em] text-slate-400 dark:text-slate-500">Total Estimated Cost</p>
+                <p class="mt-0.5 text-xl font-black leading-none text-slate-900 dark:text-white" data-ai-prompt-stat="total-cost">{{ $stats['cost_display'] }}</p>
+                <p class="mt-1 truncate text-[10px] font-medium text-slate-400 dark:text-slate-500">
+                    <a href="{{ route('admin.integrations.ai') }}" wire:navigate.hover class="underline decoration-dotted underline-offset-2 hover:text-violet-600 dark:hover:text-violet-300">Rates set in AI Settings</a>
+                </p>
+            </div>
+        </div>
     </div>
 
     <div data-ai-prompts-page>
@@ -77,6 +114,7 @@
             </x-slot:actions>
 
             <div class="border-b border-slate-100 px-4 py-3 dark:border-slate-800">
+                <div class="flex flex-col gap-2 sm:flex-row sm:items-center">
                 <div class="relative w-full sm:max-w-xl">
                     <span class="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3 text-slate-400 dark:text-slate-500">
                         <x-heroicon-o-magnifying-glass class="h-4 w-4" />
@@ -97,6 +135,14 @@
                             <x-heroicon-o-x-mark class="h-4 w-4" />
                         </button>
                     @endif
+                </div>
+                <select wire:model.live="range" data-ai-prompt-range aria-label="Date range filter"
+                        class="h-10 w-full shrink-0 rounded-xl border border-slate-200 bg-white px-3 text-xs font-bold text-slate-700 outline-none transition focus:border-violet-500 focus:ring-4 focus:ring-violet-500/10 sm:w-44 dark:border-slate-700 dark:bg-slate-900/60 dark:text-slate-200">
+                    <option value="all">All time (UTC)</option>
+                    <option value="today">Today (UTC)</option>
+                    <option value="7d">Last 7 days</option>
+                    <option value="30d">Last 30 days</option>
+                </select>
                 </div>
                 @if ($search !== '')
                     <p class="mt-2 text-[10px] font-semibold text-slate-400 dark:text-slate-500">
@@ -175,8 +221,18 @@
                                         </span>
                                     @endif
                                     @if ($prompt['total_tokens'] !== null)
-                                        <span class="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 px-1.5 py-0.5 text-[9px] font-bold text-slate-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-400">
+                                        <span class="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 px-1.5 py-0.5 text-[9px] font-bold text-slate-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-400" data-ai-prompt-tokens="{{ $prompt['total_tokens'] }}">
                                             {{ number_format($prompt['total_tokens']) }} tokens
+                                        </span>
+                                    @endif
+                                    @if (($prompt['api_calls'] ?? 0) > 0)
+                                        <span class="inline-flex items-center gap-1 rounded-lg border border-amber-200/70 bg-amber-50 px-1.5 py-0.5 text-[9px] font-black text-amber-700 dark:border-amber-500/20 dark:bg-amber-500/10 dark:text-amber-300" data-ai-prompt-calls="{{ $prompt['api_calls'] }}">
+                                            {{ $prompt['api_calls'] }} {{ $prompt['api_calls'] === 1 ? 'API call' : 'API calls' }}
+                                        </span>
+                                    @endif
+                                    @if (($prompt['total_tokens'] ?? null) !== null)
+                                        <span class="inline-flex items-center gap-1 rounded-lg border border-emerald-200/70 bg-emerald-50 px-1.5 py-0.5 text-[9px] font-black text-emerald-700 dark:border-emerald-500/20 dark:bg-emerald-500/10 dark:text-emerald-300" data-ai-prompt-cost="{{ $prompt['total_cost'] }}">
+                                            {{ $prompt['cost_display'] }}
                                         </span>
                                     @endif
                                     <span class="inline-flex items-center gap-1 text-[10px] font-semibold text-slate-400 dark:text-slate-500" title="Prompt time">
@@ -246,6 +302,18 @@
                                     </button>
                                 @endif
                             </div>
+
+                            @if (!empty($prompt['usage_calls']))
+                                <div class="mt-2.5" data-ai-prompt-usage>
+                                    <div class="mb-1.5 flex flex-wrap items-center justify-between gap-2">
+                                        <p class="text-[9px] font-black uppercase tracking-[0.14em] text-slate-400 dark:text-slate-500">Cost breakdown · {{ $prompt['api_calls'] }} DeepSeek {{ $prompt['api_calls'] === 1 ? 'call' : 'calls' }}</p>
+                                        <p class="font-mono text-[10px] font-bold text-slate-500 dark:text-slate-400">
+                                            Cache hit {{ number_format($prompt['cached_tokens']) }} · miss {{ number_format($prompt['cache_miss_tokens']) }} · out {{ number_format($prompt['completion_tokens']) }} · total {{ number_format($prompt['total_tokens']) }} tokens · <span class="font-black text-violet-700 dark:text-violet-300">{{ $prompt['cost_display'] }}</span>
+                                        </p>
+                                    </div>
+                                    @include('livewire.panels.admin.prompts._usage-breakdown', ['calls' => $prompt['usage_calls']])
+                                </div>
+                            @endif
                         </article>
                     @empty
                         <div class="flex flex-col items-center justify-center px-4 py-12 text-center" data-ai-prompt-empty>

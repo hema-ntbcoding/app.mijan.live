@@ -22,6 +22,14 @@ class AiSettingsPage extends CorePanelComponent
 
     public bool $isEnabled = true;
 
+    public string $currency = 'USD';
+
+    public string $inputCacheHitRate = '0';
+
+    public string $inputCacheMissRate = '0';
+
+    public string $outputRate = '0';
+
     public ?string $feedback = null;
 
     public ?string $error = null;
@@ -38,11 +46,16 @@ class AiSettingsPage extends CorePanelComponent
     public function mount(AiSettingsService $settings): void
     {
         $config = $settings->config();
+        $pricing = $settings->pricing();
 
         $this->model = $config->model;
         $this->baseUrl = $config->baseUrl;
         $this->thinkingEnabled = $config->thinking;
         $this->isEnabled = $config->enabled;
+        $this->currency = $pricing['currency'];
+        $this->inputCacheHitRate = (string) $pricing['input_cache_hit_rate'];
+        $this->inputCacheMissRate = (string) $pricing['input_cache_miss_rate'];
+        $this->outputRate = (string) $pricing['output_rate'];
     }
 
     public function save(AiSettingsService $settings): void
@@ -57,6 +70,10 @@ class AiSettingsPage extends CorePanelComponent
             'base_url' => $data['baseUrl'],
             'thinking_enabled' => (bool) $data['thinkingEnabled'],
             'is_enabled' => (bool) $data['isEnabled'],
+            'currency' => strtoupper(trim((string) $data['currency'])),
+            'input_cache_hit_rate' => $data['inputCacheHitRate'],
+            'input_cache_miss_rate' => $data['inputCacheMissRate'],
+            'output_rate' => $data['outputRate'],
         ]);
 
         $this->apiKey = '';
@@ -118,14 +135,23 @@ class AiSettingsPage extends CorePanelComponent
             'baseUrl' => ['required', 'string', 'max:255', 'url:https'],
             'thinkingEnabled' => ['boolean'],
             'isEnabled' => ['boolean'],
+            'currency' => ['required', 'string', 'max:8', 'regex:/^[A-Za-z]{3}$/'],
+            'inputCacheHitRate' => ['required', 'numeric', 'min:0', 'max:1000000'],
+            'inputCacheMissRate' => ['required', 'numeric', 'min:0', 'max:1000000'],
+            'outputRate' => ['required', 'numeric', 'min:0', 'max:1000000'],
         ], [
             'apiKey.regex' => 'API key me sirf letters, numbers, dash, underscore aur dot allowed hain.',
             'model.regex' => 'Model ID me invalid characters hain.',
             'baseUrl.url' => 'Base URL valid HTTPS URL hona chahiye.',
+            'currency.regex' => 'Currency 3-letter code hona chahiye (e.g. USD, CNY).',
         ], [
             'apiKey' => 'API key',
             'model' => 'Model ID',
             'baseUrl' => 'Base URL',
+            'currency' => 'Currency',
+            'inputCacheHitRate' => 'Input cache hit rate',
+            'inputCacheMissRate' => 'Input cache miss rate',
+            'outputRate' => 'Output rate',
         ]);
     }
 

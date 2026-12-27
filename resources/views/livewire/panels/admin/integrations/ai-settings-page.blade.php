@@ -212,6 +212,66 @@
                     </label>
                 </div>
 
+                <div class="mt-4 rounded-2xl border border-violet-200/70 bg-violet-50/40 p-3.5 dark:border-violet-500/20 dark:bg-violet-500/[0.06]" data-ai-pricing-settings>
+                    <div class="flex flex-wrap items-start justify-between gap-2">
+                        <div>
+                            <h4 class="text-xs font-black text-slate-800 dark:text-white">Token cost calculation (DeepSeek pricing)</h4>
+                            <p class="mt-0.5 text-[10px] leading-relaxed font-medium text-slate-500 dark:text-slate-400">
+                                Rates per 1,000,000 tokens — DeepSeek console ke same rates bharo taaki prompt cost analytics se match kare. Har usage record apni rate snapshot rakhega.
+                            </p>
+                        </div>
+                        <span class="inline-flex items-center gap-1 rounded-full border border-violet-200 bg-white px-2 py-0.5 text-[9px] font-black uppercase tracking-wide text-violet-700 dark:border-violet-500/20 dark:bg-slate-900/60 dark:text-violet-300">
+                            Per 1M tokens
+                        </span>
+                    </div>
+
+                    <div class="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                        <div class="space-y-1.5">
+                            <label for="ai-pricing-currency" class="block text-[10px] font-black uppercase tracking-wider text-slate-500 dark:text-slate-400">Currency</label>
+                            <input id="ai-pricing-currency" type="text" wire:model="currency" maxlength="3" spellcheck="false" autocomplete="off"
+                                   placeholder="USD"
+                                   class="h-9 w-full rounded-xl border border-slate-200 bg-white px-3 font-mono text-xs font-bold uppercase text-slate-700 outline-none transition focus:border-violet-500 focus:ring-2 focus:ring-violet-500/20 dark:border-slate-700 dark:bg-slate-800/60 dark:text-slate-200" />
+                            @error('currency')
+                                <p class="text-[10px] font-semibold text-rose-600 dark:text-rose-400">{{ $message }}</p>
+                            @enderror
+                        </div>
+
+                        <div class="space-y-1.5">
+                            <label for="ai-price-hit" class="block text-[10px] font-black uppercase tracking-wider text-slate-500 dark:text-slate-400">Input cache hit</label>
+                            <input id="ai-price-hit" type="number" step="any" min="0" wire:model="inputCacheHitRate"
+                                   class="h-9 w-full rounded-xl border border-slate-200 bg-white px-3 font-mono text-xs font-bold text-slate-700 outline-none transition focus:border-violet-500 focus:ring-2 focus:ring-violet-500/20 dark:border-slate-700 dark:bg-slate-800/60 dark:text-slate-200" />
+                            @error('inputCacheHitRate')
+                                <p class="text-[10px] font-semibold text-rose-600 dark:text-rose-400">{{ $message }}</p>
+                            @enderror
+                            <p class="text-[9px] font-medium text-slate-400 dark:text-slate-500">Cached prompt tokens</p>
+                        </div>
+
+                        <div class="space-y-1.5">
+                            <label for="ai-price-miss" class="block text-[10px] font-black uppercase tracking-wider text-slate-500 dark:text-slate-400">Input cache miss</label>
+                            <input id="ai-price-miss" type="number" step="any" min="0" wire:model="inputCacheMissRate"
+                                   class="h-9 w-full rounded-xl border border-slate-200 bg-white px-3 font-mono text-xs font-bold text-slate-700 outline-none transition focus:border-violet-500 focus:ring-2 focus:ring-violet-500/20 dark:border-slate-700 dark:bg-slate-800/60 dark:text-slate-200" />
+                            @error('inputCacheMissRate')
+                                <p class="text-[10px] font-semibold text-rose-600 dark:text-rose-400">{{ $message }}</p>
+                            @enderror
+                            <p class="text-[9px] font-medium text-slate-400 dark:text-slate-500">Uncached prompt tokens</p>
+                        </div>
+
+                        <div class="space-y-1.5">
+                            <label for="ai-price-output" class="block text-[10px] font-black uppercase tracking-wider text-slate-500 dark:text-slate-400">Output tokens</label>
+                            <input id="ai-price-output" type="number" step="any" min="0" wire:model="outputRate"
+                                   class="h-9 w-full rounded-xl border border-slate-200 bg-white px-3 font-mono text-xs font-bold text-slate-700 outline-none transition focus:border-violet-500 focus:ring-2 focus:ring-violet-500/20 dark:border-slate-700 dark:bg-slate-800/60 dark:text-slate-200" />
+                            @error('outputRate')
+                                <p class="text-[10px] font-semibold text-rose-600 dark:text-rose-400">{{ $message }}</p>
+                            @enderror
+                            <p class="text-[9px] font-medium text-slate-400 dark:text-slate-500">Completion tokens</p>
+                        </div>
+                    </div>
+
+                    <p class="mt-2.5 text-[10px] leading-relaxed font-medium text-slate-500 dark:text-slate-400">
+                        Naye rates sirf aage ke API calls par apply honge. Purani history ko in rates se recalculate karne ke liye server par <code class="rounded bg-slate-100 px-1 py-0.5 font-mono text-[9px] font-bold text-slate-700 dark:bg-slate-800 dark:text-slate-300">php artisan ai:usage:backfill</code> run karo.
+                    </p>
+                </div>
+
                 <div class="mt-4 flex flex-wrap items-center gap-2">
                     <button type="submit" wire:loading.attr="disabled" wire:target="save"
                             class="inline-flex h-10 cursor-pointer items-center gap-2 rounded-xl bg-violet-600 px-4 text-xs font-bold text-white shadow-sm transition hover:bg-violet-700 disabled:opacity-60">

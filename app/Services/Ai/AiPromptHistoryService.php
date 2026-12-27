@@ -3,21 +3,27 @@
 namespace App\Services\Ai;
 
 use App\Models\AiMessage;
+use App\Models\AiUsageRecord;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
 
 /**
  * Admin-facing prompt history: one row per user prompt paired with the final
- * assistant reply, tool usage and trader details for that conversation turn.
+ * assistant reply, tool usage, token/cost accounting and trader details for that turn.
  */
 class AiPromptHistoryService
 {
-    public function paginate(string $search = '', int $perPage = 10): LengthAwarePaginator
+    public function __construct(
+        private readonly AiUsageService $usageService,
+        private readonly AiPricingService $pricingService,
+    ) {}
+
+    public function paginate(string $search = '', int $perPage = 10, string $range = 'all'): LengthAwarePaginator
     {
         $perPage = max(1, min($perPage, 50));
 
-        $paginator = $this->filteredQuery($search)
+        $paginator = $this->filteredQuery($search, $range)
             ->with(['conversation.user'])
             ->select(['id', 'ai_conversation_id', 'role', 'content', 'attachments', 'created_at'])
             ->orderByDesc('id')
@@ -29,35 +35,70 @@ class AiPromptHistoryService
     }
 
     /**
-     * Stats follow the active search so every top card reflects the matches.
+     * Stats follow the active search/range so every top card reflects the matches.
      *
-     * @return array{total_prompts: int, unique_users: int, today_prompts: int, last_prompt_at: mixed}
+     * @return array{total_prompts: int, unique_users: int, today_prompts: int, last_prompt_at: mixed, api_calls:int, prompt_tokens:int, completion_tokens:int, total_tokens:int, cached_tokens:int, cache_miss_tokens:int, reasoning_tokens:int, total_cost:float, currency:string, cost_display:string}
      */
-    public function stats(string $search = ''): array
+    public function stats(string $search = '', string $range = 'all'): array
     {
-        $base = $this->filteredQuery($search);
+        $base = $this->filteredQuery($search, $range);
 
         $uniqueRow = (clone $base)
             ->join('ai_conversations', 'ai_conversations.id', '=', 'ai_messages.ai_conversation_id')
             ->selectRaw('count(distinct ai_conversations.user_id) as aggregate')
             ->first();
 
+        $usageBase = AiUsageRecord::query()
+            ->whereIn('ai_user_message_id', (clone $base)->select('ai_messages.id'));
+
+        $usage = (clone $usageBase)
+            ->selectRaw('count(*) as api_calls')
+            ->selectRaw('coalesce(sum(prompt_tokens), 0) as prompt_tokens')
+            ->selectRaw('coalesce(sum(completion_tokens), 0) as completion_tokens')
+            ->selectRaw('coalesce(sum(total_tokens), 0) as total_tokens')
+            ->selectRaw('coalesce(sum(cached_tokens), 0) as cached_tokens')
+            ->selectRaw('coalesce(sum(cache_miss_tokens), 0) as cache_miss_tokens')
+            ->selectRaw('coalesce(sum(reasoning_tokens), 0) as reasoning_tokens')
+            ->selectRaw('coalesce(sum(total_cost), 0) as total_cost')
+            ->first();
+
+        $currency = $this->pricingService->currentRates()['currency'];
+        $cost = round((float) ($usage->total_cost ?? 0), 12);
+
         return [
             'total_prompts' => (clone $base)->count(),
             'unique_users' => (int) ($uniqueRow->aggregate ?? 0),
-            'today_prompts' => (clone $base)->whereDate('ai_messages.created_at', today())->count(),
+            'today_prompts' => (clone $base)->whereDate('ai_messages.created_at', now('UTC')->toDateString())->count(),
             'last_prompt_at' => (clone $base)->max('ai_messages.created_at'),
+            'api_calls' => (int) ($usage->api_calls ?? 0),
+            'prompt_tokens' => (int) ($usage->prompt_tokens ?? 0),
+            'completion_tokens' => (int) ($usage->completion_tokens ?? 0),
+            'total_tokens' => (int) ($usage->total_tokens ?? 0),
+            'cached_tokens' => (int) ($usage->cached_tokens ?? 0),
+            'cache_miss_tokens' => (int) ($usage->cache_miss_tokens ?? 0),
+            'reasoning_tokens' => (int) ($usage->reasoning_tokens ?? 0),
+            'total_cost' => $cost,
+            'currency' => $currency,
+            'cost_display' => $this->pricingService->formatCost($cost, $currency),
         ];
     }
 
     /**
      * @return Builder<AiMessage>
      */
-    protected function filteredQuery(string $search = ''): Builder
+    protected function filteredQuery(string $search = '', string $range = 'all'): Builder
     {
         $query = AiMessage::query()
             ->where('ai_messages.role', 'user')
             ->whereHas('conversation');
+
+        if ($range === 'today') {
+            $query->where('ai_messages.created_at', '>=', now('UTC')->startOfDay());
+        } elseif ($range === '7d') {
+            $query->where('ai_messages.created_at', '>=', now('UTC')->subDays(6)->startOfDay());
+        } elseif ($range === '30d') {
+            $query->where('ai_messages.created_at', '>=', now('UTC')->subDays(29)->startOfDay());
+        }
 
         foreach ($this->searchTokens($search) as $token) {
             $like = '%'.$token.'%';
@@ -181,7 +222,10 @@ class AiPromptHistoryService
 
             $attachments = is_array($message->attachments) ? $message->attachments : [];
             $responseMeta = $responseMessage && is_array($responseMessage->metadata) ? $responseMessage->metadata : [];
-            $usage = is_array($responseMeta['usage'] ?? null) ? $responseMeta['usage'] : [];
+            $assistantMessages = collect($after)
+                ->filter(fn ($item) => $item->role === 'assistant')
+                ->values();
+            $usageSummary = $this->usageService->summarizeMessages($assistantMessages);
 
             return [
                 'id' => (int) $message->id,
@@ -202,7 +246,17 @@ class AiPromptHistoryService
                 'has_response' => $response !== null,
                 'response_at' => $responseMessage?->created_at,
                 'model' => (string) ($responseMeta['model'] ?? $conversation?->model ?? ''),
-                'total_tokens' => isset($usage['total_tokens']) ? (int) $usage['total_tokens'] : null,
+                'total_tokens' => $usageSummary['total_tokens'],
+                'prompt_tokens' => $usageSummary['prompt_tokens'],
+                'completion_tokens' => $usageSummary['completion_tokens'],
+                'cached_tokens' => $usageSummary['cached_tokens'],
+                'cache_miss_tokens' => $usageSummary['cache_miss_tokens'],
+                'reasoning_tokens' => $usageSummary['reasoning_tokens'],
+                'api_calls' => $usageSummary['api_calls'],
+                'total_cost' => $usageSummary['total_cost'],
+                'currency' => $usageSummary['currency'],
+                'cost_display' => $usageSummary['cost_display'],
+                'usage_calls' => $usageSummary['calls'],
                 'tools' => $toolCounts,
             ];
         })->values();

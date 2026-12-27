@@ -69,6 +69,12 @@
                 'accent' => 'coral',
             ],
             [
+                'label' => 'AI Conversations',
+                'route_suffix' => 'ai-conversations',
+                'icon' => 'chat',
+                'accent' => 'ocean',
+            ],
+            [
                 'label' => 'AI Settings',
                 'route_suffix' => 'integrations.ai',
                 'icon' => 'sparkles',

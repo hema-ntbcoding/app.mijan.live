@@ -193,4 +193,58 @@ class AiSettingsTest extends TestCase
         $this->assertSame('env', $status['key_source']);
         $this->assertTrue($status['configured']);
     }
+
+    public function test_admin_can_save_ai_pricing_rates_with_validation_and_existing_rates_survive_other_edits(): void
+    {
+        $admin = User::factory()->admin()->create();
+        $this->actingAs($admin);
+
+        Livewire::test(AiSettingsPage::class)
+            ->set('currency', 'usd')
+            ->set('inputCacheHitRate', '0.1')
+            ->set('inputCacheMissRate', '0.5')
+            ->set('outputRate', '2')
+            ->call('save')
+            ->assertHasNoErrors()
+            ->assertSee('Mijan AI settings saved.');
+
+        $setting = AiSetting::query()->where('provider', 'deepseek')->firstOrFail();
+
+        $this->assertSame('USD', $setting->currency);
+        $this->assertEqualsWithDelta(0.1, (float) $setting->input_cache_hit_rate, 0.0000000001);
+        $this->assertEqualsWithDelta(0.5, (float) $setting->input_cache_miss_rate, 0.0000000001);
+        $this->assertEqualsWithDelta(2.0, (float) $setting->output_rate, 0.0000000001);
+        $this->assertNotNull($setting->pricing_updated_at);
+
+        $status = app(AiSettingsService::class)->status();
+
+        $this->assertSame('USD', $status['pricing']['currency']);
+        $this->assertEqualsWithDelta(0.1, $status['pricing']['input_cache_hit_rate'], 0.0000000001);
+        $this->assertEqualsWithDelta(0.5, $status['pricing']['input_cache_miss_rate'], 0.0000000001);
+        $this->assertEqualsWithDelta(2.0, $status['pricing']['output_rate'], 0.0000000001);
+
+        Livewire::test(AiSettingsPage::class)
+            ->assertSet('currency', 'USD')
+            ->assertSet('inputCacheHitRate', '0.1')
+            ->assertSet('inputCacheMissRate', '0.5')
+            ->assertSet('outputRate', '2')
+            ->set('model', 'deepseek-v4-pro')
+            ->call('save')
+            ->assertHasNoErrors();
+
+        $setting->refresh();
+
+        $this->assertSame('deepseek-v4-pro', $setting->model);
+        $this->assertSame('USD', $setting->currency);
+        $this->assertEqualsWithDelta(0.1, (float) $setting->input_cache_hit_rate, 0.0000000001);
+        $this->assertEqualsWithDelta(0.5, (float) $setting->input_cache_miss_rate, 0.0000000001);
+        $this->assertEqualsWithDelta(2.0, (float) $setting->output_rate, 0.0000000001);
+
+        Livewire::test(AiSettingsPage::class)
+            ->set('currency', 'US')
+            ->set('inputCacheHitRate', '-1')
+            ->set('outputRate', 'not-a-number')
+            ->call('save')
+            ->assertHasErrors(['currency', 'inputCacheHitRate', 'outputRate']);
+    }
 }

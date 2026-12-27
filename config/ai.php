@@ -61,4 +61,18 @@ return [
         'deepseek-v4-pro' => 'DeepSeek V4 Pro — deeper reasoning, text only',
     ],
 
+    /*
+    |--------------------------------------------------------------------------
+    | Token pricing (admin editable)
+    |--------------------------------------------------------------------------
+    | Rates are per 1,000,000 tokens in the configured currency. Admins can
+    | override them in Admin -> AI Settings; each usage record keeps a snapshot.
+    */
+    'pricing' => [
+        'currency' => env('AI_PRICING_CURRENCY', 'USD'),
+        'input_cache_hit_rate' => (float) env('AI_PRICE_INPUT_CACHE_HIT_PER_MILLION', 0),
+        'input_cache_miss_rate' => (float) env('AI_PRICE_INPUT_CACHE_MISS_PER_MILLION', 0),
+        'output_rate' => (float) env('AI_PRICE_OUTPUT_PER_MILLION', 0),
+    ],
+
 ];
