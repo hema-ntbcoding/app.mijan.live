@@ -75,7 +75,7 @@ class AiToolCatalog
                                         'label' => ['type' => 'string', 'description' => 'Optional short compact label (keep max ~22 characters, e.g. "STH 3662.637" or "Bull Engulf").'],
                                         'settings' => [
                                             'type' => 'object',
-                                            'description' => 'Tool style/options object. Examples: color "#10b981", width 2, fill true, direction "bullish", pattern "bullish_engulfing", label "15m 3635.745-3633.524", text "R 3639.907", extendRight true, showPriceLabels true. Always set extendRight true on horizontal_line, rectangle and fvg_zone, and keep label/text compact (<=22 chars).',
+                                            'description' => 'Tool style/options object. Examples: color "#10b981", width 2, fill true, direction "bullish", pattern "bullish_engulfing", label "15m 3635.745-3633.524", text "R 3639.907", extendRight true, showPriceLabels true. Default extendRight true for new horizontal_line, rectangle and fvg_zone when extendRight is not specified, but honor explicit extendRight:false and any copied/custom settings. Keep AI-generated label/text compact (<=22 chars) unless the user supplies exact text.',
                                             'additionalProperties' => true,
                                         ],
                                         'timeframe' => ['type' => 'string', 'description' => 'Optional timeframe token (e.g. 1m, 5m, 1h). Omit to show on all timeframes.'],
@@ -116,7 +116,7 @@ class AiToolCatalog
                                         ],
                                         'description' => 'Complete replacement anchor list. Count must match the tool point count (1, 2 or 3). Only include when moving or resizing.',
                                     ],
-                                    'settings' => ['type' => 'object', 'description' => 'Settings to merge into the existing style/options (color hex, width, fill, label, direction, pattern, text, extendRight, etc). Keep extendRight true for horizontal_line, rectangle and fvg_zone; keep label/text compact (<=22 chars).', 'additionalProperties' => true],
+                                    'settings' => ['type' => 'object', 'description' => 'Settings to merge into the existing style/options (color hex, width, fill, label, direction, pattern, text, extendRight, etc). Preserve existing/custom settings and explicit extendRight:false; never force extendRight back to true. Keep AI-generated label/text compact (<=22 chars) unless the user supplies exact text.', 'additionalProperties' => true],
                                     'label' => ['type' => 'string', 'description' => 'New compact label text (max ~22 characters recommended). Empty string clears it.'],
                                     'timeframe' => ['type' => 'string', 'description' => 'New timeframe token, or "all" to show on all timeframes.'],
                                 ],

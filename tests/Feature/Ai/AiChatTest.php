@@ -1094,6 +1094,9 @@ class AiChatTest extends TestCase
 
         $this->assertStringContainsString('The scanner tools automatically apply the account\'s saved Levels/FVG/Blocks customization', $guide);
         $this->assertStringContainsString('preserve an existing or user-requested extendRight:false', $guide);
+        $this->assertStringContainsString('honor explicit extendRight:false', $itemProperties['settings']['description']);
+        $updateSettings = $definitions['update_drawing']['function']['parameters']['properties']['patch']['properties']['settings']['description'];
+        $this->assertStringContainsString('never force extendRight back to true', $updateSettings);
     }
 
     public function test_scan_tools_expose_source_timeframe_for_multi_timeframe_scanning(): void
