@@ -2841,7 +2841,7 @@ export class ChartWorkspace {
 
     liveDelay() {
         const liveConfig = this.config?.live || {};
-        const baseMs = Math.max(250, Number(liveConfig.poll_ms) || 1000);
+        const baseMs = Math.max(250, Number(liveConfig.poll_ms) || 500);
         const secondsBaseMs = Math.max(250, Number(liveConfig.seconds_poll_ms) || 500);
 
         if (this.isMicroCandleType()) {
@@ -2858,14 +2858,9 @@ export class ChartWorkspace {
             return Math.min(3000, secondsBaseMs * 3);
         }
 
-        const minutes = this.timeframeMinutes();
-
-        if (minutes >= 1440) return Math.max(baseMs, 10000);
-        if (minutes >= 240) return Math.max(baseMs, 5000);
-        if (minutes >= 60) return Math.max(baseMs, 3000);
-        if (minutes >= 15) return Math.max(baseMs, 2000);
-        if (minutes >= 5) return Math.max(baseMs, 1500);
-
+        // Every minute+ timeframe is aggregated from the tick-driven 1m tail server-side, so the
+        // forming 1m/5m/15m/1h/4h/1D candle is as fresh as the base tick feed — poll all at baseMs
+        // instead of the old slow 1.5s–10s cadence that made live candles look stale vs MT5.
         return baseMs;
     }
 

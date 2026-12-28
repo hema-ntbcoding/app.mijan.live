@@ -192,8 +192,9 @@ return [
     'chart' => [
         'default_timeframe' => (string) env('MARKET_CHART_DEFAULT_TIMEFRAME', '1m'),
         // Live chart refresh cadence (ms): minute+ / seconds timeframes. The tick collector
-        // updates the forming candle + quote server-side every tick_feed.poll_interval_ms.
-        'live_poll_ms' => (int) env('MARKET_CHART_LIVE_POLL_MS', 1000),
+        // updates the forming candle + quote server-side every tick_feed.poll_interval_ms, so all
+        // timeframes (1m…1D) can share the same sub-second poll and stay in sync with MT5.
+        'live_poll_ms' => (int) env('MARKET_CHART_LIVE_POLL_MS', 500),
         'live_seconds_poll_ms' => (int) env('MARKET_CHART_LIVE_SECONDS_POLL_MS', 500),
         // Ticks/Range candles are served from an incremental cached tick processor, so they can
         // poll at sub-second cadence and return a wider tail (multiple bars may close per poll).

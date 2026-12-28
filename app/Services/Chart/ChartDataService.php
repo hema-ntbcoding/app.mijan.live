@@ -126,7 +126,7 @@ class ChartDataService
             'default_instrument' => $defaultInstrument,
             'default_timeframe' => (string) config('market.chart.default_timeframe', '1m'),
             'live' => [
-                'poll_ms' => max(250, (int) config('market.chart.live_poll_ms', 1000)),
+                'poll_ms' => max(250, (int) config('market.chart.live_poll_ms', 500)),
                 'seconds_poll_ms' => max(250, (int) config('market.chart.live_seconds_poll_ms', 500)),
                 'micro_poll_ms' => max(250, (int) config('market.chart.micro_poll_ms', 500)),
                 'micro_live_limit' => max(2, min(50, (int) config('market.chart.micro_live_limit', 50))),

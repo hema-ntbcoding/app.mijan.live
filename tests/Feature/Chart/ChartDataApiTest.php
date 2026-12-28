@@ -351,6 +351,16 @@ class ChartDataApiTest extends TestCase
         $this->assertSame(50, $live['micro_live_limit']);
     }
 
+    public function test_live_poll_defaults_are_subsecond_for_all_timeframes(): void
+    {
+        $this->assertSame(500, (int) config('market.chart.live_poll_ms'));
+
+        $live = app(ChartDataService::class)->chartConfig($this->trader)['live'];
+
+        $this->assertSame(500, $live['poll_ms']);
+        $this->assertSame(500, $live['seconds_poll_ms']);
+    }
+
     public function test_default_instrument_prefers_a_symbol_with_stored_candles(): void
     {
         $btc = $this->btc();
