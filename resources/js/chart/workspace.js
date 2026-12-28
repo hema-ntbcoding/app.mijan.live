@@ -7,7 +7,7 @@ import {
     LineStyle,
     createChart,
 } from 'lightweight-charts';
-import { fetchCandles, fetchReplay, fetchReplayAvailability, fetchReplayBounds } from './api';
+import { fetchCandles, fetchReplay, fetchReplayAvailability, fetchReplayBounds, updateProfileTimezone } from './api';
 import { formatCountdownDuration } from './duration';
 import { DrawingEngine } from './drawings/engine';
 import { drawingColor } from './drawings/painter';
@@ -21,6 +21,7 @@ import { MagicPromptBox } from './magic-prompt';
 import { QuoteLayer, QUOTE_PILL_EDGE } from './quote-layer';
 import { TimeframePicker } from './timeframe-picker';
 import { isDark, palette } from './theme';
+import { ChartTimezone, EXCHANGE_TIMEZONE_VALUE, isValidTimeZone, timeZoneDateParts, zoneOffsetLabel, zonedWallTimeToUtcMs } from './timezone';
 
 const INITIAL_LIMIT = 300;
 const HISTORY_LIMIT = 300;
@@ -98,82 +99,28 @@ const QUOTE_BID_COLOR = '#f43f5e';
 const QUOTE_ASK_COLOR = '#10b981';
 const QUOTE_LINE_WIDTH = 2;
 
-const timezoneFormatterCache = new Map();
-
-function timeZoneDateParts(timestampMs, timeZone) {
-    const date = new Date(timestampMs);
-    const zone = String(timeZone || 'UTC');
-
-    if (zone === 'UTC') {
-        return {
-            year: date.getUTCFullYear(),
-            month: date.getUTCMonth(),
-            day: date.getUTCDate(),
-            hour: date.getUTCHours(),
-            minute: date.getUTCMinutes(),
-            second: date.getUTCSeconds(),
-        };
-    }
-
-    let formatter = timezoneFormatterCache.get(zone);
-
-    if (!formatter) {
-        formatter = new Intl.DateTimeFormat('en-US', {
-            timeZone: zone,
-            year: 'numeric',
-            month: '2-digit',
-            day: '2-digit',
-            hour: '2-digit',
-            minute: '2-digit',
-            second: '2-digit',
-            hourCycle: 'h23',
-        });
-        timezoneFormatterCache.set(zone, formatter);
-    }
-
-    const values = {};
-
-    for (const part of formatter.formatToParts(date)) {
-        if (part.type !== 'literal') {
-            values[part.type] = part.value;
-        }
-    }
-
-    return {
-        year: Number(values.year),
-        month: Number(values.month) - 1,
-        day: Number(values.day),
-        hour: Number(values.hour) % 24,
-        minute: Number(values.minute),
-        second: Number(values.second),
-    };
-}
-
-function zonedWallTimeToUtcMs(year, monthIndex, day, hour, minute, second, timeZone) {
-    const zone = String(timeZone || 'UTC');
-    const wallAsUtc = Date.UTC(year, monthIndex, day, hour, minute, second);
-
-    if (zone === 'UTC') {
-        return wallAsUtc;
-    }
-
-    let guess = wallAsUtc;
-
-    for (let i = 0; i < 4; i += 1) {
-        const parts = timeZoneDateParts(guess, zone);
-        const localAsUtc = Date.UTC(parts.year, parts.month, parts.day, parts.hour, parts.minute, parts.second);
-        const offset = localAsUtc - guess;
-        const next = wallAsUtc - offset;
-
-        if (Math.abs(next - guess) < 1000) {
-            return next;
-        }
-
-        guess = next;
-    }
-
-    return guess;
-}
+const TIMEZONE_POPULAR = [
+    'Asia/Kolkata',
+    'Asia/Bahrain',
+    'Asia/Dubai',
+    'Asia/Riyadh',
+    'Asia/Qatar',
+    'Asia/Kuwait',
+    'Asia/Muscat',
+    'Asia/Karachi',
+    'Asia/Dhaka',
+    'Asia/Kathmandu',
+    'Asia/Singapore',
+    'Asia/Tokyo',
+    'Europe/London',
+    'Europe/Athens',
+    'Europe/Berlin',
+    'America/New_York',
+    'America/Chicago',
+    'America/Los_Angeles',
+    'Australia/Sydney',
+    'Pacific/Apia',
+];
 
 function escapeHtml(value) {
     return String(value ?? '')
@@ -215,6 +162,12 @@ export class ChartWorkspace {
         this.specialFeatures = Array.isArray(this.config.special_features)
             ? this.config.special_features.map(String)
             : null;
+        this.timezoneUrl = this.config.timezone_url || '/chart/data/timezone';
+        this.timezone = new ChartTimezone({ profile: this.config.timezone?.profile || 'auto' });
+        this.timezoneOptions = Array.isArray(this.config.timezones)
+            ? this.config.timezones.map(String).filter((zone) => isValidTimeZone(zone))
+            : ['UTC'];
+        this.timezoneMenuOpen = false;
         this.dataUrl = this.config.dataUrl || '/chart/data/candles';
         this.liveUrl = this.config.liveUrl || '/chart/data/live';
         this.replayUrl = this.config.replayUrl || '/chart/data/replay';
@@ -513,6 +466,13 @@ export class ChartWorkspace {
                 return;
             }
 
+            if (this.timezoneMenuOpen) {
+                this.closeTimezoneMenu();
+                this.tzTriggerEl?.focus({ preventScroll: true });
+
+                return;
+            }
+
             if (this.instrumentPicker?.isOpen) {
                 this.instrumentPicker.close({ focusTrigger: true });
 
@@ -564,6 +524,7 @@ export class ChartWorkspace {
         this.applySpecialFeatureAccess();
         this.initDrawingProperties();
         this.initCanvasSettings();
+        this.initTimezonePicker();
         this.initInstrumentPicker();
         this.initTimeframePicker();
         this.bindEvents();
@@ -619,6 +580,7 @@ export class ChartWorkspace {
                 minBarSpacing: 1.5,
                 // The workspace owns following the latest bar (Auto toggle), so the library must not shift on its own.
                 shiftVisibleRangeOnNewBar: false,
+                tickMarkFormatter: (time, tickMarkType, locale) => this.timezone.formatTickMark(time, tickMarkType, locale),
             },
             crosshair: {
                 mode: CrosshairMode.Normal,
@@ -628,7 +590,10 @@ export class ChartWorkspace {
             // vertTouchDrag must stay on: the library treats vertical drags on the price axis as page scroll otherwise.
             handleScroll: { mouseWheel: true, pressedMouseMove: true, horzTouchDrag: true, vertTouchDrag: true },
             handleScale: { axisPressedMouseMove: { time: true, price: true }, mouseWheel: true, pinch: true },
-            localization: { priceFormatter: (price) => price.toFixed(this.digits) },
+            localization: {
+                priceFormatter: (price) => price.toFixed(this.digits),
+                timeFormatter: (time) => this.timezone.formatCrosshair(time),
+            },
         });
 
         const colors = this.candleColors();
@@ -705,6 +670,274 @@ export class ChartWorkspace {
 
     priceFormat() {
         return { type: 'price', precision: this.digits, minMove: Math.pow(10, -this.digits) };
+    }
+
+    // ---------------------------------------------------------------- display timezone
+
+    initTimezonePicker() {
+        this.tzPickerEl = this.root.querySelector('[data-chart-timezone-picker]');
+        this.tzTriggerEl = this.root.querySelector('[data-chart-timezone-trigger]');
+        this.tzLabelEl = this.root.querySelector('[data-chart-timezone-label]');
+        this.tzMenuEl = this.root.querySelector('[data-chart-timezone-menu]');
+        this.tzSearchEl = this.root.querySelector('[data-chart-timezone-search]');
+        this.tzListEl = this.root.querySelector('[data-chart-timezone-list]');
+        this.replayTzLabelEl = this.root.querySelector('[data-chart-replay-tz-label]');
+
+        if (!this.tzPickerEl || !this.tzTriggerEl) {
+            return;
+        }
+
+        this.tzTriggerEl.addEventListener('click', (event) => {
+            event.stopPropagation();
+
+            if (this.timezoneMenuOpen) {
+                this.closeTimezoneMenu();
+            } else {
+                this.openTimezoneMenu();
+            }
+        });
+
+        this.tzSearchEl?.addEventListener('input', () => this.renderTimezoneOptions());
+        this.tzMenuEl?.addEventListener('click', (event) => event.stopPropagation());
+
+        this.onTimezoneOutsideClick = (event) => {
+            if (this.timezoneMenuOpen && !this.tzPickerEl.contains(event.target)) {
+                this.closeTimezoneMenu();
+            }
+        };
+        document.addEventListener('click', this.onTimezoneOutsideClick);
+
+        this.onProfileTimezoneUpdated = (event) => {
+            const timezone = event?.detail?.timezone;
+
+            if (!timezone || !this.timezone) {
+                return;
+            }
+
+            const next = timezone === 'auto' ? 'auto' : (isValidTimeZone(timezone) ? timezone : 'auto');
+
+            this.timezone.setMode('profile');
+            this.timezone.setProfileZone(next);
+            this.config.timezone = { ...(this.config.timezone || {}), profile: next };
+            this.syncChartTimezone();
+        };
+        window.addEventListener('profile-updated', this.onProfileTimezoneUpdated);
+    }
+
+    openTimezoneMenu() {
+        if (!this.tzMenuEl) {
+            return;
+        }
+
+        this.timezoneMenuOpen = true;
+        this.tzMenuEl.hidden = false;
+        this.tzTriggerEl?.setAttribute('aria-expanded', 'true');
+        this.tzTriggerEl?.classList.add('is-open');
+
+        if (this.tzSearchEl) {
+            this.tzSearchEl.value = '';
+        }
+
+        this.renderTimezoneOptions();
+        window.requestAnimationFrame(() => this.tzSearchEl?.focus({ preventScroll: true }));
+    }
+
+    closeTimezoneMenu() {
+        if (!this.timezoneMenuOpen) {
+            return;
+        }
+
+        this.timezoneMenuOpen = false;
+
+        if (this.tzMenuEl) {
+            this.tzMenuEl.hidden = true;
+        }
+
+        this.tzTriggerEl?.setAttribute('aria-expanded', 'false');
+        this.tzTriggerEl?.classList.remove('is-open');
+    }
+
+    timezoneEntries() {
+        const now = Date.now();
+        const exchangeZone = this.timezone.exchangeZone();
+        const entries = [
+            {
+                value: 'auto',
+                label: 'Auto — Device timezone',
+                hint: `${this.timezone.deviceZone} · ${zoneOffsetLabel(this.timezone.deviceZone, now)}`,
+            },
+            {
+                value: EXCHANGE_TIMEZONE_VALUE,
+                label: `Exchange — ${exchangeZone}`,
+                hint: `${this.timezone.instrumentMeta?.source_name || 'Source'} timezone · ${zoneOffsetLabel(exchangeZone, now)}`,
+            },
+            { value: 'UTC', label: 'UTC', hint: 'UTC+00:00' },
+        ];
+        const popular = TIMEZONE_POPULAR.filter((zone) => zone !== 'UTC' && this.timezoneOptions.includes(zone));
+        const rest = this.timezoneOptions.filter((zone) => zone !== 'UTC' && !popular.includes(zone));
+
+        for (const zone of [...popular, ...rest]) {
+            entries.push({ value: zone, label: zone, hint: zoneOffsetLabel(zone, now) });
+        }
+
+        return entries;
+    }
+
+    renderTimezoneOptions() {
+        if (!this.tzListEl) {
+            return;
+        }
+
+        const query = String(this.tzSearchEl?.value || '').trim().toLowerCase();
+        const selected = this.timezone.selectedValue();
+        const entries = this.timezoneEntries();
+        const matches = query === ''
+            ? entries
+            : entries.filter((entry) => `${entry.label} ${entry.value} ${entry.hint}`.toLowerCase().includes(query));
+        const visible = matches.slice(0, 140);
+
+        this.tzListEl.textContent = '';
+
+        if (visible.length === 0) {
+            const empty = document.createElement('p');
+            empty.className = 'px-2.5 py-3 text-center text-[11px] font-semibold text-slate-400';
+            empty.textContent = 'Koi timezone match nahi hua.';
+            this.tzListEl.appendChild(empty);
+
+            return;
+        }
+
+        visible.forEach((entry) => {
+            const button = document.createElement('button');
+            const isSelected = entry.value === selected;
+
+            button.type = 'button';
+            button.setAttribute('role', 'option');
+            button.setAttribute('aria-selected', isSelected ? 'true' : 'false');
+            button.dataset.chartTimezoneOption = entry.value;
+            button.className = `flex w-full cursor-pointer items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-left text-[11px] font-bold transition ${isSelected
+                ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300'
+                : 'text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800'}`;
+
+            const label = document.createElement('span');
+
+            label.className = 'min-w-0 truncate';
+            label.textContent = entry.label;
+
+            const hint = document.createElement('span');
+
+            hint.className = 'shrink-0 text-[10px] font-semibold text-slate-400 tabular-nums dark:text-slate-500';
+            hint.textContent = entry.hint;
+
+            button.append(label, hint);
+            button.addEventListener('click', () => {
+                this.applyTimezoneChoice(entry.value);
+                this.closeTimezoneMenu();
+                this.tzTriggerEl?.focus({ preventScroll: true });
+            });
+            this.tzListEl.appendChild(button);
+        });
+
+        if (matches.length > visible.length) {
+            const note = document.createElement('p');
+
+            note.className = 'px-2.5 py-2 text-center text-[10px] font-semibold text-slate-400';
+            note.textContent = `+${matches.length - visible.length} more — search karke narrow karo`;
+            this.tzListEl.appendChild(note);
+        }
+    }
+
+    async applyTimezoneChoice(value) {
+        if (!this.timezone) {
+            return;
+        }
+
+        if (value === EXCHANGE_TIMEZONE_VALUE) {
+            this.timezone.setMode('exchange');
+            this.syncChartTimezone();
+
+            return;
+        }
+
+        const previousMode = this.timezone.isExchangeMode() ? 'exchange' : 'profile';
+        const previousProfile = this.timezone.profileZone;
+        const nextProfile = value === 'auto' ? 'auto' : (isValidTimeZone(value) ? value : 'auto');
+
+        this.timezone.setMode('profile');
+        this.timezone.setProfileZone(nextProfile);
+        this.syncChartTimezone();
+
+        try {
+            await updateProfileTimezone(this.timezoneUrl, nextProfile);
+            this.config.timezone = { ...(this.config.timezone || {}), profile: nextProfile };
+            this.syncTimezoneUi();
+        } catch (error) {
+            this.timezone.setProfileZone(previousProfile);
+            this.timezone.setMode(previousMode);
+            this.syncChartTimezone();
+            this.showDrawToast('Timezone save nahi ho paya — dobara try karo.');
+        }
+    }
+
+    syncChartTimezone() {
+        if (!this.timezone) {
+            return;
+        }
+
+        const intraday = this.candleType !== 'time' || this.timeframeSeconds() < 86400;
+        const seconds = this.candleType !== 'time' || this.isSecondsTimeframe();
+
+        this.timezone.setInstrument(this.instrumentMeta);
+        this.timezone.setTimeframe({ intraday, seconds });
+
+        const signature = `${this.timezone.selectedValue()}|${this.timezone.displayZone()}|${this.timezone.bucketZone()}|${intraday ? 1 : 0}|${seconds ? 1 : 0}`;
+
+        if (this.chart && signature !== this.timezoneAppliedSignature) {
+            this.timezoneAppliedSignature = signature;
+            this.chart.applyOptions({
+                localization: {
+                    priceFormatter: (price) => price.toFixed(this.digits),
+                    timeFormatter: (time) => this.timezone.formatCrosshair(time),
+                },
+                timeScale: {
+                    secondsVisible: seconds,
+                    tickMarkFormatter: (time, tickMarkType, locale) => this.timezone.formatTickMark(time, tickMarkType, locale),
+                },
+            });
+            this.engine?.layer?.redraw?.();
+        }
+
+        this.syncTimezoneUi();
+    }
+
+    syncTimezoneUi() {
+        if (!this.timezone) {
+            return;
+        }
+
+        const chip = this.timezone.chipLabel();
+
+        if (this.tzLabelEl) {
+            this.tzLabelEl.textContent = chip;
+        }
+
+        if (this.tzTriggerEl) {
+            this.tzTriggerEl.setAttribute('title', `Chart timezone: ${chip} — click to change`);
+            this.tzTriggerEl.setAttribute('aria-label', `Chart timezone: ${chip}`);
+        }
+
+        if (this.replayTzLabelEl) {
+            this.replayTzLabelEl.textContent = this.timezone.zoneDescription();
+        }
+
+        if (this.timezoneMenuOpen) {
+            this.renderTimezoneOptions();
+        }
+
+        if (this.propsOpen && this.propEls?.pointsEl) {
+            this.propEls.coordSignature = null;
+            this.syncPropsPanel();
+        }
     }
 
     initInstrumentPicker() {
@@ -2750,7 +2983,7 @@ export class ChartWorkspace {
             price: this.referencePrice(),
             instrument: this.instrument,
         });
-        this.chart?.applyOptions({ timeScale: { secondsVisible: this.isSecondsTimeframe() || this.isMicroCandleType() } });
+        this.syncChartTimezone();
         this.magicPrompt?.syncContext();
 
         if (this.replayState?.active) {
@@ -2977,6 +3210,7 @@ export class ChartWorkspace {
             this.candles = (payload.candles || []).map((candle) => ({ ...candle }));
             this.liveEnabled = payload.instrument?.type === 'symbol';
             this.instrumentMeta = payload.instrument || this.instrumentMeta || null;
+            this.timezone.setInstrument(this.instrumentMeta);
             this.setDigits(payload.instrument?.digits ?? 2);
 
             if (['time', 'ticks', 'range'].includes(payload.candle_type)) {
@@ -3104,6 +3338,7 @@ export class ChartWorkspace {
             this.renderLastLegend();
             this.timeframe = this.timeframeToken;
             this.countdownBucket = null;
+            this.timezone.setInstrument(this.instrumentMeta);
             this.syncToolbar();
             this.showError(error.message || 'Chart data load nahi ho paya.');
         } finally {
@@ -4243,6 +4478,8 @@ export class ChartWorkspace {
             getTimeframe: () => this.timeframeToken,
             getTimeframeMinutes: () => this.timeframeMinutes(),
             getFallbackStep: () => this.timeframeMinutes() * 60,
+            formatDrawingTime: (time) => this.timezone.formatDrawingTime(time, this.timeframeMinutes()),
+            formatPinDateTime: (time, showDate, showTime) => this.timezone.formatPinDateTime(time, showDate, showTime),
             apiUrl: this.drawingsUrl,
             notify: (message) => this.showDrawToast(message),
             onChange: (state) => this.syncDrawingToolbar(state),
@@ -4334,42 +4571,15 @@ export class ChartWorkspace {
     }
 
     formatReplayUtc(epochSeconds, withSeconds = this.isSecondsTimeframe()) {
-        const date = new Date(Number(epochSeconds) * 1000);
-        const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-
-        if (Number.isNaN(date.getTime())) {
-            return '—';
-        }
-
-        const seconds = withSeconds ? `:${pad2(date.getUTCSeconds())}` : '';
-
-        return `${pad2(date.getUTCDate())} ${months[date.getUTCMonth()]} ${date.getUTCFullYear()} ${pad2(date.getUTCHours())}:${pad2(date.getUTCMinutes())}${seconds} UTC`;
+        return this.timezone.formatDateTime(epochSeconds, withSeconds);
     }
 
     formatReplayUtcMs(epochMs) {
-        const date = new Date(Number(epochMs));
-        const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-
-        if (Number.isNaN(date.getTime())) {
-            return '—';
-        }
-
-        const millis = String(date.getUTCMilliseconds()).padStart(3, '0');
-
-        return `${pad2(date.getUTCDate())} ${months[date.getUTCMonth()]} ${date.getUTCFullYear()} ${pad2(date.getUTCHours())}:${pad2(date.getUTCMinutes())}:${pad2(date.getUTCSeconds())}.${millis} UTC`;
+        return this.timezone.formatDateTimeMs(epochMs);
     }
 
     formatReplayUtcMsCompact(epochMs) {
-        const date = new Date(Number(epochMs));
-        const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-
-        if (Number.isNaN(date.getTime())) {
-            return '—';
-        }
-
-        const millis = String(date.getUTCMilliseconds()).padStart(3, '0');
-
-        return `${pad2(date.getUTCDate())} ${months[date.getUTCMonth()]} ${pad2(date.getUTCHours())}:${pad2(date.getUTCMinutes())}:${pad2(date.getUTCSeconds())}.${millis}`;
+        return this.timezone.formatDateTimeMsCompact(epochMs);
     }
 
     formatReplayClockSecMs(epochMs) {
@@ -4425,30 +4635,17 @@ export class ChartWorkspace {
     }
 
     datetimeLocalFromEpoch(epochSeconds, withSeconds = false) {
-        const iso = new Date(Number(epochSeconds) * 1000).toISOString();
-
-        return withSeconds ? iso.slice(0, 19) : iso.slice(0, 16);
+        return this.timezone.datetimeLocalValue(Number(epochSeconds) * 1000, withSeconds);
     }
 
     datetimeLocalFromMs(epochMs) {
-        return new Date(Number(epochMs)).toISOString().slice(0, 19);
+        return this.timezone.datetimeLocalValue(Number(epochMs), true);
     }
 
     epochFromReplayInput(value) {
-        const raw = String(value || '').trim();
+        const ms = this.timezone.parseDateTimeLocalToMs(value);
 
-        if (!raw) {
-            return null;
-        }
-
-        const normalized = raw.length === 16 ? `${raw}:00Z` : `${raw}Z`;
-        const parsed = Date.parse(normalized);
-
-        if (!Number.isFinite(parsed)) {
-            return null;
-        }
-
-        return Math.floor(parsed / 1000);
+        return ms === null ? null : Math.floor(ms / 1000);
     }
 
     setReplayInputFromMs(epochMs, micro = this.isMicroReplayMode()) {
@@ -5178,6 +5375,7 @@ export class ChartWorkspace {
             this.hasMore = !!payload.has_more;
             this.liveEnabled = false;
             this.instrumentMeta = payload.instrument || this.instrumentMeta || null;
+            this.timezone.setInstrument(this.instrumentMeta);
             this.setDigits(payload.instrument?.digits ?? this.digits);
 
             if (payload.instrument?.key) {
@@ -10090,13 +10288,13 @@ export class ChartWorkspace {
 
                 field.className = 'chart-prop-field';
                 cap.className = 'chart-prop-field-label';
-                cap.textContent = 'Time (UTC)';
+                cap.textContent = `Time (${this.timezone.displayZone()})`;
 
                 timeInput = document.createElement('input');
                 timeInput.type = 'datetime-local';
                 timeInput.step = '60';
                 timeInput.className = 'chart-prop-input chart-prop-input--compact';
-                timeInput.setAttribute('aria-label', `${row.label || 'Point'} time (UTC)`);
+                timeInput.setAttribute('aria-label', `${row.label || 'Point'} time (${this.timezone.displayZone()})`);
                 timeInput.addEventListener('change', () => this.commitCoordTime(index, timeInput));
 
                 field.append(cap, timeInput);
@@ -10116,9 +10314,7 @@ export class ChartWorkspace {
     }
 
     formatCoordTime(time) {
-        const value = Number(time);
-
-        return Number.isFinite(value) ? new Date(value * 1000).toISOString().slice(0, 16) : '';
+        return this.timezone.formatCoordTime(time);
     }
 
     commitCoordPrice(index, input) {
@@ -10144,10 +10340,9 @@ export class ChartWorkspace {
             return;
         }
 
-        const match = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/.exec(input.value || '');
-        const seconds = match ? Math.round(Date.UTC(+match[1], +match[2] - 1, +match[3], +match[4], +match[5]) / 1000) : NaN;
+        const seconds = this.timezone.parseCoordTime(input.value);
 
-        if (!match || !this.engine.applySelectedPoint(index, { time: seconds })) {
+        if (seconds === null || !this.engine.applySelectedPoint(index, { time: seconds })) {
             input.value = this.formatCoordTime(point.time);
         }
     }
@@ -10424,6 +10619,14 @@ export class ChartWorkspace {
         this.dockResizeObserver = null;
         this.canvasResizeObserver?.disconnect();
         this.canvasResizeObserver = null;
+        if (this.onTimezoneOutsideClick) {
+            document.removeEventListener('click', this.onTimezoneOutsideClick);
+            this.onTimezoneOutsideClick = null;
+        }
+        if (this.onProfileTimezoneUpdated) {
+            window.removeEventListener('profile-updated', this.onProfileTimezoneUpdated);
+            this.onProfileTimezoneUpdated = null;
+        }
         if (this.onPopupClosed) {
             window.removeEventListener('popup-closed', this.onPopupClosed);
             this.onPopupClosed = null;

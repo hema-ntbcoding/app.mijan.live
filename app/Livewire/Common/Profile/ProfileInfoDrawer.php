@@ -114,6 +114,7 @@ class ProfileInfoDrawer extends Component
             name: $updated->full_name,
             initials: $updated->initials,
             email: $updated->email,
+            timezone: $this->timezone,
         );
         $this->dispatch('notify-toast', title: 'Profile Updated', message: 'Your profile details have been saved.', type: 'success');
     }

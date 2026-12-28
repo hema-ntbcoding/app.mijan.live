@@ -12,12 +12,14 @@ use App\Models\MarketCandle;
 use App\Models\MarketQuote;
 use App\Models\Symbol;
 use App\Models\User;
+use App\Services\Geo\TimezoneService;
 use App\Services\MarketData\DTO\CandleData;
 use App\Services\MarketData\MarketOnDemandService;
 use App\Services\MarketData\TimeframeAggregator;
 use App\Support\MarketData\Timeframe;
 use Carbon\CarbonImmutable;
 use Carbon\CarbonInterface;
+use DateTimeZone;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -137,6 +139,10 @@ class ChartDataService
             ],
             'custom_timeframes' => $this->customTimeframeConfig(),
             'candle_types' => $this->candleTypeConfig(),
+            'timezone' => [
+                'profile' => TimezoneService::normalize($user?->timezone ?? 'auto'),
+            ],
+            'timezones' => array_values(array_diff(TimezoneService::allowed(), ['auto'])),
         ];
     }
 
@@ -390,6 +396,7 @@ class ChartDataService
             'market_type' => $row->market_type,
             'source' => $row->source,
             'source_name' => $row->source_name,
+            'exchange_timezone' => strtolower((string) $row->source) === 'fyers' ? 'Asia/Kolkata' : 'UTC',
             'digits' => (int) $row->digits,
         ];
 
@@ -2001,8 +2008,40 @@ class ChartDataService
             'source' => $symbol->source?->code,
             'source_name' => $symbol->source?->name,
             'timezone' => $this->aggregator->timezoneFor($symbol),
+            'exchange_timezone' => $this->exchangeTimezone($symbol),
             'digits' => (int) $symbol->digits,
         ];
+    }
+
+    /**
+     * Display timezone of the instrument's native platform ("Exchange / Source" chart mode).
+     * Kept separate from the bucket timezone (instrumentPayload['timezone']) so changing what the
+     * axis shows never alters daily/weekly aggregation or countdown boundaries.
+     */
+    protected function exchangeTimezone(Symbol $symbol): string
+    {
+        $symbol->loadMissing('source');
+        $config = $symbol->source?->config ?? [];
+        $source = strtolower((string) $symbol->source?->code);
+
+        $candidates = match ($source) {
+            // Fyers NSE/BSE/MCX sessions are India Standard Time.
+            'fyers' => ['Asia/Kolkata'],
+            // Verified live: Exness MT5 trial server clock is UTC (bridge tick epoch == UTC now).
+            'exness' => ['UTC', $symbol->trading_sessions['timezone'] ?? null, $config['server_timezone'] ?? null],
+            'binance' => ['UTC', $config['timezone'] ?? null],
+            default => [$config['exchange_timezone'] ?? null, $config['timezone'] ?? null],
+        };
+
+        $known = DateTimeZone::listIdentifiers();
+
+        foreach ($candidates as $candidate) {
+            if (is_string($candidate) && $candidate !== '' && in_array($candidate, $known, true)) {
+                return $candidate;
+            }
+        }
+
+        return 'UTC';
     }
 
     /**
@@ -2020,6 +2059,7 @@ class ChartDataService
             'source' => 'custom',
             'source_name' => 'Custom / Generated',
             'timezone' => 'UTC',
+            'exchange_timezone' => 'UTC',
             'digits' => 2,
         ];
     }

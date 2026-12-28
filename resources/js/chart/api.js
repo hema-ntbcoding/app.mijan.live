@@ -354,3 +354,7 @@ export function createDrawingsBatch(drawingsUrl, payload) {
 export function deleteDrawingsBatch(drawingsUrl, ids) {
     return requestJson(`${drawingsUrl}/batch`, { method: 'DELETE', body: { ids } });
 }
+
+export function updateProfileTimezone(url, timezone) {
+    return requestJson(url, { method: 'POST', body: { timezone } });
+}

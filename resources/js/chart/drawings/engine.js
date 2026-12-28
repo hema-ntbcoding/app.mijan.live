@@ -9,7 +9,7 @@ import { paintSwingLevels } from '../indicators/swing-levels';
 import { distance, distanceToSegment, pointInEllipse, pointInRect, pointInRectBox, pointToPolyline } from './geometry';
 import { DrawingLayer } from './layer';
 import { TimePriceMapper, projectPoints } from './mapper';
-import { candleMarkerLayout, drawingColor, fvgLabelLayout, handleIndexes, paintDrawing, paintHandles, pinPointLayout, textChipRect } from './painter';
+import { candleMarkerLayout, drawingColor, formatPinDateTime, fvgLabelLayout, handleIndexes, paintDrawing, paintHandles, pinPointLayout, textChipRect } from './painter';
 import {
     DEFAULT_POSITION_AMOUNT,
     DEFAULT_POSITION_LEVERAGE,
@@ -493,6 +493,10 @@ export class DrawingEngine {
     }
 
     formatTimeLabel(time) {
+        if (typeof this.host.formatDrawingTime === 'function') {
+            return this.host.formatDrawingTime(time);
+        }
+
         const minutes = Number(this.host.getTimeframeMinutes?.() ?? 1);
         const date = new Date(time * 1000);
         const p2 = (value) => String(value).padStart(2, '0');
@@ -529,6 +533,11 @@ export class DrawingEngine {
             lastPrice: lastCandle ? Number(lastCandle.close) : null,
             priceLabel: (price) => Number(price).toFixed(digits),
             timeLabel: (time) => this.formatTimeLabel(time),
+            pinDateTime: (time, showDate, showTime) => (
+                typeof this.host.formatPinDateTime === 'function'
+                    ? this.host.formatPinDateTime(time, showDate, showTime)
+                    : formatPinDateTime(time, showDate, showTime)
+            ),
         };
 
         if (this.blockZones.length > 0 && this.blockSettings?.enabled === true) {

@@ -512,6 +512,18 @@ html[data-draw-dock-collapsed] [data-chart-dock-expand-icon] {
     white-space: nowrap;
 }
 
+.chart-workspace .chart-tz-trigger.is-open {
+    border-color: rgb(16 185 129 / 0.55);
+    background-color: rgb(16 185 129 / 0.12);
+    color: #047857;
+}
+
+.dark .chart-workspace .chart-tz-trigger.is-open {
+    border-color: rgb(16 185 129 / 0.4);
+    background-color: rgb(16 185 129 / 0.16);
+    color: #6ee7b7;
+}
+
 /* Keep the hint clear of the dock while it is open */
 .chart-workspace.is-draw-dock-open [data-chart-draw-hint] {
     left: calc(0.5rem + 2.75rem);
@@ -528,9 +540,12 @@ html[data-draw-dock-collapsed] [data-chart-dock-expand-icon] {
 /* Phones: keep O / H / L / C + change on ONE line all the way down to 300px —
    separator dots are hidden and fluid type/gap scale with the viewport width */
 @media (max-width: 480px) {
+    .chart-workspace [data-chart-legend-bar] {
+        padding: 0.1875rem clamp(0.375rem, 1.6vw, 0.5rem);
+    }
+
     .chart-workspace [data-chart-legend] {
         gap: 0 clamp(0.1875rem, 1.1vw, 0.5rem);
-        padding: 0.1875rem clamp(0.375rem, 1.6vw, 0.5rem);
         font-size: clamp(8.5px, 2.8vw, 10px);
         line-height: 1.05rem;
         letter-spacing: -0.01em;
@@ -538,6 +553,10 @@ html[data-draw-dock-collapsed] [data-chart-dock-expand-icon] {
 
     .chart-workspace [data-chart-legend] .chart-legend-sep {
         display: none;
+    }
+
+    .chart-workspace .chart-tz-trigger {
+        max-width: 6.75rem;
     }
 }
 

@@ -944,7 +944,9 @@ export function pinPointLayout(ctx, point, env, settings = {}) {
     const labelBg = /^#[0-9a-fA-F]{6}$/.test(settings?.labelBg || '') ? settings.labelBg : '#0f172a';
     const light = isLightHex(labelBg);
     const priceText = showPrice ? env.priceLabel(point.price) : '';
-    const dateTimeText = formatPinDateTime(point.time, showDate, showTime);
+    const dateTimeText = typeof env?.pinDateTime === 'function'
+        ? env.pinDateTime(point.time, showDate, showTime)
+        : formatPinDateTime(point.time, showDate, showTime);
     const customText = typeof settings?.text === 'string' ? settings.text.trim() : '';
     const textAlign = ['left', 'center', 'right'].includes(settings?.textAlign) ? settings.textAlign : 'right';
     const lines = [];

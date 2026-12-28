@@ -138,6 +138,100 @@ class ChartPageTest extends TestCase
         $this->assertStringContainsString('if (this.followGuardDepth === 0) {', $workspace);
     }
 
+    public function test_chart_timezone_uses_exchange_metadata_and_profile_preference(): void
+    {
+        $trader = User::factory()->create(['role' => 'trader', 'timezone' => 'auto']);
+
+        $fyersId = \Illuminate\Support\Facades\DB::table('data_sources')->insertGetId([
+            'code' => 'fyers',
+            'name' => 'Fyers',
+            'type' => 'broker',
+            'description' => 'Fyers API v3',
+            'is_active' => 1,
+            'config' => null,
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+        \Illuminate\Support\Facades\DB::table('symbols')->insert([
+            'data_source_id' => $fyersId,
+            'code' => 'NSE:TEST-EQ',
+            'provider_symbol' => 'NSE:TEST-EQ',
+            'name' => 'Test Equity',
+            'market_type' => 'equity',
+            'digits' => 2,
+            'point' => 0.01,
+            'tick_size' => 0.01,
+            'contract_size' => 1,
+            'trading_sessions' => null,
+            'is_active' => 1,
+            'sort_order' => 1,
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+
+        $service = app(\App\Services\Chart\ChartDataService::class);
+        $config = $service->chartConfig($trader);
+        $symbols = collect($config['symbols'])->keyBy('code');
+
+        $this->assertSame('auto', $config['timezone']['profile']);
+        $this->assertContains('UTC', $config['timezones']);
+        $this->assertContains('Asia/Kolkata', $config['timezones']);
+        $this->assertContains('Asia/Bahrain', $config['timezones']);
+        $this->assertNotContains('auto', $config['timezones']);
+        $this->assertSame('UTC', $symbols['XAUUSD']['exchange_timezone']);
+        $this->assertSame('Europe/Athens', $symbols['XAUUSD']['timezone']);
+        $this->assertSame('UTC', $symbols['BTCUSDT']['exchange_timezone']);
+        $this->assertSame('Asia/Kolkata', $symbols['NSE:TEST-EQ']['exchange_timezone']);
+        $this->assertSame('UTC', $symbols['NSE:TEST-EQ']['timezone']);
+
+        $trader->forceFill(['timezone' => 'Asia/Kolkata'])->save();
+        $this->assertSame('Asia/Kolkata', $service->chartConfig($trader->fresh())['timezone']['profile']);
+
+        $this->actingAs($trader)
+            ->postJson('/chart/data/timezone', ['timezone' => 'Asia/Bahrain'])
+            ->assertOk()
+            ->assertJson(['ok' => true, 'timezone' => 'Asia/Bahrain']);
+        $this->assertDatabaseHas('users', ['id' => $trader->id, 'timezone' => 'Asia/Bahrain']);
+
+        $this->actingAs($trader)
+            ->postJson('/chart/data/timezone', ['timezone' => 'auto'])
+            ->assertOk()
+            ->assertJson(['timezone' => 'auto']);
+        $this->assertDatabaseHas('users', ['id' => $trader->id, 'timezone' => 'auto']);
+
+        $this->actingAs($trader)
+            ->postJson('/chart/data/timezone', ['timezone' => 'Mars/Olympus'])
+            ->assertStatus(422);
+        $this->assertDatabaseHas('users', ['id' => $trader->id, 'timezone' => 'auto']);
+    }
+
+    public function test_chart_timezone_formatter_converts_intraday_and_keeps_daily_calendar_dates(): void
+    {
+        $workspace = file_get_contents(resource_path('js/chart/workspace.js'));
+        $timezone = file_get_contents(resource_path('js/chart/timezone.js'));
+        $api = file_get_contents(resource_path('js/chart/api.js'));
+        $blade = file_get_contents(resource_path('views/livewire/common/chart/chart-page.blade.php'));
+        $engine = file_get_contents(resource_path('js/chart/drawings/engine.js'));
+        $painter = file_get_contents(resource_path('js/chart/drawings/painter.js'));
+
+        $this->assertStringContainsString('export class ChartTimezone', $timezone);
+        $this->assertStringContainsString('tickMarkFormatter: (time, tickMarkType, locale) => this.timezone.formatTickMark(time, tickMarkType, locale)', $workspace);
+        $this->assertStringContainsString('timeFormatter: (time) => this.timezone.formatCrosshair(time)', $workspace);
+        $this->assertStringContainsString('this.timezone.setInstrument(this.instrumentMeta);', $workspace);
+        $this->assertStringContainsString('async applyTimezoneChoice(value) {', $workspace);
+        $this->assertStringContainsString('updateProfileTimezone(this.timezoneUrl, nextProfile)', $workspace);
+        $this->assertStringContainsString('exchange_timezone', $timezone);
+        $this->assertStringContainsString('bucketZone()', $timezone);
+        $this->assertStringContainsString('this.intraday ? this.displayZone() : this.bucketZone()', $timezone);
+        $this->assertStringContainsString('parseDateTimeLocalToMs(value)', $workspace);
+        $this->assertStringContainsString('export function updateProfileTimezone', $api);
+        $this->assertStringContainsString('data-chart-timezone-picker', $blade);
+        $this->assertStringContainsString('data-chart-replay-tz-label', $blade);
+        $this->assertStringContainsString('formatDrawingTime: (time) => this.timezone.formatDrawingTime(time, this.timeframeMinutes())', $workspace);
+        $this->assertStringContainsString('formatPinDateTime', $engine);
+        $this->assertStringContainsString('env.pinDateTime(point.time, showDate, showTime)', $painter);
+    }
+
     public function test_custom_ticks_and_range_size_builders_are_wired(): void
     {
         $picker = file_get_contents(resource_path('js/chart/timeframe-picker.js'));
@@ -604,7 +698,10 @@ class ChartPageTest extends TestCase
             ->assertSee('data-chart-mode-label="auto"', false)
             ->assertDontSee('data-chart-mode-label="free"', false)
             ->assertDontSee('chart-mode-switch__thumb', false)
-            ->assertDontSee('data-chart-timezone', false)
+            ->assertSee('data-chart-timezone-picker', false)
+            ->assertSee('data-chart-timezone-trigger', false)
+            ->assertSee('data-chart-timezone-menu', false)
+            ->assertSee('data-chart-replay-tz-label', false)
             ->assertDontSee('data-chart-countdown', false)
             ->assertSee('BTCUSDT', false);
     }

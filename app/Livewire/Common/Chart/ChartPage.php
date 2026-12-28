@@ -19,6 +19,7 @@ class ChartPage extends CorePanelComponent
         $config['replayAvailabilityUrl'] = route('chart.data.replay.availability');
         $config['searchUrl'] = route('chart.data.search');
         $config['drawingsUrl'] = route('chart.data.drawings.index');
+        $config['timezoneUrl'] = route('chart.data.timezone');
         $config['aiChatUrl'] = route('ai.chat');
 
         return view('livewire.common.chart.chart-page', [

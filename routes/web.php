@@ -30,6 +30,7 @@ Route::middleware('auth')->prefix('chart/data')->name('chart.data.')->group(func
     Route::get('/fvg', [ChartDataController::class, 'fvg'])->name('fvg');
     Route::get('/blocks', [ChartDataController::class, 'blocks'])->name('blocks');
     Route::get('/live', [ChartDataController::class, 'live'])->name('live');
+    Route::post('/timezone', [ChartDataController::class, 'saveTimezone'])->name('timezone');
 
     // Personal chart drawings (drawing engine persistence)
     Route::get('/drawings', [ChartDrawingController::class, 'index'])->name('drawings.index');

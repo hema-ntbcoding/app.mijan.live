@@ -8,11 +8,13 @@ use App\Services\Chart\BlockZonesService;
 use App\Services\Chart\ChartDataService;
 use App\Services\Chart\FvgZonesService;
 use App\Services\Chart\SwingLevelsService;
+use App\Services\Geo\TimezoneService;
 use App\Services\MarketData\Exceptions\UnsupportedTimeframeException;
 use App\Services\MarketData\MarketOnDemandService;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use InvalidArgumentException;
 use Throwable;
@@ -328,6 +330,25 @@ class ChartDataController extends Controller
         }
 
         return response()->json($payload);
+    }
+
+    /**
+     * Persists the chart timezone selector to the user's profile preference ("auto" = device zone,
+     * "UTC" or any IANA identifier). Keeps chart + server-rendered timestamps in sync.
+     */
+    public function saveTimezone(Request $request): JsonResponse
+    {
+        $data = $request->validate([
+            'timezone' => ['required', 'string', Rule::in(TimezoneService::allowed())],
+        ]);
+
+        $user = $request->user();
+        $user->forceFill(['timezone' => $data['timezone']])->save();
+
+        return response()->json([
+            'ok' => true,
+            'timezone' => $user->timezone,
+        ]);
     }
 
     protected function ensureFeature(Request $request, SpecialFeature $feature): void

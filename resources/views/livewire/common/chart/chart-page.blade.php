@@ -161,8 +161,28 @@
             </div>
 
             {{-- OHLC legend strip — single line directly under the header toolbar (toggle from the toolbar OHLC button) --}}
-            <div data-chart-legend class="chart-legend-bar flex shrink-0 flex-nowrap items-center border-b border-slate-200/70 bg-slate-50/70 px-2 py-1 text-[10px] leading-4 font-semibold text-slate-500 dark:border-slate-800 dark:bg-slate-800/40 dark:text-slate-400">
-                <span>—</span>
+            <div data-chart-legend-bar class="chart-legend-bar flex shrink-0 items-center gap-2 border-b border-slate-200/70 bg-slate-50/70 px-2 py-1 text-[10px] leading-4 font-semibold text-slate-500 dark:border-slate-800 dark:bg-slate-800/40 dark:text-slate-400">
+                <div data-chart-legend class="flex min-w-0 flex-1 flex-nowrap items-center overflow-hidden">
+                    <span>—</span>
+                </div>
+
+                {{-- Chart display timezone: click to switch between Auto (device), Exchange/Source, UTC or any IANA zone --}}
+                <div data-chart-timezone-picker class="relative shrink-0">
+                    <button type="button" data-chart-timezone-trigger aria-haspopup="listbox" aria-expanded="false" aria-label="Chart timezone" title="Chart timezone — click to change"
+                            class="chart-tz-trigger flex h-5 max-w-[15rem] cursor-pointer items-center gap-1 rounded-md border border-slate-200 bg-white px-1.5 text-[10px] leading-none font-bold whitespace-nowrap text-slate-600 transition hover:bg-slate-100 hover:text-slate-800 focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-slate-100">
+                        <svg class="h-3 w-3 shrink-0 text-slate-400 dark:text-slate-500" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8.5" /><path d="M12 7.5V12l3 2" /></svg>
+                        <span data-chart-timezone-label class="truncate">UTC</span>
+                        <svg class="h-2.5 w-2.5 shrink-0 text-slate-400 dark:text-slate-500" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6" /></svg>
+                    </button>
+                    <div data-chart-timezone-menu hidden role="listbox" aria-label="Chart timezone options"
+                         class="chart-tz-menu absolute top-full right-0 z-40 mt-1 w-72 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xl shadow-slate-900/10 dark:border-slate-700 dark:bg-slate-900">
+                        <div class="border-b border-slate-200/70 p-2 dark:border-slate-800">
+                            <input type="search" data-chart-timezone-search placeholder="Search timezone… (e.g. Asia/Kolkata)" aria-label="Search timezone" autocomplete="off"
+                                   class="h-8 w-full rounded-lg border border-slate-200 bg-slate-50 px-2.5 text-[11px] font-semibold text-slate-700 outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100" />
+                        </div>
+                        <div data-chart-timezone-list class="max-h-64 overflow-y-auto p-1"></div>
+                    </div>
+                </div>
             </div>
 
             {{-- Chart canvas --}}
@@ -1365,7 +1385,7 @@
                         </div>
 
                         <div class="block">
-                            <span class="mb-1.5 block text-[10px] font-black tracking-wide text-slate-500 uppercase dark:text-slate-400">Replay from (UTC) <span class="font-bold normal-case tracking-normal text-slate-400 dark:text-slate-500">· Time: seconds / minutes+ · Ticks/Range: seconds + ms</span></span>
+                            <span class="mb-1.5 block text-[10px] font-black tracking-wide text-slate-500 uppercase dark:text-slate-400">Replay from (<span data-chart-replay-tz-label>UTC</span>) <span class="font-bold normal-case tracking-normal text-slate-400 dark:text-slate-500">· Time: seconds / minutes+ · Ticks/Range: seconds + ms</span></span>
                             <div class="flex items-center gap-2">
                                 <input type="datetime-local" step="60" data-chart-replay-at
                                        class="h-9 min-w-0 flex-1 rounded-xl border border-slate-200 bg-slate-50 px-2.5 text-[11px] font-bold text-slate-700 outline-none focus:border-amber-500 focus:ring-2 focus:ring-amber-500/20 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100" />
