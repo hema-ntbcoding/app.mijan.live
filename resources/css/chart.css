@@ -215,6 +215,14 @@ html.chart-fullscreen-lock body {
     flex: 1 1 440px;
 }
 
+/* Instrument + Timeframe stay pinned left; this spacer absorbs the remaining row width so
+   every other control (indicators, replay, fullscreen, actions, More) hugs the right edge. */
+.chart-toolbar-spacer {
+    flex: 1 1 0;
+    min-width: 0;
+    align-self: stretch;
+}
+
 .chart-toolbar-indicators {
     display: flex;
     flex: 0 0 auto;
@@ -224,6 +232,7 @@ html.chart-fullscreen-lock body {
 
 .chart-toolbar.is-wrapped .chart-toolbar-indicators {
     margin-top: 0.125rem;
+    margin-left: auto;
     padding-top: 0.375rem;
     border-top: 1px solid rgb(226 232 240 / 0.8);
 }
@@ -320,7 +329,7 @@ html.chart-fullscreen-lock body {
     display: none !important;
 }
 
-/* Phones + short landscape: one compact row — Instrument, short Timeframe, Indicators, Replay, Focus, More ⋯ */
+/* Phones + short landscape: one compact row — Instrument + short Timeframe left, Indicators / Replay / Focus / More ⋯ right with flexible middle space */
 @media (max-width: 640px), (max-width: 1024px) and (max-height: 480px) {
     .chart-toolbar {
         flex-wrap: nowrap;

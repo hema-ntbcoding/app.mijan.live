@@ -823,6 +823,16 @@ class ChartPageTest extends TestCase
             ->assertSee('chart-page-pad', false)
             ->assertSee('padding-left: env(safe-area-inset-left, 0px)', false)
             ->assertSee('padding-right: env(safe-area-inset-right, 0px)', false)
+            ->assertSeeInOrder([
+                'data-chart-instrument-picker',
+                'data-chart-timeframe-picker',
+                'data-chart-toolbar-spacer',
+                'data-chart-toolbar-desktop-actions',
+                'data-chart-indicators-toggle',
+                'data-chart-replay-toggle',
+                'data-chart-fullscreen',
+                'data-chart-more-toggle',
+            ], false)
             ->assertSee('data-chart-toolbar-desktop-actions', false)
             ->assertSee('data-chart-indicators-toggle', false)
             ->assertSee('data-chart-more-toggle', false)
@@ -877,6 +887,8 @@ class ChartPageTest extends TestCase
             '.chart-draw-dock .chart-tool-btn',
             '.chart-sheet-row',
             '.chart-tz-trigger::after',
+            '.chart-toolbar-spacer',
+            'margin-left: auto',
         ];
 
         foreach ($requiredCss as $needle) {

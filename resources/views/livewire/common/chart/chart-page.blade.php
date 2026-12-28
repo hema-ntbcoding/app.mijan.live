@@ -67,7 +67,7 @@
              data-chart-config="{{ json_encode($chartConfig) }}"
              class="chart-workspace relative flex min-h-0 flex-1 flex-col overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-900">
 
-            {{-- Toolbar: primary chart controls + adaptive indicator strip (same row when space allows, separate left-aligned header row below otherwise) --}}
+            {{-- Toolbar: Instrument + Timeframe always stay left; a flexible spacer keeps all other controls/icons right-aligned (space-between) while the indicator strip wraps below only when both cannot fit --}}
             <div data-chart-toolbar class="chart-toolbar flex flex-wrap items-center gap-x-1 gap-y-1.5 border-b border-slate-200/80 px-1.5 py-1.5 sm:px-2 dark:border-slate-800">
                 <button type="button" data-chart-toolbar-prev aria-label="Previous toolbar item" title="Previous"
                         class="hidden h-7 w-6 shrink-0 cursor-pointer items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-500 transition hover:bg-slate-100 hover:text-slate-800 disabled:cursor-not-allowed disabled:opacity-40 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-100">
@@ -94,7 +94,9 @@
                     </button>
                 </div>
 
-                <div data-chart-toolbar-desktop-actions class="chart-toolbar-desktop-actions ml-auto flex shrink-0 items-center gap-1.5">
+                <div data-chart-toolbar-spacer class="chart-toolbar-spacer" aria-hidden="true"></div>
+
+                <div data-chart-toolbar-desktop-actions class="chart-toolbar-desktop-actions flex shrink-0 items-center gap-1.5">
                     <button type="button" data-chart-drawings-toggle data-chart-toolbar-item aria-haspopup="dialog" aria-expanded="false" aria-controls="chart-drawings-popup" aria-label="Open drawings list" title="Drawings list"
                             class="chart-drawings-toggle relative flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-lg border border-slate-200 text-slate-500 transition hover:bg-slate-100 hover:text-slate-800 dark:border-slate-700 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-100">
                         <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 6h12M8 12h12M8 18h12" /><circle cx="4" cy="6" r="1" /><circle cx="4" cy="12" r="1" /><circle cx="4" cy="18" r="1" /></svg>
