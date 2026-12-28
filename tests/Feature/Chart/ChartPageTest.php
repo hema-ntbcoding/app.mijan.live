@@ -612,7 +612,8 @@ class ChartPageTest extends TestCase
             ->assertSee('data-chart-replay-ms', false)
             ->assertSee('data-chart-replay-ms-wrap', false)
             ->assertSee('data-chart-replay-badge-label', false)
-            ->assertSee('data-chart-timeframe-label>1 Minute</span>', false)
+            ->assertSee('data-chart-timeframe-label class="chart-tf-label-full">1 Minute</span>', false)
+            ->assertSee('data-chart-timeframe-short class="chart-tf-label-short">1m</span>', false)
             ->assertSee('data-chart-tf-current class="text-emerald-700 dark:text-emerald-400">1 Minute</span>', false)
             ->assertSee('data-chart-tf-preset="1s"', false)
             ->assertSee('data-chart-tf-preset="2s"', false)
@@ -678,7 +679,14 @@ class ChartPageTest extends TestCase
             ->assertSee('data-chart-toolbar-indicators', false)
             ->assertSee('chart-toolbar-main', false)
             ->assertSee('data-chart-toolbar-item', false)
-            ->assertSee('data-chart-legend-toggle', false)
+            ->assertSee('data-chart-canvas-setting="showLegend"', false)
+            ->assertSee('data-chart-canvas-timezone', false)
+            ->assertSee('data-chart-indicators-toggle', false)
+            ->assertSee('data-chart-more-toggle', false)
+            ->assertSee('data-chart-toolbar-desktop-actions', false)
+            ->assertSee('chart-tf-label-short', false)
+            ->assertSee('chart-indicators-sheet', false)
+            ->assertSee('chart-more-tools', false)
             ->assertSee('chart-legend-bar', false)
             ->assertSee('data-chart-drawings-toggle', false)
             ->assertSee('data-chart-drawings-count', false)
@@ -802,5 +810,77 @@ class ChartPageTest extends TestCase
         $this->actingAs($trader)
             ->get('/admin/chart')
             ->assertRedirect(route('trader.dashboard'));
+    }
+
+    public function test_chart_responsive_layout_renders_compact_sheets_and_safe_area_padding(): void
+    {
+        $trader = User::factory()->create(['role' => 'trader']);
+
+        $this->actingAs($trader)
+            ->get('/trader/chart')
+            ->assertOk()
+            ->assertSee('data-app-header', false)
+            ->assertSee('chart-page-pad', false)
+            ->assertSee('padding-left: env(safe-area-inset-left, 0px)', false)
+            ->assertSee('padding-right: env(safe-area-inset-right, 0px)', false)
+            ->assertSee('data-chart-toolbar-desktop-actions', false)
+            ->assertSee('data-chart-indicators-toggle', false)
+            ->assertSee('data-chart-more-toggle', false)
+            ->assertSee('data-chart-indicators-sheet', false)
+            ->assertSee('data-chart-indicators-open="levels"', false)
+            ->assertSee('data-chart-indicators-open="fvg"', false)
+            ->assertSee('data-chart-indicators-open="blocks"', false)
+            ->assertSee('data-chart-more-tools', false)
+            ->assertSee('data-chart-more-action="volume"', false)
+            ->assertSee('data-chart-more-action="range"', false)
+            ->assertSee('data-chart-more-action="drawings"', false)
+            ->assertSee('data-chart-more-action="canvas-settings"', false)
+            ->assertSee('data-chart-canvas-setting="showLegend"', false)
+            ->assertSee('data-chart-canvas-timezone', false)
+            ->assertSee('aria-label="Chart timezone"', false)
+            ->assertDontSee('data-chart-legend-toggle', false);
+    }
+
+    public function test_chart_responsive_controls_are_wired_in_scripts_and_styles(): void
+    {
+        $workspace = file_get_contents(resource_path('js/chart/workspace.js'));
+        $timeframePicker = file_get_contents(resource_path('js/chart/timeframe-picker.js'));
+        $timezone = file_get_contents(resource_path('js/chart/timezone.js'));
+        $css = file_get_contents(resource_path('css/chart.css'));
+        $aiCss = file_get_contents(resource_path('css/ai-prompt.css'));
+        $engine = file_get_contents(resource_path('views/layouts/engine.blade.php'));
+
+        $this->assertStringContainsString('isCompactToolbar()', $workspace);
+        $this->assertStringContainsString('initMobileToolbar()', $workspace);
+        $this->assertStringContainsString('openMobileIndicatorsSheet()', $workspace);
+        $this->assertStringContainsString('openMobileMoreSheet()', $workspace);
+        $this->assertStringContainsString('handleMoreToolAction(action)', $workspace);
+        $this->assertStringContainsString('applyLegendVisibility()', $workspace);
+        $this->assertStringContainsString('populateCanvasTimezoneOptions()', $workspace);
+        $this->assertStringContainsString('positionTimezoneMenu()', $workspace);
+        $this->assertStringContainsString('updateMascotAvoidance()', $workspace);
+        $this->assertStringContainsString('this.timezone.chipLabel({ compact: this.isCompactToolbar() })', $workspace);
+        $this->assertStringContainsString("window.matchMedia?.('(max-width: 900px)').matches", $workspace);
+        $this->assertStringContainsString("saved === '0' || (saved === null && compact)", $engine);
+        $this->assertStringContainsString("matchMedia('(max-width: 900px)')", $engine);
+        $this->assertStringContainsString('selectionShortLabel()', $timeframePicker);
+        $this->assertStringContainsString('[data-chart-timeframe-short]', $timeframePicker);
+        $this->assertStringContainsString('chipLabel({ compact = false } = {})', $timezone);
+        $this->assertStringContainsString('.ai-mascot.is-axis-dodging', $aiCss);
+
+        $requiredCss = [
+            '@media (max-width: 640px), (max-width: 1024px) and (max-height: 480px)',
+            '@media (max-height: 480px) and (orientation: landscape)',
+            '@media (pointer: coarse)',
+            '@media (max-width: 460px)',
+            '@media (max-width: 359px)',
+            '.chart-draw-dock .chart-tool-btn',
+            '.chart-sheet-row',
+            '.chart-tz-trigger::after',
+        ];
+
+        foreach ($requiredCss as $needle) {
+            $this->assertStringContainsString($needle, $css);
+        }
     }
 }

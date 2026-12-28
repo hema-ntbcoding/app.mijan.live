@@ -67,7 +67,7 @@
 
                 {{-- 🔝 TOP HEADER --}}
                 @isset($header)
-                <header class="z-30 shrink-0 w-full bg-white/90 border-b border-slate-200 dark:bg-slate-900/90 dark:border-slate-800 shadow-xs backdrop-blur-md">
+                <header data-app-header class="z-30 shrink-0 w-full bg-white/90 border-b border-slate-200 dark:bg-slate-900/90 dark:border-slate-800 shadow-xs backdrop-blur-md">
                     <div class="flex items-center">
                         <div class="flex shrink-0 items-center justify-center pl-3 sm:pl-5">
                             <button type="button" @click="sidebarOpen = !sidebarOpen" class="flex h-9 w-9 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 outline-none focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-400 dark:hover:bg-slate-700 cursor-pointer transition-colors">

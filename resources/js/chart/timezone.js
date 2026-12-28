@@ -266,9 +266,14 @@ export class ChartTimezone {
         return zoneOffsetLabel(this.displayZone(), timestampMs);
     }
 
-    chipLabel() {
+    chipLabel({ compact = false } = {}) {
         const zone = this.displayZone();
         const offset = this.offsetLabel();
+
+        if (compact) {
+            return offset;
+        }
+
         const prefix = this.mode === 'exchange'
             ? 'Exchange · '
             : (this.profileZone === 'auto' ? 'Auto · ' : '');

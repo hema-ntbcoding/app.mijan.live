@@ -134,6 +134,7 @@ export class TimeframePicker {
         this.popupEl = root.querySelector('[data-chart-timeframe-popup]');
         this.triggerEl = root.querySelector('[data-chart-timeframe-trigger]');
         this.labelEl = root.querySelector('[data-chart-timeframe-label]');
+        this.shortLabelEl = root.querySelector('[data-chart-timeframe-short]');
         this.currentEl = this.popupEl?.querySelector('[data-chart-tf-current]') || root.querySelector('[data-chart-tf-current]');
         this.amountEl = this.popupEl?.querySelector('[data-chart-tf-amount]');
         this.unitEl = this.popupEl?.querySelector('[data-chart-tf-unit]');
@@ -690,6 +691,22 @@ export class TimeframePicker {
         return formatTimeframeLabel(this.selected);
     }
 
+    selectionShortLabel() {
+        if (this.candleType === 'ticks') {
+            const count = Math.max(1, Math.round(Number(this.candleSize) || this.candleTypesConfig.ticks.default));
+
+            return `${count}T`;
+        }
+
+        if (this.candleType === 'range') {
+            const size = Number(this.candleSize) || this.autoRangeBase();
+
+            return `R ${this.formatRangeSize(size)}`;
+        }
+
+        return String(this.selected || '').trim();
+    }
+
     renderRangePresets() {
         const base = this.autoRangeBase();
 
@@ -758,6 +775,10 @@ export class TimeframePicker {
 
         if (this.labelEl) {
             this.labelEl.textContent = displayLabel;
+        }
+
+        if (this.shortLabelEl) {
+            this.shortLabelEl.textContent = this.selectionShortLabel();
         }
 
         if (this.currentEl) {

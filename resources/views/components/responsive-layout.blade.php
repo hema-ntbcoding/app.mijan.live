@@ -39,7 +39,7 @@
     }
 
     // 🚀 Centralized PWA Safe-Area Inset + Scrollbar Styles (Fixes VS Code Linter Warnings)
-    $safeAreaStyle = 'padding-bottom: env(safe-area-inset-bottom, 0px); padding-top: env(safe-area-inset-top, 0px);';
+    $safeAreaStyle = 'padding-bottom: env(safe-area-inset-bottom, 0px); padding-top: env(safe-area-inset-top, 0px); padding-left: env(safe-area-inset-left, 0px); padding-right: env(safe-area-inset-right, 0px);';
     $scrollbarStyle = $showScrollbar ? 'scrollbar-width: auto; -ms-overflow-style: auto;' : 'scrollbar-width: none; -ms-overflow-style: none;';
     $wrapperStyle = $safeAreaStyle . ' ' . $scrollbarStyle;
 @endphp
@@ -103,7 +103,7 @@
              class="flex-1 min-h-0 w-full h-full overflow-y-auto overflow-x-hidden relative bg-slate-100 dark:bg-slate-950 box-border flex flex-col transition-all duration-300 {{ $showScrollbar ? '' : 'hide-scrollbar' }}"
              style="{{ $wrapperStyle }}"
              :class="config.showScrollbar ? '' : 'hide-scrollbar'"
-             :style="`padding-bottom: env(safe-area-inset-bottom, 0px); padding-top: env(safe-area-inset-top, 0px); ${config.showScrollbar ? 'scrollbar-width: auto; -ms-overflow-style: auto;' : 'scrollbar-width: none; -ms-overflow-style: none;'}`"
+             :style="`padding-bottom: env(safe-area-inset-bottom, 0px); padding-top: env(safe-area-inset-top, 0px); padding-left: env(safe-area-inset-left, 0px); padding-right: env(safe-area-inset-right, 0px); ${config.showScrollbar ? 'scrollbar-width: auto; -ms-overflow-style: auto;' : 'scrollbar-width: none; -ms-overflow-style: none;'}`"
         >
              {{ $slot }}
         </div>

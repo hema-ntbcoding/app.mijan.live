@@ -62,7 +62,7 @@
 @endphp
 
 <x-page-container padding="none" spacing="none" class="h-full min-h-0">
-    <div class="flex h-full min-h-[220px] w-full flex-col p-2 sm:p-3">
+    <div class="chart-page-pad flex h-full min-h-[220px] w-full flex-col p-2 sm:p-3">
         <div data-chart-workspace
              data-chart-config="{{ json_encode($chartConfig) }}"
              class="chart-workspace relative flex min-h-0 flex-1 flex-col overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-900">
@@ -88,17 +88,13 @@
                 <div data-chart-timeframe-picker data-chart-toolbar-item class="relative shrink-0">
                     <button type="button" data-chart-timeframe-trigger aria-haspopup="dialog" aria-expanded="false" aria-label="Chart timeframe" title="Timeframe"
                             class="chart-tf-trigger flex h-7 shrink-0 cursor-pointer items-center justify-center gap-1 rounded-lg border border-slate-200 bg-slate-50 px-2 text-[11px] leading-none font-bold whitespace-nowrap text-slate-700 outline-none transition hover:bg-slate-100 focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:hover:bg-slate-700">
-                        <span data-chart-timeframe-label>{{ $defaultTimeframeLabel }}</span>
+                        <span data-chart-timeframe-label class="chart-tf-label-full">{{ $defaultTimeframeLabel }}</span>
+                        <span data-chart-timeframe-short class="chart-tf-label-short">{{ $defaultTimeframe }}</span>
                         <svg class="h-3 w-3 shrink-0 text-slate-400 dark:text-slate-500" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6" /></svg>
                     </button>
                 </div>
 
-                <div class="ml-auto flex shrink-0 items-center gap-1.5">
-                    <button type="button" data-chart-legend-toggle data-chart-toolbar-item aria-label="Hide OHLC legend" title="Show / hide OHLC legend" aria-pressed="true"
-                            class="chart-legend-toggle is-active flex h-7 shrink-0 cursor-pointer items-center justify-center rounded-lg border border-slate-200 px-1.5 text-[10px] leading-none font-black tracking-wide text-slate-500 transition hover:bg-slate-100 hover:text-slate-800 dark:border-slate-700 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-100">
-                        OHLC
-                    </button>
-
+                <div data-chart-toolbar-desktop-actions class="chart-toolbar-desktop-actions ml-auto flex shrink-0 items-center gap-1.5">
                     <button type="button" data-chart-drawings-toggle data-chart-toolbar-item aria-haspopup="dialog" aria-expanded="false" aria-controls="chart-drawings-popup" aria-label="Open drawings list" title="Drawings list"
                             class="chart-drawings-toggle relative flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-lg border border-slate-200 text-slate-500 transition hover:bg-slate-100 hover:text-slate-800 dark:border-slate-700 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-100">
                         <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 6h12M8 12h12M8 18h12" /><circle cx="4" cy="6" r="1" /><circle cx="4" cy="12" r="1" /><circle cx="4" cy="18" r="1" /></svg>
@@ -120,12 +116,30 @@
                         <x-heroicon-o-adjustments-horizontal class="h-4 w-4" />
                     </button>
 
-                    <button type="button" data-chart-fullscreen data-chart-toolbar-item aria-label="Toggle fullscreen" title="Toggle fullscreen"
-                            class="flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-lg border border-slate-200 text-slate-500 transition hover:bg-slate-100 hover:text-slate-800 dark:border-slate-700 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-100">
-                        <span data-chart-fs-expand class="flex items-center"><x-heroicon-o-arrows-pointing-out class="h-4 w-4" /></span>
-                        <span data-chart-fs-collapse class="hidden items-center"><x-heroicon-o-arrows-pointing-in class="h-4 w-4" /></span>
-                    </button>
                 </div>
+
+                <button type="button" data-chart-indicators-toggle data-chart-toolbar-item aria-haspopup="dialog" aria-expanded="false" aria-controls="chart-indicators-popup" aria-label="Indicators" title="Indicators — Levels, FVG, Blocks"
+                        class="chart-mobile-only chart-toolbar-icon-btn chart-indicators-toggle relative h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-lg border border-slate-200 text-slate-500 transition hover:bg-slate-100 hover:text-slate-800 dark:border-slate-700 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-100">
+                    <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h9M17 7h3M4 17h3M11 17h9" /><circle cx="15" cy="7" r="2" /><circle cx="9" cy="17" r="2" /></svg>
+                    <span data-chart-indicators-count class="chart-drawings-count" hidden>0</span>
+                </button>
+
+                <button type="button" data-chart-replay-toggle data-chart-toolbar-item aria-haspopup="dialog" aria-expanded="false" aria-controls="chart-replay-popup" aria-pressed="false" aria-label="Chart replay" title="Replay — jump to a date and replay candles with synchronized timeframes"
+                        class="chart-toolbar-icon-btn chart-replay-toggle flex h-7 shrink-0 cursor-pointer items-center justify-center gap-1 rounded-lg border border-slate-200 px-1.5 text-[10px] leading-none font-black tracking-wide text-slate-500 transition hover:bg-slate-100 hover:text-slate-800 dark:border-slate-700 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-100">
+                    <svg class="h-3.5 w-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 4.5v15l14-7.5-14-7.5Z" /></svg>
+                    <span class="chart-btn-label">Replay</span>
+                </button>
+
+                <button type="button" data-chart-fullscreen data-chart-toolbar-item aria-label="Toggle fullscreen" title="Toggle fullscreen"
+                        class="chart-toolbar-icon-btn flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-lg border border-slate-200 text-slate-500 transition hover:bg-slate-100 hover:text-slate-800 dark:border-slate-700 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-100">
+                    <span data-chart-fs-expand class="flex items-center"><x-heroicon-o-arrows-pointing-out class="h-4 w-4" /></span>
+                    <span data-chart-fs-collapse class="hidden items-center"><x-heroicon-o-arrows-pointing-in class="h-4 w-4" /></span>
+                </button>
+
+                <button type="button" data-chart-more-toggle data-chart-toolbar-item aria-haspopup="dialog" aria-expanded="false" aria-controls="chart-more-tools-popup" aria-label="More chart tools" title="More chart tools — drawings list, volume, range measure, canvas settings"
+                        class="chart-mobile-only chart-toolbar-icon-btn h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-lg border border-slate-200 text-slate-500 transition hover:bg-slate-100 hover:text-slate-800 dark:border-slate-700 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-100">
+                    <svg class="h-4 w-4" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.7" /><circle cx="12" cy="12" r="1.7" /><circle cx="19" cy="12" r="1.7" /></svg>
+                </button>
                 </div>
 
                 <button type="button" data-chart-toolbar-next aria-label="Next toolbar item" title="Next"
@@ -151,16 +165,10 @@
                     <svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="4" width="17" height="5" rx="1.3" /><rect x="3.5" y="10" width="11" height="5" rx="1.3" /><rect x="3.5" y="16" width="14" height="5" rx="1.3" /></svg>
                     <span>Blocks</span>
                 </button>
-
-                <button type="button" data-chart-replay-toggle data-chart-toolbar-item aria-haspopup="dialog" aria-expanded="false" aria-controls="chart-replay-popup" aria-pressed="false" aria-label="Chart replay" title="Replay — jump to a date and replay candles with synchronized timeframes"
-                        class="chart-replay-toggle flex h-7 shrink-0 cursor-pointer items-center justify-center gap-1 rounded-lg border border-slate-200 px-1.5 text-[10px] leading-none font-black tracking-wide text-slate-500 transition hover:bg-slate-100 hover:text-slate-800 dark:border-slate-700 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-100">
-                    <svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 4.5v15l14-7.5-14-7.5Z" /></svg>
-                    <span>Replay</span>
-                </button>
                 </div>
             </div>
 
-            {{-- OHLC legend strip — single line directly under the header toolbar (toggle from the toolbar OHLC button) --}}
+            {{-- OHLC legend strip — single line directly under the header toolbar (toggle from Canvas settings → OHLC legend) --}}
             <div data-chart-legend-bar class="chart-legend-bar flex shrink-0 items-center gap-2 border-b border-slate-200/70 bg-slate-50/70 px-2 py-1 text-[10px] leading-4 font-semibold text-slate-500 dark:border-slate-800 dark:bg-slate-800/40 dark:text-slate-400">
                 <div data-chart-legend class="flex min-w-0 flex-1 flex-nowrap items-center overflow-hidden">
                     <span>—</span>
@@ -1509,6 +1517,36 @@
 
                         <section>
                             <div class="flex items-center justify-between gap-2">
+                                <span class="chart-prop-label">Display</span>
+                            </div>
+                            <div class="mt-1.5 space-y-1.5">
+                                <label class="chart-canvas-toggle">
+                                    <span class="chart-canvas-toggle-icon bg-sky-500/10 text-sky-600 dark:bg-sky-500/15 dark:text-sky-400">
+                                        <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h10" /></svg>
+                                    </span>
+                                    <span class="min-w-0 flex-1">
+                                        <span class="block text-[11px] font-bold text-slate-700 dark:text-slate-200">OHLC legend</span>
+                                        <span class="block text-[10px] font-medium text-slate-400 dark:text-slate-500">Show the O H L C strip under the toolbar</span>
+                                    </span>
+                                    <input type="checkbox" data-chart-canvas-setting="showLegend" class="chart-prop-switch" aria-label="Show OHLC legend" />
+                                </label>
+
+                                <div class="rounded-xl border border-slate-200 bg-white p-2.5 dark:border-slate-700 dark:bg-slate-900">
+                                    <div class="flex items-center justify-between gap-2">
+                                        <span class="flex items-center gap-1.5 text-[11px] font-bold text-slate-700 dark:text-slate-200">
+                                            <svg class="h-4 w-4 text-slate-400 dark:text-slate-500" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8.5" /><path d="M12 7.5V12l3 2" /></svg>
+                                            Timezone
+                                        </span>
+                                        <span class="text-[10px] font-medium text-slate-400 dark:text-slate-500">Axis · drawings · replay</span>
+                                    </div>
+                                    <select id="chart-canvas-timezone" data-chart-canvas-timezone aria-label="Chart timezone"
+                                            class="chart-canvas-select mt-1.5 h-9 w-full cursor-pointer rounded-xl border border-slate-200 bg-slate-50 px-2.5 text-[11px] font-bold text-slate-700 outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"></select>
+                                </div>
+                            </div>
+                        </section>
+
+                        <section>
+                            <div class="flex items-center justify-between gap-2">
                                 <span class="chart-prop-label">Candle colors</span>
                                 <span class="chart-prop-badge">Live preview</span>
                             </div>
@@ -1569,6 +1607,133 @@
                             </button>
                         </div>
                     </x-slot:footer>
+                </x-popup>
+            </div>
+
+            {{-- Compact toolbar (phones / short landscape): Indicators sheet --}}
+            <div data-chart-indicators-sheet>
+                <x-popup name="chart-indicators" :drawer="true" :mobile-sheet="true" size="sm" :title="false" :closable="false">
+                    <x-slot:header>
+                        <div class="flex items-center gap-2.5 border-b border-slate-100 bg-white px-3.5 pb-2.5 pt-7 sm:pt-2.5 dark:border-slate-800 dark:bg-slate-900">
+                            <span class="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-sky-500 to-indigo-600 text-white shadow-md shadow-sky-500/25">
+                                <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h9M17 7h3M4 17h3M11 17h9" /><circle cx="15" cy="7" r="2" /><circle cx="9" cy="17" r="2" /></svg>
+                            </span>
+                            <div class="min-w-0 flex-1">
+                                <h3 class="truncate text-sm font-black tracking-tight text-slate-800 dark:text-white">Indicators</h3>
+                                <p class="mt-0.5 truncate text-[10px] font-bold tracking-wide text-slate-400 uppercase dark:text-slate-500">Levels · FVG · Blocks</p>
+                            </div>
+                            <button type="button" @click="$store.popup.close('chart-indicators')" aria-label="Close indicators"
+                                    class="flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-full text-slate-400 transition hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200">
+                                <x-heroicon-o-x-mark class="h-4 w-4" />
+                            </button>
+                        </div>
+                    </x-slot:header>
+
+                    <div class="space-y-2 p-3.5">
+                        <button type="button" data-chart-indicators-open="levels" class="chart-sheet-row">
+                            <span class="chart-sheet-row__icon bg-sky-500/10 text-sky-600 dark:bg-sky-500/15 dark:text-sky-400">
+                                <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 3 7.5 12 12l9-4.5L12 3Z" /><path d="m3 12 9 4.5 9-4.5" /><path d="m3 16.5 9 4.5 9-4.5" /></svg>
+                            </span>
+                            <span class="min-w-0 flex-1 text-left">
+                                <span class="block text-[12px] font-bold text-slate-700 dark:text-slate-200">Levels</span>
+                                <span class="block text-[10px] font-medium text-slate-400 dark:text-slate-500">SMC swing levels — STH/STL, ITH/ITL, LTH/LTL</span>
+                            </span>
+                            <span data-chart-indicator-state="levels" class="chart-sheet-state">Off</span>
+                            <svg class="h-3.5 w-3.5 shrink-0 text-slate-300 dark:text-slate-600" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9.5 6l6 6-6 6" /></svg>
+                        </button>
+
+                        <button type="button" data-chart-indicators-open="fvg" class="chart-sheet-row">
+                            <span class="chart-sheet-row__icon bg-violet-500/10 text-violet-600 dark:bg-violet-500/15 dark:text-violet-400">
+                                <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="5" width="5.5" height="14" rx="1.4" /><rect x="15" y="5" width="5.5" height="14" rx="1.4" /><path d="M9 9h6M9 15h6" /></svg>
+                            </span>
+                            <span class="min-w-0 flex-1 text-left">
+                                <span class="block text-[12px] font-bold text-slate-700 dark:text-slate-200">FVG</span>
+                                <span class="block text-[10px] font-medium text-slate-400 dark:text-slate-500">Fair Value Gaps &amp; imbalances — BISI, SIBI, IFVG, VI</span>
+                            </span>
+                            <span data-chart-indicator-state="fvg" class="chart-sheet-state">Off</span>
+                            <svg class="h-3.5 w-3.5 shrink-0 text-slate-300 dark:text-slate-600" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9.5 6l6 6-6 6" /></svg>
+                        </button>
+
+                        <button type="button" data-chart-indicators-open="blocks" class="chart-sheet-row">
+                            <span class="chart-sheet-row__icon bg-amber-500/10 text-amber-600 dark:bg-amber-500/15 dark:text-amber-400">
+                                <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="4" width="17" height="5" rx="1.3" /><rect x="3.5" y="10" width="11" height="5" rx="1.3" /><rect x="3.5" y="16" width="14" height="5" rx="1.3" /></svg>
+                            </span>
+                            <span class="min-w-0 flex-1 text-left">
+                                <span class="block text-[12px] font-bold text-slate-700 dark:text-slate-200">Blocks</span>
+                                <span class="block text-[10px] font-medium text-slate-400 dark:text-slate-500">SMC order blocks, breakers &amp; rejection blocks — OB, BB, RB</span>
+                            </span>
+                            <span data-chart-indicator-state="blocks" class="chart-sheet-state">Off</span>
+                            <svg class="h-3.5 w-3.5 shrink-0 text-slate-300 dark:text-slate-600" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9.5 6l6 6-6 6" /></svg>
+                        </button>
+                    </div>
+                </x-popup>
+            </div>
+
+            {{-- Compact toolbar (phones / short landscape): More chart tools sheet --}}
+            <div data-chart-more-tools>
+                <x-popup name="chart-more-tools" :drawer="true" :mobile-sheet="true" size="sm" :title="false" :closable="false">
+                    <x-slot:header>
+                        <div class="flex items-center gap-2.5 border-b border-slate-100 bg-white px-3.5 pb-2.5 pt-7 sm:pt-2.5 dark:border-slate-800 dark:bg-slate-900">
+                            <span class="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-slate-700 to-slate-900 text-white shadow-md shadow-slate-900/25 dark:from-slate-600 dark:to-slate-800">
+                                <svg class="h-4 w-4" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.7" /><circle cx="12" cy="12" r="1.7" /><circle cx="19" cy="12" r="1.7" /></svg>
+                            </span>
+                            <div class="min-w-0 flex-1">
+                                <h3 class="truncate text-sm font-black tracking-tight text-slate-800 dark:text-white">Chart tools</h3>
+                                <p class="mt-0.5 truncate text-[10px] font-bold tracking-wide text-slate-400 uppercase dark:text-slate-500">Drawings · volume · range · settings</p>
+                            </div>
+                            <button type="button" @click="$store.popup.close('chart-more-tools')" aria-label="Close chart tools"
+                                    class="flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-full text-slate-400 transition hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200">
+                                <x-heroicon-o-x-mark class="h-4 w-4" />
+                            </button>
+                        </div>
+                    </x-slot:header>
+
+                    <div class="space-y-2 p-3.5">
+                        <button type="button" data-chart-more-action="volume" class="chart-sheet-row" aria-pressed="true">
+                            <span class="chart-sheet-row__icon bg-sky-500/10 text-sky-600 dark:bg-sky-500/15 dark:text-sky-400">
+                                <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20v-6M9 20V9M14 20v-8M19 20V5" /><path d="M3 20h18" /></svg>
+                            </span>
+                            <span class="min-w-0 flex-1 text-left">
+                                <span class="block text-[12px] font-bold text-slate-700 dark:text-slate-200">Volume</span>
+                                <span class="block text-[10px] font-medium text-slate-400 dark:text-slate-500">Show or hide the volume histogram</span>
+                            </span>
+                            <span data-chart-more-state="volume" class="chart-sheet-state">On</span>
+                        </button>
+
+                        <button type="button" data-chart-more-action="range" class="chart-sheet-row" aria-pressed="false">
+                            <span class="chart-sheet-row__icon bg-teal-500/10 text-teal-600 dark:bg-teal-500/15 dark:text-teal-400">
+                                <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="6.5" width="16" height="11" rx="1.5" /><path d="M8 10l-2 2 2 2M16 10l2 2-2 2" /></svg>
+                            </span>
+                            <span class="min-w-0 flex-1 text-left">
+                                <span class="block text-[12px] font-bold text-slate-700 dark:text-slate-200">Range measure</span>
+                                <span class="block text-[10px] font-medium text-slate-400 dark:text-slate-500">Drag on the chart to measure price &amp; bars</span>
+                            </span>
+                            <span data-chart-more-state="range" class="chart-sheet-state">Off</span>
+                        </button>
+
+                        <button type="button" data-chart-more-action="drawings" class="chart-sheet-row">
+                            <span class="chart-sheet-row__icon bg-emerald-500/10 text-emerald-600 dark:bg-emerald-500/15 dark:text-emerald-400">
+                                <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 6h12M8 12h12M8 18h12" /><circle cx="4" cy="6" r="1" /><circle cx="4" cy="12" r="1" /><circle cx="4" cy="18" r="1" /></svg>
+                            </span>
+                            <span class="min-w-0 flex-1 text-left">
+                                <span class="block text-[12px] font-bold text-slate-700 dark:text-slate-200">Drawings list</span>
+                                <span class="block text-[10px] font-medium text-slate-400 dark:text-slate-500">Manage, select and delete saved drawings</span>
+                            </span>
+                            <span data-chart-more-drawings-count class="chart-sheet-state" hidden>0</span>
+                            <svg class="h-3.5 w-3.5 shrink-0 text-slate-300 dark:text-slate-600" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9.5 6l6 6-6 6" /></svg>
+                        </button>
+
+                        <button type="button" data-chart-more-action="canvas-settings" class="chart-sheet-row">
+                            <span class="chart-sheet-row__icon bg-slate-500/10 text-slate-600 dark:bg-slate-500/15 dark:text-slate-300">
+                                <x-heroicon-o-adjustments-horizontal class="h-4 w-4" />
+                            </span>
+                            <span class="min-w-0 flex-1 text-left">
+                                <span class="block text-[12px] font-bold text-slate-700 dark:text-slate-200">Canvas settings</span>
+                                <span class="block text-[10px] font-medium text-slate-400 dark:text-slate-500">Candle timer, spread, OHLC legend, timezone &amp; colors</span>
+                            </span>
+                            <svg class="h-3.5 w-3.5 shrink-0 text-slate-300 dark:text-slate-600" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9.5 6l6 6-6 6" /></svg>
+                        </button>
+                    </div>
                 </x-popup>
             </div>
 

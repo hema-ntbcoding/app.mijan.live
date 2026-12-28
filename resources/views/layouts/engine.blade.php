@@ -29,7 +29,9 @@
         // Apply the saved drawing-dock state before first paint so a minimized dock never flashes open on refresh.
         function restoreDrawDockState() {
             try {
-                if (localStorage.getItem('mijan:chart:draw-dock') === '0') {
+                var saved = localStorage.getItem('mijan:chart:draw-dock');
+                var compact = window.matchMedia && window.matchMedia('(max-width: 900px)').matches;
+                if (saved === '0' || (saved === null && compact)) {
                     document.documentElement.setAttribute('data-draw-dock-collapsed', '1');
                 } else {
                     document.documentElement.removeAttribute('data-draw-dock-collapsed');

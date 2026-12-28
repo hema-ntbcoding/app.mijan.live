@@ -98,6 +98,13 @@
     transform: scale(1.05);
 }
 
+/* Price (or quote lines) are near the bottom-right axis band: never hide axis labels underneath. */
+.ai-mascot.is-axis-dodging {
+    opacity: 0;
+    pointer-events: none;
+    transform: translateY(6px);
+}
+
 .ai-mascot__halo {
     position: absolute;
     inset: -5px;
