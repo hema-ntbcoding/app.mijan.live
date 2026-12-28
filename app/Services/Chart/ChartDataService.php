@@ -1788,9 +1788,34 @@ class ChartDataService
 
             $storedTimeframes = array_map('strval', (array) config('market.replay.stored_timeframes', []));
             $useStored = $tf->token !== '1m' && in_array($tf->token, $storedTimeframes, true);
+            $effectiveBucket = $useStored ? $this->aggregator->bucketWindow($symbol, $tf, $upper) : null;
 
             if ($useStored) {
-                $effectiveBucket = $this->aggregator->bucketWindow($symbol, $tf, $upper);
+                // Guard against a stale stored series: if the stored timeframe stops before the
+                // current bucket while fresher 1m base candles already exist in between, fall
+                // back to strict aggregation instead of silently dropping those completed buckets.
+                $lastStored = MarketCandle::query()
+                    ->where('symbol_id', $symbol->id)
+                    ->where('timeframe', $tf->token)
+                    ->where('time', '<', $effectiveBucket['start'])
+                    ->max('time');
+
+                if ($lastStored) {
+                    $expectedNext = CarbonImmutable::parse((string) $lastStored, 'UTC')->addMinutes($tf->minutes);
+
+                    if ($expectedNext->lessThan($effectiveBucket['start'])
+                        && MarketCandle::query()
+                            ->where('symbol_id', $symbol->id)
+                            ->where('timeframe', '1m')
+                            ->where('time', '>=', $expectedNext)
+                            ->where('time', '<', $effectiveBucket['start'])
+                            ->exists()) {
+                        $useStored = false;
+                    }
+                }
+            }
+
+            if ($useStored) {
                 $completed = $this->aggregator->native(
                     $symbol,
                     $tf,

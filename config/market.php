@@ -114,6 +114,12 @@ return [
     | Live recorder tuning (market:collect).
     */
     'live' => [
+        // Sources polled continuously by `market:collect` (Fyers' 145k+ symbol catalog is served
+        // on-demand per chart instead of being hydrated/polled as a live polling list).
+        'sources' => array_values(array_filter(array_map(
+            fn ($source) => strtolower(trim($source)),
+            explode(',', (string) env('MARKET_LIVE_SOURCES', 'exness,binance'))
+        ))),
         // Seconds between polling cycles
         'poll_interval_seconds' => (int) env('MARKET_LIVE_POLL_INTERVAL', 5),
         // Each poll refreshes candles from now - lookback (heals small gaps + finalises the running candle)
@@ -206,7 +212,8 @@ return [
             'driver' => ExnessProvider::class,
             'base_url' => env('EXNESS_API_BASE_URL') ?: 'http://127.0.0.1:8765',
             'token' => env('EXNESS_BRIDGE_TOKEN'),
-            'timeout' => (int) env('MARKET_HTTP_TIMEOUT', 15),
+            // A cold MT5 terminal relaunch can take up to the bridge's 20s initialize window.
+            'timeout' => (int) env('EXNESS_BRIDGE_TIMEOUT', 35),
             'retries' => (int) env('MARKET_HTTP_RETRIES', 2),
             // Exness Standard accounts suffix every symbol with "m" (XAUUSD → XAUUSDm).
             'symbol_map' => [

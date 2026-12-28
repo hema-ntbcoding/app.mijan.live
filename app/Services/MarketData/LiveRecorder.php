@@ -73,8 +73,29 @@ class LiveRecorder
             // Cover at least two buckets so native daily/weekly running candles are included too.
             $lookbackMinutes = max((int) config('market.live.poll_lookback_minutes', 5), $tf->minutes * 2);
             $from = $now->subMinutes($lookbackMinutes)->startOfMinute();
+            $storedLast = MarketCandle::forSymbol($symbol->id, $timeframe)->max('time');
 
             $candles = $provider->fetchCandles($symbol, $timeframe, $from, $now);
+
+            $catchUp = null;
+            $catchUpError = null;
+            $staleBefore = $now->subMinutes($lookbackMinutes);
+
+            // If this poll succeeded after a bridge/provider outage, the archive has a hole older
+            // than the rolling poll window — fill it incrementally BEFORE writing the latest poll
+            // candles, otherwise catchUp() would anchor on those fresh candles and skip the gap.
+            if ($storedLast && CarbonImmutable::parse($storedLast, 'UTC')->lessThan($staleBefore)) {
+                try {
+                    $catchUp = $this->catchUp($symbol, $timeframe);
+
+                    if ($catchUp && $catchUp->last_error) {
+                        $catchUpError = $catchUp->last_error;
+                    }
+                } catch (Throwable $e) {
+                    $catchUpError = $e->getMessage();
+                }
+            }
+
             $written = $candles->isEmpty() ? 0 : $this->store->upsert($symbol, $timeframe, $candles, 'live');
 
             $quote = $provider->fetchQuote($symbol);
@@ -83,7 +104,14 @@ class LiveRecorder
                 $this->storeQuote($symbol, $quote, $provider->code());
             }
 
-            return ['ok' => true, 'candles' => $written, 'quote' => $quote !== null, 'error' => null];
+            return [
+                'ok' => true,
+                'candles' => $written,
+                'quote' => $quote !== null,
+                'error' => null,
+                'catch_up_rows' => $catchUp?->rows_imported ?? 0,
+                'catch_up_error' => $catchUpError,
+            ];
         } catch (Throwable $e) {
             return ['ok' => false, 'candles' => 0, 'quote' => false, 'error' => $e->getMessage()];
         }

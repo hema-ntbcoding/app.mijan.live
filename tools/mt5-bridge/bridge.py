@@ -5,6 +5,7 @@ Exposes the Exness MT5 terminal (official MetaTrader5 Python package) over a tin
 localhost JSON API that Laravel's ExnessProvider talks to:
 
     GET /health
+    GET /reconnect
     GET /symbols?pattern=*XAU*
     GET /symbols/<name>
     GET /quote?symbol=XAUUSDm
@@ -95,7 +96,7 @@ def ensure_terminal():
         mt5.shutdown()
 
     if not mt5.initialize(path=TERMINAL_PATH, timeout=20000):
-        raise BridgeError(502, f"MT5 initialize failed: {mt5.last_error()}")
+        raise BridgeError(502, f"MT5 terminal disconnected and reconnect failed: {mt5.last_error()}")
 
     info = mt5.terminal_info()
 
@@ -149,6 +150,9 @@ def ensure_symbol(name: str):
     if not name:
         raise BridgeError(400, "Missing symbol")
 
+    # Market endpoints must self-heal too: when the MT5 terminal has exited, mt5.symbol_info()
+    # returns None, which previously surfaced as a misleading 404 "Unknown broker symbol".
+    ensure_terminal()
     info = mt5.symbol_info(name)
 
     if info is None:
@@ -164,6 +168,15 @@ def ensure_symbol(name: str):
 
 
 def api_health(_params: dict) -> dict:
+    return {"ok": True, **terminal_payload()}
+
+
+def api_reconnect(_params: dict) -> dict:
+    info = mt5.terminal_info()
+
+    if info is not None:
+        mt5.shutdown()
+
     return {"ok": True, **terminal_payload()}
 
 
@@ -345,6 +358,8 @@ class Handler(BaseHTTPRequestHandler):
             with LOCK:
                 if path == "/health":
                     payload = api_health(params)
+                elif path == "/reconnect":
+                    payload = api_reconnect(params)
                 elif path == "/symbols":
                     payload = api_symbols(params)
                 elif path.startswith("/symbols/"):

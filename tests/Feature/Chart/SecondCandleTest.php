@@ -264,6 +264,51 @@ class SecondCandleTest extends TestCase
         $this->assertSame($baseSeconds + 7, $nextPartial['replay']['next_time']);
     }
 
+    public function test_tick_collector_catches_up_the_missed_gap_and_keeps_boundary_sequence_clean(): void
+    {
+        $symbol = $this->gold();
+        $nowMs = (int) floor(microtime(true) * 1000);
+        $oldMs = $nowMs - 20 * 60 * 1000;
+        $middleMs = $oldMs + 5 * 60 * 1000;
+        $recentMs = $nowMs - 1000;
+
+        app(TickStore::class)->store($symbol->id, [[$oldMs, 100.0, 100.2, 0.0, 1, 134, 0.0]]);
+
+        Http::fake(function ($request) use ($oldMs, $middleMs, $recentMs) {
+            parse_str((string) parse_url($request->url(), PHP_URL_QUERY), $query);
+            $from = (int) ($query['from_msc'] ?? 0);
+            $to = (int) ($query['to_msc'] ?? 0);
+            $ticks = [];
+
+            if ($from <= $oldMs && $oldMs <= $to) {
+                $ticks[] = [$oldMs, 100.0, 100.2, 0.0, 1, 134, 0.0];
+            }
+
+            if ($from <= $middleMs && $middleMs <= $to) {
+                $ticks[] = [$middleMs, 101.0, 101.2, 0.0, 2, 134, 0.0];
+            }
+
+            if ($from <= $recentMs && $recentMs <= $to) {
+                $ticks[] = [$recentMs, 102.0, 102.2, 0.0, 3, 134, 0.0];
+            }
+
+            return Http::response(['ok' => true, 'symbol' => 'XAUUSDm', 'count' => count($ticks), 'ticks' => $ticks]);
+        });
+
+        $this->artisan('market:collect-ticks', ['symbol' => 'XAUUSD', '--once' => true])
+            ->expectsOutputToContain('catch-up XAUUSD')
+            ->assertSuccessful();
+
+        $this->assertSame(3, DB::table('market_ticks')->where('symbol_id', $symbol->id)->count());
+        $this->assertSame(1, DB::table('market_ticks')->where('symbol_id', $symbol->id)->where('time_msc', $oldMs)->count());
+        $this->assertSame(0, (int) DB::table('market_ticks')->where('symbol_id', $symbol->id)->where('time_msc', $middleMs)->value('seq'));
+        $this->assertTrue(DB::table('market_second_candles')
+            ->where('symbol_id', $symbol->id)
+            ->where('interval_seconds', 1)
+            ->where('time', gmdate('Y-m-d H:i:s', intdiv($middleMs, 1000)))
+            ->exists());
+    }
+
     public function test_tick_import_command_and_live_collector_once_use_bridge_ticks(): void
     {
         $symbol = $this->gold();

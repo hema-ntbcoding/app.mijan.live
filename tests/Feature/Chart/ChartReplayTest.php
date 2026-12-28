@@ -210,6 +210,43 @@ class ChartReplayTest extends TestCase
         $this->assertSame(2940, $payload['replay']['remaining_seconds']);
     }
 
+    public function test_replay_falls_back_to_base_aggregation_when_stored_higher_timeframe_is_stale(): void
+    {
+        $symbol = $this->btc();
+        $start = CarbonImmutable::parse('2025-01-01 10:00:00', 'UTC');
+
+        MarketCandle::create([
+            'symbol_id' => $symbol->id,
+            'timeframe' => '1h',
+            'time' => $start->subHour()->format('Y-m-d H:i:s'),
+            'open' => 999,
+            'high' => 999,
+            'low' => 999,
+            'close' => 999,
+            'bid_ask_source' => BidAskSource::None,
+            'origin' => 'backfill',
+            'is_final' => true,
+        ]);
+
+        $this->seedMinuteSeries($start, 71); // 10:00 .. 11:10
+        $asOf = CarbonImmutable::parse('2025-01-01 11:11:00', 'UTC')->getTimestamp();
+
+        $payload = $this->actingAs($this->trader)->getJson(route('chart.data.replay', [
+            'instrument' => $this->instrumentKey(),
+            'timeframe' => '1h',
+            'as_of' => $asOf,
+            'limit' => 10,
+        ]))->assertOk()->json();
+
+        $this->assertCount(3, $payload['candles']);
+        $this->assertSame($start->subHour()->getTimestamp(), $payload['candles'][0]['time']);
+        $this->assertSame($start->getTimestamp(), $payload['candles'][1]['time']);
+        $this->assertSame(100.0, (float) $payload['candles'][1]['open']);
+        $this->assertSame(159.5, (float) $payload['candles'][1]['close']);
+        $this->assertSame($start->addHour()->getTimestamp(), $payload['candles'][2]['time']);
+        $this->assertFalse((bool) $payload['candles'][2]['is_final']);
+    }
+
     public function test_replay_step_metadata_reports_next_available_candle_and_end_of_history(): void
     {
         $start = CarbonImmutable::parse('2025-01-01 11:00:00', 'UTC');

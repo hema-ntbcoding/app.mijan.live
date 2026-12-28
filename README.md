@@ -54,12 +54,14 @@ Exness data comes straight from the logged-in **Exness MetaTrader 5 terminal** o
 | Terminal | `C:\Program Files\MetaTrader 5\terminal64.exe` (logged in to Exness — here trial `473228586 @ Exness-MT5Trial16`) — must stay running while collecting |
 | Python | 3.12 (`%LOCALAPPDATA%\Programs\Python\Python312`) + `pip install MetaTrader5` (see `tools/mt5-bridge/requirements.txt`) |
 | Start bridge | `tools\mt5-bridge\start-bridge.cmd` (or `python tools\mt5-bridge\bridge.py`) — prints `connected … · account …` then listens on `http://127.0.0.1:8765` |
-| Env | `MT5_TERMINAL_PATH` (terminal exe override), `MT5_BRIDGE_HOST` / `MT5_BRIDGE_PORT` (default `127.0.0.1:8765`), `MT5_BRIDGE_TOKEN` (optional shared secret → sent as `X-Bridge-Token`, Laravel side `EXNESS_BRIDGE_TOKEN`) |
-| Endpoints | `GET /health` (terminal + account) · `GET /symbols?pattern=*XAU*` · `GET /symbols/{name}` · `GET /quote?symbol=XAUUSDm` (bid/ask/time/spread) · `GET /rates?symbol=XAUUSDm&timeframe=1m&from=<unix>&to=<unix>&count=5000` |
+| Env | `MT5_TERMINAL_PATH` (terminal exe override), `MT5_BRIDGE_HOST` / `MT5_BRIDGE_PORT` (default `127.0.0.1:8765`), `MT5_BRIDGE_TOKEN` (optional shared secret → sent as `X-Bridge-Token`, Laravel side `EXNESS_BRIDGE_TOKEN`), `EXNESS_BRIDGE_TIMEOUT` (default 35s — allows cold MT5 relaunch inside the bridge's 20s initialize window) |
+| Endpoints | `GET /health` (terminal + account) · `GET /reconnect` (force fresh MT5 initialize) · `GET /symbols?pattern=*XAU*` · `GET /symbols/{name}` · `GET /quote?symbol=XAUUSDm` (bid/ask/time/spread) · `GET /rates?symbol=XAUUSDm&timeframe=1m&from=<unix>&to=<unix>&count=5000` · `GET /ticks?symbol=XAUUSDm&from_msc=<ms>&to_msc=<ms>` |
+| Auto-heal | Every market endpoint (`/quote`, `/rates`, `/ticks`, `/symbols/{name}`) calls `ensure_terminal()` before `mt5.symbol_info`; if the MT5 terminal exited/disconnected, the bridge relaunches/reconnects it (20s init) and returns `502` only when reconnect really fails — no more misleading `404 Unknown broker symbol`. Cold-start terminal relaunch can take up to ~20s; collectors retry automatically |
 | Candles | MT5 `copy_rates_range` read forward in windows (skips weekend/market-closed gaps until `count` bars or `to`), so `BackfillService` / `LiveRecorder` chunking works unchanged; `real_volume = 0` on CFDs falls back to MT5 **tick volume**; spread in points stored per candle |
 | Symbols | `config('market.providers.exness.symbol_map')` maps platform codes to broker names (`XAUUSD → XAUUSDm`, `EURUSD → EURUSDm`, … — Exness Standard accounts suffix `m`). Broker time equals UTC (verified from live ticks), so the Exness catalog is seeded with `UTC` trading sessions |
 | Seed catalog | `php artisan db:seed --class=ExnessSymbolSeeder` (7 symbols; updates `XAUUSD` sessions to UTC) |
-| History + live | `php artisan market:backfill XAUUSD --from="<30 days ago UTC>" --to="<now UTC>"` (≈6s per symbol, 30k–43k 1m candles) then `php artisan market:collect --interval=5` — polls every configured symbol (Exness + Binance together) |
+| History + live | `php artisan market:backfill XAUUSD --from="<30 days ago UTC>" --to="<now UTC>"` (≈6s per symbol, 30k–43k 1m candles) then `php artisan market:collect --interval=5` — polls live sources from `MARKET_LIVE_SOURCES` (default `exness,binance`; Fyers' 145k+ catalog stays chart on-demand so the collector never hydrates it). Explicit symbols (`market:collect BTCUSDT ...`) still work |
+| Recovery / backfill | After a terminal/bridge outage: `market:collect` poll automatically runs an incremental `catchUp()` **before** writing the fresh poll candles whenever the archive is older than the poll window, so the interior gap is filled too (startup catch-up alone was not enough). `market:collect-ticks` auto-catches missed ticks in 30-minute windows (up to 24h, boundary-seq safe) + rolls up 1s candles; for older/manual gaps: `market:import-ticks XAUUSD --from="..." --to="..." --window=30` then `market:rollup-seconds XAUUSD --from="..." --to="..." --interval=1 --chunk=60` |
 
 ### Fyers integration (data-only, API v3)
 
@@ -90,9 +92,13 @@ php artisan market:collect --interval=5             # continuous polling for all
 ```
 
 - Startup **catch-up**: fills candles missed while offline as an `incremental` run from the last final candle (cold start: bounded lookback)
+- **Recovery catch-up**: `LiveRecorder::poll()` detects when the archive is older than the rolling poll window and runs `catchUp()` before persisting fresh poll candles, so a terminal/bridge outage or collector restart never leaves an interior gap; recovery lines log `catchup:<rows>` (or `catchup-failed`)
 - Each **poll**: refreshes recent candles (running candle stored with `is_final=false`, finalised when it closes) and overwrites the symbol's latest **bid/ask** quote in `market_quotes`
+- **Live source scope**: `market.live.sources` (`MARKET_LIVE_SOURCES`, default `exness,binance`) is filtered in SQL — avoids hydrating the 145k+ Fyers catalog and OOM on collector restart; `market:collect BTCUSDT ...` explicit symbols still work
 - Provider errors are reported per cycle without crashing the loop (`--once` exits non-zero when a cycle failed)
 - Options: `--timeframe=1m`, `--interval=N`, `--max-polls=N`
+
+**Tick collector recovery (`market:collect-ticks`)**: when the newest stored tick is older than 10 minutes (bridge/terminal outage), it backfills the missed range in 30-minute windows (auto cap 24h; older gaps via `market:import-ticks`), preserves existing boundary ticks/sequence numbers, rolls up the recovered 1s candles, then resumes live polling. Log line: `catch-up XAUUSD · <from> → <to> UTC · fetched=… stored=…`.
 
 ### Timeframe aggregation (Step 5)
 

@@ -60,6 +60,7 @@ class MarketCollectTicksCommand extends Command
         $this->line("Live tick collector {$code} · poll {$interval}s".($once ? ' · once' : ''));
 
         $lastLogAt = 0.0;
+        $lastCatchUpAttemptAt = 0.0;
         $insertedSinceLog = 0;
 
         do {
@@ -73,7 +74,21 @@ class MarketCollectTicksCommand extends Command
                     ->first(['time_msc', 'seq']);
 
                 $lastMs = $last ? (int) $last->time_msc : null;
-                // After a long outage only catch up the last 10 minutes here; older gaps use market:import-ticks.
+
+                // Recovery after a bridge/terminal outage: fill the outage gap in bounded windows
+                // before resuming the normal rolling poll (which by design only covers 10 minutes).
+                if ($lastMs !== null && ($nowMs - $lastMs) > 600_000 && (microtime(true) - $lastCatchUpAttemptAt) >= 300) {
+                    $this->catchUpTicks($provider, $store, $seconds, $symbol, $symbolId, $lastMs, $nowMs);
+                    $lastCatchUpAttemptAt = microtime(true);
+                    $last = DB::table('market_ticks')
+                        ->where('symbol_id', $symbolId)
+                        ->orderByDesc('time_msc')
+                        ->orderByDesc('seq')
+                        ->first(['time_msc', 'seq']);
+                    $lastMs = $last ? (int) $last->time_msc : null;
+                    $nowMs = (int) floor(microtime(true) * 1000);
+                }
+
                 $fromMs = $lastMs !== null ? max($lastMs, $nowMs - 600_000) : $nowMs - 60_000;
                 $toMs = max($fromMs + 1, $nowMs);
 
@@ -144,5 +159,83 @@ class MarketCollectTicksCommand extends Command
         } while (true);
 
         return self::SUCCESS;
+    }
+
+    /**
+     * Backfill missed ticks after an outage in 30-minute windows (up to 24h automatically;
+     * older history stays available via market:import-ticks). Boundary ticks already stored at
+     * $lastMs are skipped and sequence numbering continues exactly after the existing rows.
+     */
+    protected function catchUpTicks(
+        ExnessProvider $provider,
+        TickStore $store,
+        SecondCandleService $seconds,
+        Symbol $symbol,
+        int $symbolId,
+        int $lastMs,
+        int $nowMs,
+    ): void {
+        $maxLookbackMs = 24 * 3600 * 1000;
+        $gapFrom = $lastMs;
+        $capped = false;
+
+        if ($nowMs - $gapFrom > $maxLookbackMs) {
+            $gapFrom = $nowMs - $maxLookbackMs;
+            $capped = true;
+        }
+
+        if ($gapFrom >= $nowMs) {
+            return;
+        }
+
+        $windowMs = 30 * 60 * 1000;
+        $cursor = $gapFrom;
+        $firstWindow = true;
+        $existingAtBoundary = (int) DB::table('market_ticks')
+            ->where('symbol_id', $symbolId)
+            ->where('time_msc', $lastMs)
+            ->count();
+        $fetched = 0;
+        $stored = 0;
+
+        while ($cursor < $nowMs) {
+            $windowEnd = min($nowMs, $cursor + $windowMs);
+            $ticks = $provider->fetchTicks($symbol, $cursor, $windowEnd - 1);
+
+            if ($ticks !== []) {
+                $seqOffsets = [];
+
+                if ($firstWindow && $existingAtBoundary > 0) {
+                    $skipped = 0;
+                    $filtered = [];
+
+                    foreach ($ticks as $tick) {
+                        if ((int) $tick[0] === $lastMs && $skipped < $existingAtBoundary) {
+                            $skipped++;
+
+                            continue;
+                        }
+
+                        $filtered[] = $tick;
+                    }
+
+                    $ticks = $filtered;
+                    $seqOffsets[$lastMs] = $existingAtBoundary;
+                }
+
+                $fetched += count($ticks);
+                $stored += $store->store($symbolId, $ticks, $seqOffsets);
+            }
+
+            $firstWindow = false;
+            $cursor = $windowEnd;
+        }
+
+        $rollupFrom = max(0, intdiv($lastMs, 1000) * 1000 - 1000);
+        $seconds->rollup($symbolId, $rollupFrom, $nowMs + 500, 1, 'ticks', 60);
+
+        $this->line('['.now('UTC')->format('H:i:s').' UTC] catch-up '.$symbol->code
+            .' · '.gmdate('Y-m-d H:i:s', intdiv($lastMs, 1000)).' → '.gmdate('Y-m-d H:i:s', intdiv($nowMs, 1000)).' UTC'
+            .' · fetched='.$fetched.' stored='.$stored.($capped ? ' · capped at 24h (older data needs market:import-ticks)' : ''));
     }
 }

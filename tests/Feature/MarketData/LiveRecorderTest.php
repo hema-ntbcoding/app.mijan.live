@@ -226,6 +226,44 @@ class LiveRecorderTest extends TestCase
         $this->assertLessThanOrEqual(5, abs($run->range_from->diffInSeconds($expectedFrom)));
     }
 
+    public function test_poll_automatically_catches_up_a_gap_after_provider_recovery(): void
+    {
+        $t = $this->minute();
+        $symbol = $this->btc();
+
+        MarketCandle::create([
+            'symbol_id' => $symbol->id,
+            'timeframe' => '1m',
+            'time' => $t->subMinutes(30),
+            'open' => 1, 'high' => 1, 'low' => 1, 'close' => 1,
+            'origin' => 'backfill',
+            'is_final' => true,
+        ]);
+
+        $specs = [];
+
+        for ($i = 0; $i < 30; $i++) {
+            $specs[] = ['isFinal' => $i < 29];
+        }
+
+        FakeMarketDataProvider::serve($this->timeline($t->subMinutes(29), $specs));
+
+        $result = $this->recorder()->poll($symbol, '1m');
+
+        $this->assertTrue($result['ok']);
+        $this->assertSame(30, $result['catch_up_rows']);
+        $this->assertNull($result['catch_up_error']);
+
+        $times = MarketCandle::forSymbol($symbol->id, '1m')->orderBy('time')->pluck('time')->all();
+        $this->assertCount(31, $times);
+
+        foreach ($times as $index => $time) {
+            if ($index > 0) {
+                $this->assertSame(60, strtotime($time.' UTC') - strtotime($times[$index - 1].' UTC'), 'Recovered minute series must stay contiguous');
+            }
+        }
+    }
+
     public function test_collect_command_once_records_all_configured_symbols(): void
     {
         $t = $this->minute();

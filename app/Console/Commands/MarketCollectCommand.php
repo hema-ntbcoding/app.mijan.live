@@ -62,7 +62,17 @@ class MarketCollectCommand extends Command
                 $result = $recorder->poll($symbol, $timeframe);
 
                 if ($result['ok']) {
-                    $parts[] = "{$symbol->code} OK candles:{$result['candles']} quote:".($result['quote'] ? 'yes' : 'no');
+                    $line = "{$symbol->code} OK candles:{$result['candles']} quote:".($result['quote'] ? 'yes' : 'no');
+
+                    if (! empty($result['catch_up_rows'])) {
+                        $line .= ' catchup:'.$result['catch_up_rows'];
+                    }
+
+                    if (! empty($result['catch_up_error'])) {
+                        $line .= ' catchup-failed';
+                    }
+
+                    $parts[] = $line;
                 } else {
                     $hadFailure = true;
                     $parts[] = "{$symbol->code} FAILED {$result['error']}";
@@ -97,14 +107,21 @@ class MarketCollectCommand extends Command
             return Symbol::with('source')->whereIn('code', $codes)->orderBy('sort_order')->get();
         }
 
-        $available = $recorder->availableSources();
+        $available = array_values(array_intersect(
+            $recorder->availableSources(),
+            array_map('strtolower', (array) config('market.live.sources', ['exness', 'binance'])),
+        ));
 
+        if ($available === []) {
+            return collect();
+        }
+
+        // Filter sources in SQL and never hydrate the whole 145k+ Fyers catalog just to discard it.
         return Symbol::with('source')
             ->active()
-            ->whereHas('source', fn ($query) => $query->where('is_active', true))
+            ->whereHas('source', fn ($query) => $query->where('is_active', true)->whereIn('code', $available))
             ->orderBy('sort_order')
             ->get()
-            ->filter(fn (Symbol $symbol) => in_array($symbol->source->code, $available, true))
             ->values();
     }
 }
