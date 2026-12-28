@@ -932,4 +932,35 @@ class ChartPageTest extends TestCase
         $this->assertStringNotContainsString('measure_mode', $aiCatalog);
         $this->assertStringNotContainsString('Range measure mode', $aiCatalog);
     }
+
+    public function test_chart_uses_grabbing_cursor_while_panning_the_pane(): void
+    {
+        $workspace = file_get_contents(resource_path('js/chart/workspace.js'));
+        $css = file_get_contents(resource_path('css/chart.css'));
+
+        foreach ([
+            'handleChartPanPointerDown(event)',
+            'isPanePointer(event)',
+            'beginChartPanCursor(pointerId)',
+            'endChartPanCursor()',
+            "this.root.classList.add('is-chart-panning')",
+            "this.root.classList.remove('is-chart-panning')",
+            "event.pointerType === 'touch'",
+            "this.engine.tool !== 'cursor'",
+            "this.chart.priceScale('right').width()",
+            "this.chart.timeScale().height()",
+            "window.addEventListener('pointerup', this.chartPanEndHandler, true)",
+            "window.removeEventListener('pointerup', this.chartPanEndHandler, true)",
+        ] as $needle) {
+            $this->assertStringContainsString($needle, $workspace);
+        }
+
+        foreach ([
+            '.chart-workspace.is-chart-panning [data-chart-canvas]',
+            '.chart-workspace.is-chart-panning [data-chart-canvas] *',
+            'cursor: grabbing !important;',
+        ] as $needle) {
+            $this->assertStringContainsString($needle, $css);
+        }
+    }
 }

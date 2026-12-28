@@ -327,6 +327,12 @@ export class ChartWorkspace {
         this.compactToolbarQuery = window.matchMedia ? window.matchMedia('(max-width: 640px), (max-width: 1024px) and (max-height: 480px)') : null;
         document.documentElement.classList.add('chart-page-active');
         this.onToolbarResize = null;
+        this.chartInteractionEnabled = true;
+        this.chartPanPointerId = null;
+        this.chartPanMoveHandler = null;
+        this.chartPanEndHandler = null;
+        this.onChartPanPointerDown = null;
+        this.onChartPanWindowBlur = null;
         this.viewControlsEl = root.querySelector('[data-chart-view-controls]');
         this.jumpLatestBtn = root.querySelector('[data-chart-jump-latest]');
         this.modeControlsEl = root.querySelector('[data-chart-mode-controls]');
@@ -3155,6 +3161,10 @@ export class ChartWorkspace {
         this.toolbarPrevBtn?.addEventListener('click', () => this.stepToolbar(-1));
         this.toolbarNextBtn?.addEventListener('click', () => this.stepToolbar(1));
         this.toolbarScrollEl?.addEventListener('scroll', () => this.updateToolbarScroll(), { passive: true });
+        this.onChartPanPointerDown = (event) => this.handleChartPanPointerDown(event);
+        this.canvasEl?.addEventListener('pointerdown', this.onChartPanPointerDown);
+        this.onChartPanWindowBlur = () => this.endChartPanCursor();
+        window.addEventListener('blur', this.onChartPanWindowBlur);
         this.onToolbarResize = () => {
             this.updateToolbarScroll();
             this.clampFavoritesPosition();
@@ -8124,13 +8134,115 @@ export class ChartWorkspace {
             return;
         }
 
+        this.chartInteractionEnabled = !!enabled;
+
         if (enabled) {
             this.applyInteractionOptions();
         } else {
+            this.endChartPanCursor();
             this.chart.applyOptions({
                 handleScroll: { mouseWheel: true, pressedMouseMove: false, horzTouchDrag: false, vertTouchDrag: false },
                 handleScale: { axisPressedMouseMove: false, mouseWheel: true, pinch: true },
             });
+        }
+    }
+
+    // ---------------------------------------------------------------- pane pan cursor (grabbing while chart is held)
+
+    handleChartPanPointerDown(event) {
+        if (!this.chart || this.destroyed || !this.engine) {
+            return;
+        }
+
+        if (event.button !== 0 || event.pointerType === 'touch') {
+            return;
+        }
+
+        if (!this.chartInteractionEnabled || this.engine.tool !== 'cursor') {
+            return;
+        }
+
+        if (!this.isPanePointer(event)) {
+            return;
+        }
+
+        this.beginChartPanCursor(event.pointerId);
+    }
+
+    isPanePointer(event) {
+        if (!this.canvasEl || !this.chart) {
+            return false;
+        }
+
+        const rect = this.canvasEl.getBoundingClientRect();
+
+        if (rect.width <= 0 || rect.height <= 0) {
+            return false;
+        }
+
+        const x = event.clientX - rect.left;
+        const y = event.clientY - rect.top;
+
+        if (x < 0 || y < 0) {
+            return false;
+        }
+
+        const priceAxisWidth = Math.max(0, Number(this.chart.priceScale('right').width()) || 0);
+        const timeAxisHeight = Math.max(0, Number(this.chart.timeScale().height()) || 0);
+
+        return x < rect.width - priceAxisWidth && y < rect.height - timeAxisHeight;
+    }
+
+    beginChartPanCursor(pointerId) {
+        if (this.chartPanPointerId === pointerId) {
+            return;
+        }
+
+        this.endChartPanCursor();
+        this.chartPanPointerId = pointerId;
+        this.root.classList.add('is-chart-panning');
+        this.canvasEl?.classList.add('is-chart-panning');
+
+        this.chartPanMoveHandler = (event) => {
+            if (event.pointerId !== this.chartPanPointerId) {
+                return;
+            }
+
+            if ((event.buttons & 1) === 0 || this.engine?.tool !== 'cursor' || this.engine?.drag || this.engine?.draft) {
+                this.endChartPanCursor();
+            }
+        };
+        this.chartPanEndHandler = (event) => {
+            if (event.pointerId !== undefined && event.pointerId !== this.chartPanPointerId) {
+                return;
+            }
+
+            this.endChartPanCursor();
+        };
+
+        window.addEventListener('pointermove', this.chartPanMoveHandler, true);
+        window.addEventListener('pointerup', this.chartPanEndHandler, true);
+        window.addEventListener('pointercancel', this.chartPanEndHandler, true);
+    }
+
+    endChartPanCursor() {
+        if (this.chartPanPointerId === null) {
+            return;
+        }
+
+        this.chartPanPointerId = null;
+        this.root.classList.remove('is-chart-panning');
+        this.canvasEl?.classList.remove('is-chart-panning');
+
+        if (this.chartPanMoveHandler) {
+            window.removeEventListener('pointermove', this.chartPanMoveHandler, true);
+            this.chartPanMoveHandler = null;
+        }
+
+        if (this.chartPanEndHandler) {
+            window.removeEventListener('pointerup', this.chartPanEndHandler, true);
+            window.removeEventListener('pointercancel', this.chartPanEndHandler, true);
+            this.chartPanEndHandler = null;
         }
     }
 
@@ -10887,6 +10999,17 @@ export class ChartWorkspace {
         }
 
         this.cancelViewAnimation();
+        this.endChartPanCursor();
+
+        if (this.onChartPanPointerDown) {
+            this.canvasEl?.removeEventListener('pointerdown', this.onChartPanPointerDown);
+            this.onChartPanPointerDown = null;
+        }
+
+        if (this.onChartPanWindowBlur) {
+            window.removeEventListener('blur', this.onChartPanWindowBlur);
+            this.onChartPanWindowBlur = null;
+        }
 
         this.drawingAxisLines = [];
         this.stopLiveTimers();
