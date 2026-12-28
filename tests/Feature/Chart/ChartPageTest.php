@@ -109,6 +109,21 @@ class ChartPageTest extends TestCase
         $this->assertStringContainsString('this.rangeSelectionFallbackTried = true;', $workspace);
     }
 
+    public function test_selected_instrument_is_restored_after_page_refresh(): void
+    {
+        $workspace = file_get_contents(resource_path('js/chart/workspace.js'));
+        $api = file_get_contents(resource_path('js/chart/api.js'));
+
+        $this->assertStringContainsString('this.restoreChartInstrument();', $workspace);
+        $this->assertStringContainsString('restoreChartInstrument() {', $workspace);
+        $this->assertStringContainsString('instrument_meta: meta,', $workspace);
+        $this->assertStringContainsString('this.instrumentRestoredFromStorage = true;', $workspace);
+        $this->assertStringContainsString('this.instrumentFallbackTried = true;', $workspace);
+        $this->assertStringContainsString('error?.status === 422', $workspace);
+        $this->assertStringContainsString('this.instrument = this.config.default_instrument;', $workspace);
+        $this->assertStringContainsString("error.status = response.status;", $api);
+    }
+
     public function test_custom_ticks_and_range_size_builders_are_wired(): void
     {
         $picker = file_get_contents(resource_path('js/chart/timeframe-picker.js'));

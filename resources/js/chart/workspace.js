@@ -476,6 +476,8 @@ export class ChartWorkspace {
         this.timeframeToken = this.timeframe;
         this.candleType = 'time';
         this.candleSize = null;
+        this.instrumentRestoredFromStorage = false;
+        this.instrumentFallbackTried = false;
 
         this.candles = [];
         this.hasMore = false;
@@ -742,6 +744,14 @@ export class ChartWorkspace {
                 // A manual (Free) price range belongs to the previous instrument — start the new one auto-fitted.
                 this.setViewMode('auto');
                 this.instrument = key;
+                this.instrumentRestoredFromStorage = false;
+                this.instrumentFallbackTried = false;
+
+                if (this.candleType === 'range') {
+                    this.candleSize = null;
+                }
+
+                this.persistChartSelection();
                 this.loadInitial();
             },
         });
@@ -749,6 +759,8 @@ export class ChartWorkspace {
         if (this.instrument) {
             this.instrumentPicker.setValue(this.instrument);
         }
+
+        this.restoreChartInstrument();
     }
 
     initTimeframePicker() {
@@ -783,10 +795,12 @@ export class ChartWorkspace {
         try {
             const isMicro = this.isMicroCandleType();
             const size = Number(this.candleSize);
+            const meta = this.instrumentMeta && this.instrumentMeta.key === this.instrument ? this.instrumentMeta : null;
 
             window.localStorage.setItem(SELECTION_STORAGE_KEY, JSON.stringify({
                 v: 1,
                 instrument: this.instrument,
+                instrument_meta: meta,
                 timeframe: this.timeframeToken || this.timeframe || '1m',
                 candle_type: ['time', 'ticks', 'range'].includes(this.candleType) ? this.candleType : 'time',
                 candle_size: isMicro && Number.isFinite(size) && size > 0 ? size : null,
@@ -794,6 +808,37 @@ export class ChartWorkspace {
         } catch (error) {
             // Storage unavailable — selection falls back to the config default on refresh.
         }
+    }
+
+    /**
+     * Restores the last selected instrument after a page refresh. The saved key is applied
+     * optimistically (boot config only embeds a small symbol set; any accessible symbol can
+     * be the saved one) with its cached metadata for the trigger label; if the backend rejects
+     * it on the first load (access revoked / symbol removed) loadInitial() falls back to the
+     * default instrument.
+     */
+    restoreChartInstrument() {
+        const saved = this.readChartSelection();
+        const key = typeof saved?.instrument === 'string' ? saved.instrument.trim() : '';
+
+        if (!/^(symbol|dataset):\d+$/.test(key)) {
+            return;
+        }
+
+        const known = [...(this.config.symbols || []), ...(this.config.datasets || [])].find((entry) => entry.key === key) || null;
+        const meta = known || (saved.instrument_meta && saved.instrument_meta.key === key ? saved.instrument_meta : null);
+
+        if (key === this.instrument) {
+            if (meta) {
+                this.instrumentPicker?.setValue(key, meta);
+            }
+
+            return;
+        }
+
+        this.instrument = key;
+        this.instrumentRestoredFromStorage = true;
+        this.instrumentPicker?.setValue(key, meta);
     }
 
     /**
@@ -846,6 +891,14 @@ export class ChartWorkspace {
         }
 
         if (type === 'range' && picker.candleTypesConfig.range.enabled && String(saved.instrument || '') === String(this.instrument || '')) {
+            if (saved.candle_size === null || saved.candle_size === undefined) {
+                // Auto range size (after switching instruments in Range mode) — backend picks the base size.
+                this.candleType = 'range';
+                this.candleSize = null;
+
+                return;
+            }
+
             const size = Number(saved.candle_size);
 
             if (Number.isFinite(size) && size > 0) {
@@ -1034,6 +1087,8 @@ export class ChartWorkspace {
 
         this.setViewMode('auto');
         this.instrument = next;
+        this.instrumentRestoredFromStorage = false;
+        this.instrumentFallbackTried = false;
         this.replayState.bounds = null;
         this.replayAtInput && (this.replayAtInput.value = '');
         this.instrumentPicker?.setValue(next, known);
@@ -1041,6 +1096,8 @@ export class ChartWorkspace {
         if (this.candleType === 'range') {
             this.candleSize = null;
         }
+
+        this.persistChartSelection();
 
         return this.loadInitial();
     }
@@ -2932,6 +2989,9 @@ export class ChartWorkspace {
                 this.instrumentPicker?.setValue(this.instrument, payload.instrument);
             }
 
+            this.instrumentRestoredFromStorage = false;
+            this.instrumentFallbackTried = false;
+
             this.updateQuoteLines(payload.quote);
             this.applySeriesData();
             this.refreshSwingLevels();
@@ -2983,6 +3043,31 @@ export class ChartWorkspace {
         } catch (error) {
             if (error.name === 'AbortError' || seq !== this.requestSeq) {
                 return;
+            }
+
+            // The instrument restored from localStorage may no longer be accessible (access revoked,
+            // symbol removed, dataset deleted). The backend validates it, so a 422 here falls back
+            // once to the default instrument instead of showing an error page.
+            if (
+                this.instrumentRestoredFromStorage
+                && !this.instrumentFallbackTried
+                && error?.status === 422
+                && this.config.default_instrument
+                && this.instrument !== this.config.default_instrument
+            ) {
+                this.instrumentFallbackTried = true;
+                this.instrumentRestoredFromStorage = false;
+                this.instrument = this.config.default_instrument;
+                this.instrumentMeta = null;
+
+                if (this.candleType === 'range') {
+                    this.candleSize = null;
+                }
+
+                this.instrumentPicker?.setValue(this.instrument, null);
+                this.persistChartSelection();
+
+                return this.loadInitial();
             }
 
             // A restored (or instrument-switched) Range size can fall outside the symbol's current

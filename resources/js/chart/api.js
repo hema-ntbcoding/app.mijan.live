@@ -47,7 +47,10 @@ export async function fetchCandles(dataUrl, { instrument, timeframe, limit = 300
             message = payload.message;
         }
 
-        throw new Error(message);
+        const error = new Error(message);
+        error.status = response.status;
+
+        throw error;
     }
 
     return payload;
