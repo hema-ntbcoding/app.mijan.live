@@ -78,6 +78,8 @@ class ChartPageTest extends TestCase
         $this->assertStringContainsString('replayBaseStep()', $workspace);
         $this->assertStringContainsString("timeframe: micro ? null : this.timeframe", $workspace);
         $this->assertStringContainsString('Seconds replay · stored 1s candles se banta hai', $workspace);
+        $this->assertStringContainsString('liveConfig.poll_ms', $workspace);
+        $this->assertStringContainsString('liveConfig.seconds_poll_ms', $workspace);
     }
 
     public function test_custom_ticks_and_range_size_builders_are_wired(): void

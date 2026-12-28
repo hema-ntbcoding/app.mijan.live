@@ -131,6 +131,17 @@ return [
     ],
 
     /*
+    | Real-time tick feed (market:collect-ticks). Polls the MT5 bridge for raw ticks at a
+    | sub-second cadence and keeps the forming 1m candle + latest bid/ask quote in sync so
+    | charts can reflect price movement almost immediately.
+    */
+    'tick_feed' => [
+        'poll_interval_ms' => (int) env('MARKET_TICK_POLL_INTERVAL_MS', 250),
+        'sync_quote' => (bool) env('MARKET_TICK_SYNC_QUOTE', true),
+        'sync_candles' => (bool) env('MARKET_TICK_SYNC_CANDLES', true),
+    ],
+
+    /*
     | Chart on-demand data: auto backfill when a symbol is first opened, then live poll
     | while the chart is open. Enabled per provider so existing local-only charts stay untouched.
     */
@@ -180,6 +191,10 @@ return [
     */
     'chart' => [
         'default_timeframe' => (string) env('MARKET_CHART_DEFAULT_TIMEFRAME', '1m'),
+        // Live chart refresh cadence (ms): minute+ / seconds timeframes. The tick collector
+        // updates the forming candle + quote server-side every tick_feed.poll_interval_ms.
+        'live_poll_ms' => (int) env('MARKET_CHART_LIVE_POLL_MS', 1000),
+        'live_seconds_poll_ms' => (int) env('MARKET_CHART_LIVE_SECONDS_POLL_MS', 500),
 
         // Drawing engine guards (Step 9)
         'drawings' => [

@@ -399,6 +399,9 @@ class Handler(BaseHTTPRequestHandler):
 class BridgeServer(ThreadingHTTPServer):
     daemon_threads = True
     allow_reuse_address = True
+    # Several tick collectors (one per symbol) poll concurrently every 250ms — keep a deep
+    # accept backlog so Windows never refuses a connection while the MT5 lock is busy.
+    request_queue_size = 128
 
 
 def main() -> int:

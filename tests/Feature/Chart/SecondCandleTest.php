@@ -350,5 +350,19 @@ class SecondCandleTest extends TestCase
 
         $this->assertGreaterThanOrEqual(5, DB::table('market_ticks')->where('symbol_id', $symbol->id)->count());
         $this->assertGreaterThan(0, DB::table('market_second_candles')->where('symbol_id', $symbol->id)->count());
+
+        $quote = DB::table('market_quotes')->where('symbol_id', $symbol->id)->first();
+        $this->assertNotNull($quote);
+        $this->assertEqualsWithDelta(101.1, (float) $quote->bid, 0.0000001);
+        $this->assertEqualsWithDelta(101.3, (float) $quote->ask, 0.0000001);
+
+        $liveCandle = DB::table('market_candles')
+            ->where('symbol_id', $symbol->id)
+            ->where('timeframe', '1m')
+            ->where('time', gmdate('Y-m-d H:i:00', intdiv($nowMs - 200, 60000) * 60))
+            ->first();
+        $this->assertNotNull($liveCandle);
+        $this->assertEqualsWithDelta(101.1, (float) $liveCandle->close, 0.0000001);
+        $this->assertSame('live', $liveCandle->origin);
     }
 }

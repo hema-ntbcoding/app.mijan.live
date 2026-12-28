@@ -125,6 +125,10 @@ class ChartDataService
             'timeframes' => $this->timeframeTokens(),
             'default_instrument' => $defaultInstrument,
             'default_timeframe' => (string) config('market.chart.default_timeframe', '1m'),
+            'live' => [
+                'poll_ms' => max(250, (int) config('market.chart.live_poll_ms', 1000)),
+                'seconds_poll_ms' => max(250, (int) config('market.chart.live_seconds_poll_ms', 500)),
+            ],
             'limits' => [
                 'default' => (int) config('market.candles.default_limit', 300),
                 'max' => (int) config('market.candles.max_limit', 1500),

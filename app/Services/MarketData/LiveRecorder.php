@@ -5,10 +5,8 @@ namespace App\Services\MarketData;
 use App\Enums\SyncType;
 use App\Models\DataSyncRun;
 use App\Models\MarketCandle;
-use App\Models\MarketQuote;
 use App\Models\Symbol;
 use App\Services\MarketData\Contracts\MarketDataProvider;
-use App\Services\MarketData\DTO\QuoteData;
 use App\Support\MarketData\Timeframe;
 use Carbon\CarbonImmutable;
 use Throwable;
@@ -25,6 +23,7 @@ class LiveRecorder
         protected MarketDataManager $manager,
         protected CandleStore $store,
         protected BackfillService $backfill,
+        protected QuoteStore $quotes,
     ) {}
 
     /**
@@ -101,7 +100,7 @@ class LiveRecorder
             $quote = $provider->fetchQuote($symbol);
 
             if ($quote !== null) {
-                $this->storeQuote($symbol, $quote, $provider->code());
+                $this->quotes->storeIfNewer($symbol, $quote, $provider->code());
             }
 
             return [
@@ -120,21 +119,5 @@ class LiveRecorder
     public function provider(Symbol $symbol): MarketDataProvider
     {
         return $this->manager->forSource($symbol->source);
-    }
-
-    protected function storeQuote(Symbol $symbol, QuoteData $quote, string $source): MarketQuote
-    {
-        return MarketQuote::updateOrCreate(
-            ['symbol_id' => $symbol->id],
-            [
-                'bid' => number_format($quote->bid, 8, '.', ''),
-                'ask' => number_format($quote->ask, 8, '.', ''),
-                'spread' => number_format($quote->spread(), 8, '.', ''),
-                'bid_qty' => $quote->extra['bid_qty'] ?? null,
-                'ask_qty' => $quote->extra['ask_qty'] ?? null,
-                'source' => $source,
-                'quoted_at' => $quote->time->utc(),
-            ]
-        );
     }
 }

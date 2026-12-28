@@ -336,6 +336,17 @@ class ChartDataApiTest extends TestCase
         $this->assertCount(2, $datasetIds);
     }
 
+    public function test_chart_config_exposes_live_tick_poll_cadence(): void
+    {
+        config()->set('market.chart.live_poll_ms', 900);
+        config()->set('market.chart.live_seconds_poll_ms', 400);
+
+        $live = app(ChartDataService::class)->chartConfig($this->trader)['live'];
+
+        $this->assertSame(900, $live['poll_ms']);
+        $this->assertSame(400, $live['seconds_poll_ms']);
+    }
+
     public function test_default_instrument_prefers_a_symbol_with_stored_candles(): void
     {
         $btc = $this->btc();

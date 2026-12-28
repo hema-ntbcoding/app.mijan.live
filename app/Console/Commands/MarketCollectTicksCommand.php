@@ -3,6 +3,7 @@
 namespace App\Console\Commands;
 
 use App\Models\Symbol;
+use App\Services\MarketData\LiveTickService;
 use App\Services\MarketData\MarketDataManager;
 use App\Services\MarketData\Providers\ExnessProvider;
 use App\Services\MarketData\SecondCandleService;
@@ -15,13 +16,14 @@ class MarketCollectTicksCommand extends Command
 {
     protected $signature = 'market:collect-ticks
         {symbol=XAUUSD : Symbol code}
-        {--interval=1 : Seconds between tick polls}
+        {--interval= : Seconds between tick polls (legacy; overrides --interval-ms)}
+        {--interval-ms= : Milliseconds between tick polls (default: market.tick_feed.poll_interval_ms = 250)}
         {--once : Run a single polling cycle and exit}
         {--no-rollup : Skip incremental 1s candle rollup}';
 
-    protected $description = 'Live Exness tick collector → market_ticks + incremental 1s candles';
+    protected $description = 'Live Exness tick collector → market_ticks + 1s candles + live quote/1m candle';
 
-    public function handle(MarketDataManager $manager, TickStore $store, SecondCandleService $seconds): int
+    public function handle(MarketDataManager $manager, TickStore $store, SecondCandleService $seconds, LiveTickService $liveTicks): int
     {
         $code = strtoupper(trim((string) $this->argument('symbol')));
         $symbol = Symbol::with('source')->where('code', $code)->first();
@@ -52,12 +54,12 @@ class MarketCollectTicksCommand extends Command
             return self::FAILURE;
         }
 
-        $interval = max(1, (int) $this->option('interval'));
+        $intervalMs = $this->resolveIntervalMs();
         $once = (bool) $this->option('once');
         $rollup = ! $this->option('no-rollup');
         $symbolId = (int) $symbol->id;
 
-        $this->line("Live tick collector {$code} · poll {$interval}s".($once ? ' · once' : ''));
+        $this->line("Live tick collector {$code} · poll {$intervalMs}ms".($once ? ' · once' : ''));
 
         $lastLogAt = 0.0;
         $lastCatchUpAttemptAt = 0.0;
@@ -87,6 +89,20 @@ class MarketCollectTicksCommand extends Command
                         ->first(['time_msc', 'seq']);
                     $lastMs = $last ? (int) $last->time_msc : null;
                     $nowMs = (int) floor(microtime(true) * 1000);
+
+                    $newest = DB::table('market_ticks')
+                        ->where('symbol_id', $symbolId)
+                        ->orderByDesc('time_msc')
+                        ->orderByDesc('seq')
+                        ->first(['time_msc', 'bid', 'ask']);
+
+                    if ($newest) {
+                        $liveTicks->applyTicks($symbol, [[
+                            (int) $newest->time_msc,
+                            (float) $newest->bid,
+                            (float) $newest->ask,
+                        ]], $nowMs);
+                    }
                 }
 
                 $fromMs = $lastMs !== null ? max($lastMs, $nowMs - 600_000) : $nowMs - 60_000;
@@ -126,6 +142,10 @@ class MarketCollectTicksCommand extends Command
                     $inserted = $store->store($symbolId, $ticks, $seqOffsets);
                 }
 
+                if ($inserted > 0) {
+                    $liveTicks->applyTicks($symbol, $ticks, $nowMs);
+                }
+
                 if ($rollup && ($inserted > 0 || $lastMs === null)) {
                     $rollupFrom = intdiv($fromMs, 1000) * 1000 - 1000;
                     $seconds->rollup($symbolId, max(0, $rollupFrom), $nowMs + 500, 1, 'live', 1);
@@ -155,10 +175,26 @@ class MarketCollectTicksCommand extends Command
                 break;
             }
 
-            usleep($interval * 1_000_000);
+            usleep($intervalMs * 1000);
         } while (true);
 
         return self::SUCCESS;
+    }
+
+    protected function resolveIntervalMs(): int
+    {
+        $legacy = $this->option('interval');
+        $milliseconds = $this->option('interval-ms');
+
+        if ($legacy !== null && $legacy !== '') {
+            return max(50, (int) round(((float) $legacy) * 1000));
+        }
+
+        if ($milliseconds !== null && $milliseconds !== '') {
+            return max(50, (int) $milliseconds);
+        }
+
+        return max(50, (int) config('market.tick_feed.poll_interval_ms', 250));
     }
 
     /**

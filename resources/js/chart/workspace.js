@@ -2735,29 +2735,33 @@ export class ChartWorkspace {
     }
 
     liveDelay() {
+        const liveConfig = this.config?.live || {};
+        const baseMs = Math.max(250, Number(liveConfig.poll_ms) || 1000);
+        const secondsBaseMs = Math.max(250, Number(liveConfig.seconds_poll_ms) || 500);
+
         if (this.isMicroCandleType()) {
-            return 10000;
+            return Math.max(baseMs, 4000);
         }
 
         const seconds = this.timeframeSeconds();
 
         if (seconds < 60) {
-            if (seconds <= 1) return 1000;
-            if (seconds <= 5) return 1500;
-            if (seconds <= 15) return 2500;
+            if (seconds <= 1) return secondsBaseMs;
+            if (seconds <= 5) return Math.min(1500, Math.round(secondsBaseMs * 1.5));
+            if (seconds <= 15) return Math.min(2000, secondsBaseMs * 2);
 
-            return 4000;
+            return Math.min(3000, secondsBaseMs * 3);
         }
 
         const minutes = this.timeframeMinutes();
 
-        if (minutes >= 1440) return 30000;
-        if (minutes >= 240) return 20000;
-        if (minutes >= 60) return 15000;
-        if (minutes >= 15) return 10000;
-        if (minutes >= 5) return 8000;
+        if (minutes >= 1440) return Math.max(baseMs, 10000);
+        if (minutes >= 240) return Math.max(baseMs, 5000);
+        if (minutes >= 60) return Math.max(baseMs, 3000);
+        if (minutes >= 15) return Math.max(baseMs, 2000);
+        if (minutes >= 5) return Math.max(baseMs, 1500);
 
-        return 5000;
+        return baseMs;
     }
 
     // ---------------------------------------------------------------- loading
