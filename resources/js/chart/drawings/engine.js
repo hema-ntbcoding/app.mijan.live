@@ -107,6 +107,7 @@ export class DrawingEngine {
         this.updateQueues = new WeakMap();
         this.updateVersions = new WeakMap();
         this.settingsPreview = null;
+        this.nudgeSession = null;
         this.lastPointerType = null;
         this.measureCtx = document.createElement('canvas').getContext('2d');
 
@@ -189,6 +190,7 @@ export class DrawingEngine {
     }
 
     resetForInstrument() {
+        this.nudgeSession = null;
         this.swingLevels = [];
         this.swingLevelSettings = null;
         this.fvgZones = [];
@@ -231,6 +233,7 @@ export class DrawingEngine {
     }
 
     destroy() {
+        this.finishNudge();
         this.destroyed = true;
         this.settingsPreview = null;
         this.cancelDrag();
@@ -968,6 +971,7 @@ export class DrawingEngine {
     setTool(tool) {
         const next = tool === CURSOR_TOOL || isDrawingTool(tool) ? tool : CURSOR_TOOL;
 
+        this.finishNudge();
         this.cancelDraft(false);
         this.closeTextEditor(true);
 
@@ -1009,6 +1013,7 @@ export class DrawingEngine {
             return;
         }
 
+        this.finishNudge();
         this.lastPointerType = event.pointerType || 'mouse';
 
         const point = this.localPoint(event);
@@ -1439,6 +1444,119 @@ export class DrawingEngine {
         this.emit();
     }
 
+    // ------------------------------------------------------------------ keyboard nudge (pixel-space, smooth)
+
+    nudgeSelectedByPixels(dx, dy) {
+        if (this.destroyed || this.tool !== CURSOR_TOOL || this.drag || this.draft || this.editor) {
+            return false;
+        }
+
+        const drawing = this.selected;
+
+        if (!drawing || !this.isVisible(drawing) || isDrawingLocked(drawing)) {
+            return false;
+        }
+
+        if (!Number.isFinite(dx) || !Number.isFinite(dy) || (Math.abs(dx) < 1e-6 && Math.abs(dy) < 1e-6)) {
+            return false;
+        }
+
+        const session = this.nudgeSession && this.nudgeSession.id === drawing.id ? this.nudgeSession : null;
+
+        if (this.nudgeSession && !session) {
+            this.finishNudge();
+        }
+
+        const base = session ? session.before : cloneDrawing(drawing);
+        const totalDx = (session ? session.dx : 0) + dx;
+        const totalDy = (session ? session.dy : 0) + dy;
+        const decimals = this.priceDecimals();
+        const nextPoints = [];
+
+        for (const point of base.points || []) {
+            let nextTime = point.time;
+            let nextPrice = point.price;
+
+            if (Math.abs(totalDx) > 1e-9) {
+                const x = this.mapper.timeToX(point.time);
+
+                if (x === null) {
+                    return false;
+                }
+
+                const logical = this.mapper.xToLogical(x + totalDx);
+                const time = logical === null ? null : this.mapper.logicalToTime(logical);
+
+                if (time === null || !Number.isFinite(time)) {
+                    return false;
+                }
+
+                nextTime = Math.max(0, Math.round(time));
+            }
+
+            if (Math.abs(totalDy) > 1e-9) {
+                const y = this.mapper.priceToY(point.price);
+
+                if (y === null) {
+                    return false;
+                }
+
+                const price = this.mapper.yToPrice(y + totalDy);
+
+                if (price === null || !Number.isFinite(price)) {
+                    return false;
+                }
+
+                nextPrice = Math.max(1e-9, Number(price.toFixed(decimals)));
+            }
+
+            nextPoints.push({ time: nextTime, price: nextPrice });
+        }
+
+        if (nextPoints.length === 0) {
+            return false;
+        }
+
+        if (!session) {
+            this.nudgeSession = {
+                id: drawing.id,
+                before: base,
+                dx: totalDx,
+                dy: totalDy,
+            };
+        } else {
+            session.dx = totalDx;
+            session.dy = totalDy;
+        }
+
+        drawing.points = nextPoints;
+        this.redraw();
+
+        return true;
+    }
+
+    finishNudge() {
+        const session = this.nudgeSession;
+
+        if (!session) {
+            return false;
+        }
+
+        this.nudgeSession = null;
+
+        const drawing = this.findDrawing(session.id);
+
+        if (!drawing) {
+            return false;
+        }
+
+        const after = cloneDrawing(drawing);
+        this.pushAction({ type: 'update', id: drawing.id, before: session.before, after });
+        this.persistUpdate(drawing);
+
+        return true;
+    }
+
     cancelDrag() {
         const drag = this.drag;
 
@@ -1790,6 +1908,8 @@ export class DrawingEngine {
             return;
         }
 
+        this.finishNudge();
+
         if (this.settingsPreview && this.settingsPreview.id !== id) {
             this.commitSelectedSettings();
         }
@@ -1806,6 +1926,8 @@ export class DrawingEngine {
         if (!drawing) {
             return;
         }
+
+        this.finishNudge();
 
         if (isDrawingLocked(drawing)) {
             this.host.notify?.('Drawing locked hai — delete se pehle unlock karo.');
@@ -1883,6 +2005,7 @@ export class DrawingEngine {
             return 0;
         }
 
+        this.finishNudge();
         this.closeTextEditor(true);
         this.cancelDraft(false);
         this.cancelDrag();
@@ -2733,6 +2856,7 @@ export class DrawingEngine {
     // ------------------------------------------------------------------ undo / redo
 
     async undo() {
+        this.finishNudge();
         const action = this.undoStack.pop();
 
         if (!action) {
@@ -2746,6 +2870,7 @@ export class DrawingEngine {
     }
 
     async redo() {
+        this.finishNudge();
         const action = this.redoStack.pop();
 
         if (!action) {

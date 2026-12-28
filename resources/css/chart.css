@@ -777,6 +777,73 @@ html[data-draw-dock-collapsed] [data-chart-dock-expand-icon] {
     color: #6ee7b7;
 }
 
+/* Keyboard arrow movement hint chip (selected drawing / Free mode): subtle, auto-hides, dismissible */
+.chart-key-hint {
+    position: absolute;
+    top: 0.5rem;
+    left: 50%;
+    z-index: 25;
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+    max-width: calc(100% - 1rem);
+    padding: 0.3rem 0.35rem 0.3rem 0.6rem;
+    border-radius: 0.65rem;
+    background: rgb(15 23 42 / 0.88);
+    color: #f8fafc;
+    font-size: 10px;
+    font-weight: 700;
+    line-height: 1.25;
+    box-shadow: 0 4px 14px rgb(15 23 42 / 0.18);
+    backdrop-filter: blur(6px);
+    -webkit-backdrop-filter: blur(6px);
+    transform: translateX(-50%);
+    pointer-events: none;
+    user-select: none;
+}
+
+.chart-key-hint[hidden] {
+    display: none !important;
+}
+
+.chart-key-hint__close {
+    pointer-events: auto;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    width: 1.1rem;
+    height: 1.1rem;
+    border-radius: 999px;
+    font-size: 14px;
+    line-height: 1;
+    color: #cbd5e1;
+    background: rgb(255 255 255 / 0.08);
+    cursor: pointer;
+    transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+.chart-key-hint__close:hover {
+    background: rgb(255 255 255 / 0.2);
+    color: #ffffff;
+}
+
+.dark .chart-key-hint {
+    background: rgb(241 245 249 / 0.94);
+    color: #0f172a;
+    box-shadow: 0 4px 14px rgb(0 0 0 / 0.35);
+}
+
+.dark .chart-key-hint__close {
+    color: #475569;
+    background: rgb(15 23 42 / 0.08);
+}
+
+.dark .chart-key-hint__close:hover {
+    background: rgb(15 23 42 / 0.16);
+    color: #0f172a;
+}
+
 /* Keep the hint clear of the dock while it is open */
 .chart-workspace.is-draw-dock-open [data-chart-draw-hint] {
     left: calc(0.5rem + 2.75rem);

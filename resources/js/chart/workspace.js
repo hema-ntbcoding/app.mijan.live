@@ -39,6 +39,14 @@ const VOLUME_STORAGE_KEY = 'mijan:chart:volume';
 const LEGEND_STORAGE_KEY = 'mijan:chart:legend';
 const VIEW_MODE_STORAGE_KEY = 'mijan:chart:view-mode';
 const VIEWPORT_STORAGE_KEY = 'mijan:chart:viewport';
+const KEY_HINT_STORAGE_KEY = 'mijan:chart:key-hint-dismissed';
+const ARROW_KEYS = new Set(['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown']);
+const DRAWING_KEY_TAP_PX = 4;
+const DRAWING_KEY_HOLD_PX_PER_SEC = 160;
+const DRAWING_KEY_SHIFT_MULTIPLIER = 10;
+const CHART_KEY_TAP_RATIO = 0.08;
+const CHART_KEY_HOLD_RATIO_PER_SEC = 0.5;
+const CHART_KEY_SHIFT_MULTIPLIER = 2;
 const SELECTION_STORAGE_KEY = 'mijan:chart:selection';
 const FAVORITES_STORAGE_KEY = 'mijan:chart:favorites';
 const CANVAS_SETTINGS_STORAGE_KEY = 'mijan:chart:canvas-settings';
@@ -333,6 +341,16 @@ export class ChartWorkspace {
         this.chartPanEndHandler = null;
         this.onChartPanPointerDown = null;
         this.onChartPanWindowBlur = null;
+        this.arrowMove = null;
+        this.onArrowKeyup = null;
+        this.onArrowWindowBlur = null;
+        this.keyHintEl = root.querySelector('[data-chart-key-hint]');
+        this.keyHintTextEl = root.querySelector('[data-chart-key-hint-text]');
+        this.keyHintCloseEl = root.querySelector('[data-chart-key-hint-close]');
+        this.keyHintTimer = null;
+        this.keyHintContextKey = '';
+        this.onKeyHintClose = null;
+        this.keyHintDismissed = this.loadKeyHintDismissed();
         this.viewControlsEl = root.querySelector('[data-chart-view-controls]');
         this.jumpLatestBtn = root.querySelector('[data-chart-jump-latest]');
         this.modeControlsEl = root.querySelector('[data-chart-mode-controls]');
@@ -479,6 +497,14 @@ export class ChartWorkspace {
         this.destroyed = false;
 
         this.onKeydown = (event) => {
+            if (this.arrowMove) {
+                this.arrowMove.shift = !!event.shiftKey;
+            }
+
+            if (this.handleArrowKeydown(event)) {
+                return;
+            }
+
             if (event.key !== 'Escape') {
                 return;
             }
@@ -3165,6 +3191,12 @@ export class ChartWorkspace {
         this.canvasEl?.addEventListener('pointerdown', this.onChartPanPointerDown);
         this.onChartPanWindowBlur = () => this.endChartPanCursor();
         window.addEventListener('blur', this.onChartPanWindowBlur);
+        this.onArrowKeyup = (event) => this.handleArrowKeyup(event);
+        window.addEventListener('keyup', this.onArrowKeyup);
+        this.onArrowWindowBlur = () => this.stopArrowMove();
+        window.addEventListener('blur', this.onArrowWindowBlur);
+        this.onKeyHintClose = () => this.dismissKeyHint();
+        this.keyHintCloseEl?.addEventListener('click', this.onKeyHintClose);
         this.onToolbarResize = () => {
             this.updateToolbarScroll();
             this.clampFavoritesPosition();
@@ -3247,6 +3279,7 @@ export class ChartWorkspace {
             this.syncReplayTypeNote();
         }
 
+        this.syncKeyHint();
         window.requestAnimationFrame(() => this.updateToolbarScroll());
     }
 
@@ -3534,6 +3567,7 @@ export class ChartWorkspace {
                 this.ensureFollowingGap();
                 this.viewportReady = true;
                 this.maybePrefetchHistory();
+                this.syncKeyHint();
             });
         } catch (error) {
             if (error.name === 'AbortError' || seq !== this.requestSeq) {
@@ -7756,6 +7790,7 @@ export class ChartWorkspace {
         }
 
         this.syncDrawingsList(state);
+        this.syncKeyHint();
     }
 
     // ---------------------------------------------------------------- drawings list drawer
@@ -8246,6 +8281,468 @@ export class ChartWorkspace {
         }
     }
 
+    // ---------------------------------------------------------------- keyboard arrow movement (drawing nudge + Free-mode chart pan)
+
+    isTypingTarget(target) {
+        if (!(target instanceof Element)) {
+            return false;
+        }
+
+        if (target.isContentEditable) {
+            return true;
+        }
+
+        return !!target.closest('input, textarea, select, [contenteditable="true"], [role="textbox"]');
+    }
+
+    hasOpenChartOverlay() {
+        const store = window.Alpine?.store?.('popup');
+        const anyPopup = !!store?.registry && Object.values(store.registry).some((value) => value === true);
+
+        return anyPopup || !!this.timezoneMenuOpen || !!this.instrumentPicker?.isOpen || !!this.timeframePicker?.isOpen || this.magicPrompt?.isOpen === true;
+    }
+
+    handleArrowKeydown(event) {
+        if (!ARROW_KEYS.has(event.key)) {
+            return false;
+        }
+
+        if (event.ctrlKey || event.metaKey || event.altKey || event.isComposing) {
+            return false;
+        }
+
+        if (this.isTypingTarget(event.target)) {
+            return false;
+        }
+
+        if (this.destroyed || !this.chart || !this.viewportReady || !this.candles?.length) {
+            return false;
+        }
+
+        if (this.hasOpenChartOverlay()) {
+            return false;
+        }
+
+        if (this.engine && (this.engine.tool !== 'cursor' || this.engine.drag || this.engine.draft || this.engine.pointerDown || this.engine.editor)) {
+            return false;
+        }
+
+        if (!this.arrowMove) {
+            const selected = this.engine?.selected || null;
+            const panChart = !selected || (!!this.engine?.spaceHeld && this.freeScale);
+            let target = null;
+
+            if (panChart) {
+                if (this.freeScale) {
+                    target = 'chart';
+                }
+            } else if (selected) {
+                target = 'drawing';
+            }
+
+            if (!target) {
+                return false;
+            }
+
+            if (target === 'drawing' && selected?.settings?.locked === true) {
+                event.preventDefault();
+
+                if (!event.repeat) {
+                    this.showDrawToast('Drawing locked hai — arrows se move karne ke liye pehle unlock karo.');
+                }
+
+                return true;
+            }
+
+            this.arrowMove = {
+                target,
+                drawingId: target === 'drawing' ? selected.id : null,
+                keys: new Set(),
+                rafId: null,
+                lastTs: 0,
+                shift: !!event.shiftKey,
+            };
+        }
+
+        const move = this.arrowMove;
+        move.shift = !!event.shiftKey;
+        event.preventDefault();
+
+        const isNewDirection = !move.keys.has(event.key);
+        move.keys.add(event.key);
+
+        if (isNewDirection) {
+            this.applyArrowTap(move, event.key);
+        }
+
+        if (move.rafId === null) {
+            this.scheduleArrowFrame();
+        }
+
+        return true;
+    }
+
+    handleArrowKeyup(event) {
+        if (event.key === 'Shift' && this.arrowMove) {
+            this.arrowMove.shift = false;
+
+            return;
+        }
+
+        if (!ARROW_KEYS.has(event.key)) {
+            return;
+        }
+
+        const move = this.arrowMove;
+
+        if (!move) {
+            return;
+        }
+
+        move.keys.delete(event.key);
+
+        if (move.keys.size === 0) {
+            this.stopArrowMove();
+        }
+    }
+
+    applyArrowTap(move, key) {
+        if (move.target === 'drawing') {
+            const step = DRAWING_KEY_TAP_PX * (move.shift ? DRAWING_KEY_SHIFT_MULTIPLIER : 1);
+            const dx = key === 'ArrowLeft' ? -step : key === 'ArrowRight' ? step : 0;
+            const dy = key === 'ArrowUp' ? -step : key === 'ArrowDown' ? step : 0;
+
+            this.engine?.nudgeSelectedByPixels?.(dx, dy);
+
+            return;
+        }
+
+        const mult = move.shift ? CHART_KEY_SHIFT_MULTIPLIER : 1;
+        const timeFraction = key === 'ArrowLeft' ? -1 : key === 'ArrowRight' ? 1 : 0;
+        const priceFraction = key === 'ArrowUp' ? 1 : key === 'ArrowDown' ? -1 : 0;
+
+        this.panChartByFractions(timeFraction * CHART_KEY_TAP_RATIO * mult, priceFraction * CHART_KEY_TAP_RATIO * mult);
+    }
+
+    scheduleArrowFrame() {
+        const move = this.arrowMove;
+
+        if (!move || move.rafId !== null) {
+            return;
+        }
+
+        move.lastTs = performance.now();
+        move.rafId = window.requestAnimationFrame((now) => this.stepArrowMove(now));
+    }
+
+    stepArrowMove(now) {
+        const move = this.arrowMove;
+
+        if (!move) {
+            return;
+        }
+
+        move.rafId = null;
+
+        if (!this.isArrowMoveValid(move)) {
+            this.stopArrowMove();
+
+            return;
+        }
+
+        const dt = Math.min(0.05, Math.max(0, (now - move.lastTs) / 1000));
+        move.lastTs = now;
+
+        if (dt > 0 && move.keys.size > 0) {
+            const xDir = (move.keys.has('ArrowRight') ? 1 : 0) - (move.keys.has('ArrowLeft') ? 1 : 0);
+            const yDir = (move.keys.has('ArrowDown') ? 1 : 0) - (move.keys.has('ArrowUp') ? 1 : 0);
+            const norm = xDir && yDir ? Math.SQRT1_2 : 1;
+
+            if (move.target === 'drawing') {
+                const speed = DRAWING_KEY_HOLD_PX_PER_SEC * (move.shift ? DRAWING_KEY_SHIFT_MULTIPLIER : 1);
+                this.engine?.nudgeSelectedByPixels?.(xDir * norm * speed * dt, yDir * norm * speed * dt);
+            } else if (xDir || yDir) {
+                const mult = move.shift ? CHART_KEY_SHIFT_MULTIPLIER : 1;
+                const fraction = CHART_KEY_HOLD_RATIO_PER_SEC * mult * dt * norm;
+                this.panChartByFractions(xDir * fraction, -yDir * fraction);
+            }
+        }
+
+        if (this.arrowMove === move && move.keys.size > 0) {
+            move.rafId = window.requestAnimationFrame((ts) => this.stepArrowMove(ts));
+        }
+    }
+
+    isArrowMoveValid(move) {
+        if (this.destroyed || !this.chart || !this.viewportReady || !this.candles?.length || this.hasOpenChartOverlay()) {
+            return false;
+        }
+
+        if (this.isTypingTarget(document.activeElement)) {
+            return false;
+        }
+
+        if (this.engine && (this.engine.tool !== 'cursor' || this.engine.drag || this.engine.draft || this.engine.pointerDown || this.engine.editor)) {
+            return false;
+        }
+
+        if (move.target === 'chart') {
+            return this.freeScale;
+        }
+
+        const drawing = this.engine?.selected;
+
+        return !!drawing && drawing.id === move.drawingId && drawing.settings?.locked !== true;
+    }
+
+    stopArrowMove() {
+        const move = this.arrowMove;
+
+        if (!move) {
+            return;
+        }
+
+        if (move.rafId !== null) {
+            window.cancelAnimationFrame(move.rafId);
+            move.rafId = null;
+        }
+
+        this.arrowMove = null;
+
+        if (move.target === 'drawing') {
+            this.engine?.finishNudge?.();
+        }
+    }
+
+    panChartByFractions(timeFraction, priceFraction) {
+        if (!this.chart || !this.freeScale) {
+            return false;
+        }
+
+        let changed = false;
+
+        if (timeFraction) {
+            const range = this.chart.timeScale().getVisibleLogicalRange();
+
+            if (range && range.to > range.from) {
+                changed = this.shiftVisibleLogicalRange((range.to - range.from) * timeFraction) || changed;
+            }
+        }
+
+        if (priceFraction) {
+            changed = this.shiftVisiblePriceRange(priceFraction) || changed;
+        }
+
+        return changed;
+    }
+
+    shiftVisibleLogicalRange(delta) {
+        const timeScale = this.chart.timeScale();
+        const range = timeScale.getVisibleLogicalRange();
+        const len = this.candles.length;
+
+        if (!range || len === 0 || !Number.isFinite(delta) || delta === 0 || !(range.to > range.from)) {
+            return false;
+        }
+
+        const span = range.to - range.from;
+        let from = range.from + delta;
+        let to = range.to + delta;
+        const rightBlank = Number.isFinite(Number(this.followRightBars)) ? Math.max(0, Number(this.followRightBars)) : DEFAULT_RIGHT_BARS;
+        const maxTo = Math.max(range.to, len - 1 + rightBlank);
+
+        if (to > maxTo) {
+            const shift = maxTo - to;
+            from += shift;
+            to += shift;
+        }
+
+        const minFrom = Math.min(range.from, -(span - 1));
+
+        if (from < minFrom) {
+            const shift = minFrom - from;
+            from += shift;
+            to += shift;
+        }
+
+        if (Math.abs(from - range.from) < 1e-9 && Math.abs(to - range.to) < 1e-9) {
+            return false;
+        }
+
+        this.cancelViewAnimation();
+        timeScale.setVisibleLogicalRange({ from, to });
+
+        return true;
+    }
+
+    loadedPriceBounds() {
+        let min = Infinity;
+        let max = -Infinity;
+
+        for (const candle of this.candles || []) {
+            const low = Number(candle.low);
+            const high = Number(candle.high);
+
+            if (Number.isFinite(low) && low < min) {
+                min = low;
+            }
+
+            if (Number.isFinite(high) && high > max) {
+                max = high;
+            }
+        }
+
+        return Number.isFinite(min) && Number.isFinite(max) && max > min ? { min, max } : null;
+    }
+
+    shiftVisiblePriceRange(fraction) {
+        const priceScale = this.chart.priceScale('right');
+
+        if (!priceScale || priceScale.options().autoScale !== false || !Number.isFinite(fraction) || fraction === 0) {
+            return false;
+        }
+
+        let range = priceScale.getVisibleRange?.();
+
+        if (!range || !Number.isFinite(range.from) || !Number.isFinite(range.to) || range.to <= range.from) {
+            const fallback = this.loadedPriceBounds();
+
+            if (!fallback) {
+                return false;
+            }
+
+            range = { from: fallback.min, to: fallback.max };
+        }
+
+        const span = range.to - range.from;
+
+        if (!(span > 0)) {
+            return false;
+        }
+
+        let from = range.from + fraction * span;
+        let to = range.to + fraction * span;
+        const bounds = this.loadedPriceBounds();
+
+        if (bounds) {
+            const overlap = span * 0.1;
+            const maxFrom = bounds.max - overlap;
+            const minTo = bounds.min + overlap;
+
+            if (from > maxFrom) {
+                const shift = maxFrom - from;
+                from += shift;
+                to += shift;
+            }
+
+            if (to < minTo) {
+                const shift = minTo - to;
+                from += shift;
+                to += shift;
+            }
+        }
+
+        if (!(to > from) || (Math.abs(from - range.from) < 1e-9 && Math.abs(to - range.to) < 1e-9)) {
+            return false;
+        }
+
+        this.cancelViewAnimation();
+        priceScale.setVisibleRange({ from, to });
+        this.updateMascotAvoidance();
+        this.schedulePersistViewport();
+
+        return true;
+    }
+
+    // ---------------------------------------------------------------- keyboard hint chip
+
+    loadKeyHintDismissed() {
+        try {
+            return window.localStorage.getItem(KEY_HINT_STORAGE_KEY) === '1';
+        } catch (error) {
+            return false;
+        }
+    }
+
+    dismissKeyHint() {
+        this.keyHintDismissed = true;
+
+        try {
+            window.localStorage.setItem(KEY_HINT_STORAGE_KEY, '1');
+        } catch (error) {
+            // Storage unavailable — dismissal still applies for this session.
+        }
+
+        this.keyHintContextKey = '';
+        this.hideKeyHint();
+    }
+
+    hideKeyHint() {
+        if (this.keyHintTimer) {
+            clearTimeout(this.keyHintTimer);
+            this.keyHintTimer = null;
+        }
+
+        if (this.keyHintEl) {
+            this.keyHintEl.hidden = true;
+        }
+    }
+
+    syncKeyHint() {
+        if (!this.keyHintEl || !this.keyHintTextEl) {
+            return;
+        }
+
+        if (this.keyHintDismissed || this.destroyed || !this.viewportReady || !this.chart || !this.candles?.length) {
+            this.keyHintContextKey = '';
+            this.hideKeyHint();
+
+            return;
+        }
+
+        const selected = this.engine?.selected || null;
+        const toolBusy = !!this.engine && (this.engine.tool !== 'cursor' || !!this.engine.drag || !!this.engine.draft);
+        let key = '';
+        let text = '';
+
+        if (!toolBusy) {
+            if (selected) {
+                const locked = selected.settings?.locked === true;
+                key = `selected:${selected.id}:${locked ? 'locked' : 'unlocked'}`;
+                text = locked
+                    ? 'Drawing locked · unlock to move with arrows · Esc deselect'
+                    : '← ↑ ↓ → move drawing · Shift ×10 fast · Space + arrows move chart · Esc deselect';
+            } else if (this.freeScale) {
+                key = 'free-chart-pan';
+                text = '← → time pan · ↑ ↓ price pan · hold for smooth move · Shift ×2 fast';
+            }
+        }
+
+        if (!text) {
+            this.keyHintContextKey = '';
+            this.hideKeyHint();
+
+            return;
+        }
+
+        if (key === this.keyHintContextKey) {
+            return;
+        }
+
+        this.keyHintContextKey = key;
+        this.keyHintTextEl.textContent = text;
+        this.keyHintEl.hidden = false;
+
+        if (this.keyHintTimer) {
+            clearTimeout(this.keyHintTimer);
+        }
+
+        this.keyHintTimer = window.setTimeout(() => {
+            this.keyHintTimer = null;
+            this.hideKeyHint();
+        }, 7000);
+    }
+
     // ---------------------------------------------------------------- view controls (jump to latest · Auto / Free mode switch)
 
     initViewControls() {
@@ -8276,6 +8773,8 @@ export class ChartWorkspace {
         if (this.jumpLatestBtn) {
             this.jumpLatestBtn.hidden = !this.scrolledBack;
         }
+
+        this.syncKeyHint();
     }
 
     /**
@@ -11000,6 +11499,9 @@ export class ChartWorkspace {
 
         this.cancelViewAnimation();
         this.endChartPanCursor();
+        this.stopArrowMove();
+        this.hideKeyHint();
+        this.keyHintContextKey = '';
 
         if (this.onChartPanPointerDown) {
             this.canvasEl?.removeEventListener('pointerdown', this.onChartPanPointerDown);
@@ -11009,6 +11511,21 @@ export class ChartWorkspace {
         if (this.onChartPanWindowBlur) {
             window.removeEventListener('blur', this.onChartPanWindowBlur);
             this.onChartPanWindowBlur = null;
+        }
+
+        if (this.onArrowKeyup) {
+            window.removeEventListener('keyup', this.onArrowKeyup);
+            this.onArrowKeyup = null;
+        }
+
+        if (this.onArrowWindowBlur) {
+            window.removeEventListener('blur', this.onArrowWindowBlur);
+            this.onArrowWindowBlur = null;
+        }
+
+        if (this.onKeyHintClose && this.keyHintCloseEl) {
+            this.keyHintCloseEl.removeEventListener('click', this.onKeyHintClose);
+            this.onKeyHintClose = null;
         }
 
         this.drawingAxisLines = [];

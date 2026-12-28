@@ -381,6 +381,12 @@
 
                 <div data-chart-error class="absolute inset-x-3 top-3 z-20 hidden rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-[11px] font-bold text-rose-700 shadow-sm dark:border-rose-500/30 dark:bg-rose-500/10 dark:text-rose-300"></div>
 
+                {{-- Keyboard arrow movement hint (selected drawing / Free mode) — auto-hides after 7s, dismissible --}}
+                <div data-chart-key-hint hidden class="chart-key-hint" role="note" aria-live="polite">
+                    <span data-chart-key-hint-text></span>
+                    <button type="button" data-chart-key-hint-close aria-label="Dismiss keyboard hint" title="Dismiss keyboard hint" class="chart-key-hint__close">&times;</button>
+                </div>
+
                 {{-- Drawing hint (visible while a drawing tool is active) --}}
                 <div data-chart-draw-hint class="pointer-events-none absolute bottom-8 left-2 z-10 hidden items-center rounded-lg bg-slate-900/85 px-2.5 py-1 text-[10px] font-bold text-white shadow-sm backdrop-blur-sm dark:bg-slate-100/90 dark:text-slate-900"></div>
 

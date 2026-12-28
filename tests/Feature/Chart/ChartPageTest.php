@@ -963,4 +963,73 @@ class ChartPageTest extends TestCase
             $this->assertStringContainsString($needle, $css);
         }
     }
+
+    public function test_chart_arrow_keys_move_selected_drawings_and_pan_free_mode_chart(): void
+    {
+        $trader = User::factory()->create(['role' => 'trader']);
+
+        $this->actingAs($trader)
+            ->get('/trader/chart')
+            ->assertOk()
+            ->assertSee('data-chart-key-hint', false)
+            ->assertSee('data-chart-key-hint-text', false)
+            ->assertSee('data-chart-key-hint-close', false);
+
+        $workspace = file_get_contents(resource_path('js/chart/workspace.js'));
+        $engineJs = file_get_contents(resource_path('js/chart/drawings/engine.js'));
+        $css = file_get_contents(resource_path('css/chart.css'));
+
+        foreach ([
+            "KEY_HINT_STORAGE_KEY = 'mijan:chart:key-hint-dismissed'",
+            "ARROW_KEYS = new Set(['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'])",
+            'DRAWING_KEY_TAP_PX = 4',
+            'DRAWING_KEY_HOLD_PX_PER_SEC = 160',
+            'DRAWING_KEY_SHIFT_MULTIPLIER = 10',
+            'CHART_KEY_TAP_RATIO = 0.08',
+            'CHART_KEY_HOLD_RATIO_PER_SEC = 0.5',
+            'CHART_KEY_SHIFT_MULTIPLIER = 2',
+            'handleArrowKeydown(event)',
+            'handleArrowKeyup(event)',
+            'applyArrowTap(move, key)',
+            'stepArrowMove(now)',
+            'isArrowMoveValid(move)',
+            'stopArrowMove()',
+            'panChartByFractions(timeFraction, priceFraction)',
+            'shiftVisibleLogicalRange(delta)',
+            'shiftVisiblePriceRange(fraction)',
+            'syncKeyHint()',
+            'dismissKeyHint()',
+            'loadKeyHintDismissed()',
+            'isTypingTarget(target)',
+            'hasOpenChartOverlay()',
+            'input, textarea, select, [contenteditable="true"], [role="textbox"]',
+            'this.engine?.spaceHeld',
+            'this.engine?.nudgeSelectedByPixels?.(dx, dy)',
+            'this.engine?.finishNudge?.()',
+            'this.freeScale',
+            'move drawing',
+            'time pan',
+        ] as $needle) {
+            $this->assertStringContainsString($needle, $workspace);
+        }
+
+        foreach ([
+            'nudgeSelectedByPixels(dx, dy)',
+            'finishNudge()',
+            'this.nudgeSession = {',
+            "this.pushAction({ type: 'update', id: drawing.id, before: session.before, after });",
+            'this.persistUpdate(drawing);',
+            'isDrawingLocked(drawing)',
+        ] as $needle) {
+            $this->assertStringContainsString($needle, $engineJs);
+        }
+
+        foreach ([
+            '.chart-key-hint {',
+            '.chart-key-hint[hidden]',
+            '.chart-key-hint__close',
+        ] as $needle) {
+            $this->assertStringContainsString($needle, $css);
+        }
+    }
 }
