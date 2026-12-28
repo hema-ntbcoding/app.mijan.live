@@ -124,6 +124,20 @@ class ChartPageTest extends TestCase
         $this->assertStringContainsString("error.status = response.status;", $api);
     }
 
+    public function test_auto_mode_gap_is_maintained_two_way_without_false_scroll_back(): void
+    {
+        $workspace = file_get_contents(resource_path('js/chart/workspace.js'));
+
+        $this->assertStringContainsString('this.followRightBars = DEFAULT_RIGHT_BARS;', $workspace);
+        $this->assertStringContainsString('this.followGuardDepth = 0;', $workspace);
+        $this->assertStringContainsString('applyFollowRange(range) {', $workspace);
+        $this->assertStringContainsString('withFollowGuard(callback) {', $workspace);
+        $this->assertStringContainsString('Math.abs(rightBlank - required) < 0.05', $workspace);
+        $this->assertStringContainsString('this.followRightBars = required;', $workspace);
+        $this->assertStringContainsString('const required = Math.min(this.requiredRightBars(range), anchored);', $workspace);
+        $this->assertStringContainsString('if (this.followGuardDepth === 0) {', $workspace);
+    }
+
     public function test_custom_ticks_and_range_size_builders_are_wired(): void
     {
         $picker = file_get_contents(resource_path('js/chart/timeframe-picker.js'));
