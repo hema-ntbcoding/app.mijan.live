@@ -80,6 +80,8 @@ class ChartPageTest extends TestCase
         $this->assertStringContainsString('Seconds replay · stored 1s candles se banta hai', $workspace);
         $this->assertStringContainsString('liveConfig.poll_ms', $workspace);
         $this->assertStringContainsString('liveConfig.seconds_poll_ms', $workspace);
+        $this->assertStringContainsString('liveConfig.micro_poll_ms', $workspace);
+        $this->assertStringContainsString('micro_live_limit', $workspace);
     }
 
     public function test_custom_ticks_and_range_size_builders_are_wired(): void

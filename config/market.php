@@ -195,6 +195,10 @@ return [
         // updates the forming candle + quote server-side every tick_feed.poll_interval_ms.
         'live_poll_ms' => (int) env('MARKET_CHART_LIVE_POLL_MS', 1000),
         'live_seconds_poll_ms' => (int) env('MARKET_CHART_LIVE_SECONDS_POLL_MS', 500),
+        // Ticks/Range candles are served from an incremental cached tick processor, so they can
+        // poll at sub-second cadence and return a wider tail (multiple bars may close per poll).
+        'micro_poll_ms' => (int) env('MARKET_CHART_MICRO_POLL_MS', 500),
+        'micro_live_limit' => (int) env('MARKET_CHART_MICRO_LIVE_LIMIT', 50),
 
         // Drawing engine guards (Step 9)
         'drawings' => [

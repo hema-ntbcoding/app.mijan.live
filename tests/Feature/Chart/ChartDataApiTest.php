@@ -340,11 +340,15 @@ class ChartDataApiTest extends TestCase
     {
         config()->set('market.chart.live_poll_ms', 900);
         config()->set('market.chart.live_seconds_poll_ms', 400);
+        config()->set('market.chart.micro_poll_ms', 450);
+        config()->set('market.chart.micro_live_limit', 50);
 
         $live = app(ChartDataService::class)->chartConfig($this->trader)['live'];
 
         $this->assertSame(900, $live['poll_ms']);
         $this->assertSame(400, $live['seconds_poll_ms']);
+        $this->assertSame(450, $live['micro_poll_ms']);
+        $this->assertSame(50, $live['micro_live_limit']);
     }
 
     public function test_default_instrument_prefers_a_symbol_with_stored_candles(): void

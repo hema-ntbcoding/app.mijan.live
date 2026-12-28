@@ -91,6 +91,107 @@ class MicroCandleTest extends TestCase
         $this->assertFalse($older['has_more']);
     }
 
+    public function test_live_tick_bars_incrementally_match_full_rebuild(): void
+    {
+        $symbol = $this->gold();
+        $baseMs = CarbonImmutable::parse('2026-12-23 12:00:00', 'UTC')->getTimestamp() * 1000;
+        $first = [];
+
+        for ($i = 0; $i < 12; $i++) {
+            $first[] = 100 + $i * 0.1;
+        }
+
+        $this->storePrices($symbol, $baseMs, $first);
+
+        $live = $this->actingAs($this->trader)->getJson(route('chart.data.live', [
+            'instrument' => 'symbol:'.$symbol->id,
+            'timeframe' => '1m',
+            'limit' => 50,
+            'candle_type' => 'ticks',
+            'candle_size' => 5,
+        ]))->assertOk()
+            ->assertJsonPath('candle_type', 'ticks')
+            ->assertJsonPath('candle_size', 5)
+            ->json();
+
+        $this->assertCount(3, $live['candles']);
+        $this->assertSame(5, (int) $live['candles'][0]['volume']);
+        $this->assertSame(5, (int) $live['candles'][1]['volume']);
+        $this->assertSame(2, (int) $live['candles'][2]['volume']);
+        $this->assertFalse($live['candles'][2]['is_final']);
+
+        $second = [];
+
+        for ($i = 12; $i < 16; $i++) {
+            $second[] = 100 + $i * 0.1;
+        }
+
+        $this->storePrices($symbol, $baseMs + 12 * 250, $second);
+
+        $live = $this->actingAs($this->trader)->getJson(route('chart.data.live', [
+            'instrument' => 'symbol:'.$symbol->id,
+            'timeframe' => '1m',
+            'limit' => 50,
+            'candle_type' => 'ticks',
+            'candle_size' => 5,
+        ]))->assertOk()->json();
+
+        $full = $this->actingAs($this->trader)->getJson(route('chart.data.candles', [
+            'instrument' => 'symbol:'.$symbol->id,
+            'timeframe' => '1m',
+            'limit' => 50,
+            'candle_type' => 'ticks',
+            'candle_size' => 5,
+        ]))->assertOk()->json();
+
+        $this->assertCount(4, $live['candles']);
+        $this->assertSame(5, (int) $live['candles'][2]['volume']);
+        $this->assertTrue($live['candles'][2]['is_final']);
+        $this->assertSame(1, (int) $live['candles'][3]['volume']);
+        $this->assertSame($full['candles'], $live['candles']);
+    }
+
+    public function test_live_range_bars_incrementally_match_full_rebuild(): void
+    {
+        $symbol = $this->gold();
+        $baseMs = CarbonImmutable::parse('2026-12-23 12:00:00', 'UTC')->getTimestamp() * 1000;
+        $this->storePrices($symbol, $baseMs, [100.0, 100.5]);
+
+        $live = $this->actingAs($this->trader)->getJson(route('chart.data.live', [
+            'instrument' => 'symbol:'.$symbol->id,
+            'timeframe' => '1m',
+            'limit' => 50,
+            'candle_type' => 'range',
+            'candle_size' => 1.0,
+        ]))->assertOk()->json();
+
+        $this->assertCount(1, $live['candles']);
+        $this->assertFalse($live['candles'][0]['is_final']);
+
+        $this->storePrices($symbol, $baseMs + 2 * 250, [101.2, 101.0, 100.3, 100.8]);
+
+        $live = $this->actingAs($this->trader)->getJson(route('chart.data.live', [
+            'instrument' => 'symbol:'.$symbol->id,
+            'timeframe' => '1m',
+            'limit' => 50,
+            'candle_type' => 'range',
+            'candle_size' => 1.0,
+        ]))->assertOk()->json();
+
+        $full = $this->actingAs($this->trader)->getJson(route('chart.data.candles', [
+            'instrument' => 'symbol:'.$symbol->id,
+            'timeframe' => '1m',
+            'limit' => 50,
+            'candle_type' => 'range',
+            'candle_size' => 1.0,
+        ]))->assertOk()->json();
+
+        $this->assertCount(2, $live['candles']);
+        $this->assertTrue($live['candles'][0]['is_final']);
+        $this->assertFalse($live['candles'][1]['is_final']);
+        $this->assertSame($full['candles'], $live['candles']);
+    }
+
     public function test_range_bars_close_when_price_range_is_hit_and_support_auto_size(): void
     {
         $symbol = $this->gold();

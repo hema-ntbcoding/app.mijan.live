@@ -128,6 +128,8 @@ class ChartDataService
             'live' => [
                 'poll_ms' => max(250, (int) config('market.chart.live_poll_ms', 1000)),
                 'seconds_poll_ms' => max(250, (int) config('market.chart.live_seconds_poll_ms', 500)),
+                'micro_poll_ms' => max(250, (int) config('market.chart.micro_poll_ms', 500)),
+                'micro_live_limit' => max(2, min(50, (int) config('market.chart.micro_live_limit', 50))),
             ],
             'limits' => [
                 'default' => (int) config('market.candles.default_limit', 300),
@@ -737,7 +739,7 @@ class ChartDataService
         }
 
         if ($candleType !== 'time') {
-            return $this->microCandles($type, $id, $tf, $candleType, $candleSize, $limit, $beforeUtc, $afterUtc, $user);
+            return $this->microCandles($type, $id, $tf, $candleType, $candleSize, $limit, $beforeUtc, $afterUtc, $user, ! $ensureHistory);
         }
 
         if ($tf->isSeconds()) {
@@ -962,6 +964,7 @@ class ChartDataService
         ?CarbonImmutable $beforeUtc,
         ?CarbonImmutable $afterUtc,
         ?User $user,
+        bool $liveOnly = false,
     ): array {
         if ($type !== 'symbol') {
             throw new InvalidArgumentException('Ticks and Range candles are only available for live market symbols.');
@@ -977,14 +980,16 @@ class ChartDataService
             throw new InvalidArgumentException("Unknown or inaccessible instrument [{$type}:{$id}].");
         }
 
-        $result = $this->micro->candles(
-            $symbol,
-            $candleType,
-            $candleSize,
-            $limit,
-            $beforeUtc?->getTimestamp(),
-            $afterUtc?->getTimestamp(),
-        );
+        $result = $liveOnly && ! $beforeUtc && ! $afterUtc
+            ? $this->micro->liveCandles($symbol, $candleType, $candleSize, $limit)
+            : $this->micro->candles(
+                $symbol,
+                $candleType,
+                $candleSize,
+                $limit,
+                $beforeUtc?->getTimestamp(),
+                $afterUtc?->getTimestamp(),
+            );
 
         $quote = MarketQuote::where('symbol_id', $symbol->id)->first();
 

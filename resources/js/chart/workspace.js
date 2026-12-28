@@ -2740,7 +2740,7 @@ export class ChartWorkspace {
         const secondsBaseMs = Math.max(250, Number(liveConfig.seconds_poll_ms) || 500);
 
         if (this.isMicroCandleType()) {
-            return Math.max(baseMs, 4000);
+            return Math.max(250, Number(liveConfig.micro_poll_ms) || 500);
         }
 
         const seconds = this.timeframeSeconds();
@@ -3286,26 +3286,63 @@ export class ChartWorkspace {
         }
 
         const seq = this.requestSeq;
+        const micro = this.isMicroCandleType();
+        const liveLimit = micro
+            ? Math.max(2, Math.min(50, Number(this.config?.live?.micro_live_limit) || 50))
+            : 2;
+        let needsResync = false;
         this.polling = true;
 
         try {
             const payload = await fetchCandles(this.liveUrl, {
                 instrument: this.instrument,
                 timeframe: this.timeframe,
-                limit: 2,
+                limit: liveLimit,
                 candleType: this.candleType,
                 candleSize: this.candleSize,
             });
 
             if (seq === this.requestSeq && !this.destroyed) {
-                this.mergeLiveCandles(payload);
+                if (micro && this.microLiveNeedsResync(payload, liveLimit)) {
+                    needsResync = true;
+                } else {
+                    this.mergeLiveCandles(payload);
+                }
             }
         } catch (error) {
             // Silent: keep the chart interactive and retry on the next tick.
         } finally {
             this.polling = false;
-            this.scheduleLivePoll();
+
+            if (needsResync) {
+                this.loadInitial().catch(() => {});
+            } else {
+                this.scheduleLivePoll();
+            }
         }
+    }
+
+    /**
+     * Tick/range bars are derived from a rolling tail on the server. If a long pause (hidden tab,
+     * scrolled-back pause) produced more bars than one live response carries, or the UTC anchor
+     * rolled over, reload the full micro history instead of leaving a silent gap in the series.
+     */
+    microLiveNeedsResync(payload, liveLimit) {
+        const incoming = payload?.candles || [];
+        const last = this.candles[this.candles.length - 1];
+
+        if (!last || incoming.length === 0) {
+            return false;
+        }
+
+        const first = incoming[0];
+        const incomingLast = incoming[incoming.length - 1];
+
+        if (Number(incomingLast.time) < Number(last.time)) {
+            return true;
+        }
+
+        return incoming.length >= liveLimit && Number(first.time) > Number(last.time);
     }
 
     mergeLiveCandles(payload) {

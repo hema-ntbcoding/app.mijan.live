@@ -296,7 +296,7 @@ class ChartDataController extends Controller
         $data = $request->validate([
             'instrument' => ['required', 'string', 'max:40'],
             'timeframe' => ['required', 'string', 'max:8'],
-            'limit' => ['sometimes', 'nullable', 'integer', 'min:1', 'max:10'],
+            'limit' => ['sometimes', 'nullable', 'integer', 'min:1', 'max:50'],
             'candle_type' => ['sometimes', 'nullable', 'string', 'in:time,ticks,range'],
             'candle_size' => ['sometimes', 'nullable', 'numeric', 'gt:0'],
         ]);
