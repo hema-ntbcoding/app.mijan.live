@@ -821,6 +821,7 @@ class ChartPageTest extends TestCase
             ->assertOk()
             ->assertSee('data-app-header', false)
             ->assertSee('chart-page-pad', false)
+            ->assertSee('chart-page-pad flex h-full min-h-[220px] w-full flex-col p-1 sm:p-1.5', false)
             ->assertSee('padding-left: env(safe-area-inset-left, 0px)', false)
             ->assertSee('padding-right: env(safe-area-inset-right, 0px)', false)
             ->assertSeeInOrder([
@@ -889,6 +890,7 @@ class ChartPageTest extends TestCase
             '.chart-tz-trigger::after',
             '.chart-toolbar-spacer',
             'margin-left: auto',
+            'padding: 0.125rem !important;',
         ];
 
         foreach ($requiredCss as $needle) {

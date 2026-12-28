@@ -62,7 +62,7 @@
 @endphp
 
 <x-page-container padding="none" spacing="none" class="h-full min-h-0">
-    <div class="chart-page-pad flex h-full min-h-[220px] w-full flex-col p-2 sm:p-3">
+    <div class="chart-page-pad flex h-full min-h-[220px] w-full flex-col p-1 sm:p-1.5">
         <div data-chart-workspace
              data-chart-config="{{ json_encode($chartConfig) }}"
              class="chart-workspace relative flex min-h-0 flex-1 flex-col overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-900">

@@ -485,14 +485,14 @@ html.chart-fullscreen-lock body {
     }
 }
 
-/* PWA landscape phones: compact global header + tiny page padding give the chart ~+65px plot height */
+/* PWA landscape phones: compact global header + 2px page padding give the chart maximum plot height */
 @media (max-height: 480px) and (orientation: landscape) {
     .chart-page-active [data-app-header] > div {
         height: 2.75rem;
     }
 
     .chart-page-active .chart-page-pad {
-        padding: 0.25rem !important;
+        padding: 0.125rem !important;
     }
 }
 
