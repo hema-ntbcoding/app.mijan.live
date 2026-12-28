@@ -84,6 +84,19 @@ class ChartPageTest extends TestCase
         $this->assertStringContainsString('micro_live_limit', $workspace);
     }
 
+    public function test_time_axis_projects_future_buckets_beyond_the_latest_candle(): void
+    {
+        $workspace = file_get_contents(resource_path('js/chart/workspace.js'));
+
+        $this->assertStringContainsString('LineSeries', $workspace);
+        $this->assertStringContainsString('this.futureTimeSeries = this.chart.addSeries(LineSeries', $workspace);
+        $this->assertStringContainsString('scheduleFutureTimelineRefresh()', $workspace);
+        $this->assertStringContainsString('futureTimelinePoints(count)', $workspace);
+        $this->assertStringContainsString('this.timeframeCloseAt(anchor)', $workspace);
+        $this->assertStringContainsString('this.scheduleFutureTimelineRefresh();', $workspace);
+        $this->assertStringContainsString('this.futureTimeSeries.setData(points)', $workspace);
+    }
+
     public function test_custom_ticks_and_range_size_builders_are_wired(): void
     {
         $picker = file_get_contents(resource_path('js/chart/timeframe-picker.js'));

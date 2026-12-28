@@ -3,6 +3,7 @@ import {
     ColorType,
     CrosshairMode,
     HistogramSeries,
+    LineSeries,
     LineStyle,
     createChart,
 } from 'lightweight-charts';
@@ -650,6 +651,17 @@ export class ChartWorkspace {
         });
 
         this.chart.priceScale('volume').applyOptions({ scaleMargins: { top: 0.82, bottom: 0 } });
+
+        // Invisible whitespace-only series that projects future bucket timestamps so the bottom
+        // time axis keeps drawing ticks/labels across the right-hand gap after the latest candle.
+        this.futureTimeSeries = this.chart.addSeries(LineSeries, {
+            visible: false,
+            lastValueVisible: false,
+            priceLineVisible: false,
+            crosshairMarkerVisible: false,
+            priceScaleId: 'right',
+        });
+        this.futureTimelineKey = '';
 
         this.updateTimezonePosition();
         this.chart.timeScale().subscribeSizeChange(() => this.updateTimezonePosition());
@@ -3621,7 +3633,97 @@ export class ChartWorkspace {
     applySeriesData() {
         this.candleSeries.setData(this.candles.map((candle) => this.toCandlePoint(candle)));
         this.volumeSeries.setData(this.volumeData());
+        this.scheduleFutureTimelineRefresh();
         window.requestAnimationFrame(() => this.updateTimezonePosition());
+    }
+
+    /**
+     * Lightweight-charts only draws time-axis marks at data points, so the blank area to the right
+     * of the latest candle has no timeline. Project future bucket timestamps into an invisible
+     * whitespace-only series (never into candleSeries, so live candle updates never hit a future
+     * timestamp) for as many slots as the current viewport shows to the right of the last candle.
+     */
+    scheduleFutureTimelineRefresh() {
+        if (this.futureTimelineFrame || this.destroyed) {
+            return;
+        }
+
+        this.futureTimelineFrame = window.requestAnimationFrame(() => {
+            this.futureTimelineFrame = null;
+            this.refreshFutureTimeline();
+        });
+    }
+
+    futureTimelinePoints(count) {
+        const len = this.candles.length;
+        const last = this.candles[len - 1];
+        const lastTime = Number(last?.time);
+
+        if (!Number.isFinite(lastTime)) {
+            return [];
+        }
+
+        const micro = this.isMicroCandleType();
+        let microStep = 1;
+
+        if (micro) {
+            for (let i = len - 2; i >= Math.max(0, len - 4); i--) {
+                const diff = Number(this.candles[i + 1].time) - Number(this.candles[i].time);
+
+                if (diff > 0) {
+                    microStep = Math.max(1, Math.round(diff));
+
+                    break;
+                }
+            }
+        }
+
+        const points = [];
+        let anchor = lastTime;
+
+        for (let i = 0; i < count; i++) {
+            anchor = micro ? anchor + microStep : this.timeframeCloseAt(anchor);
+
+            if (!Number.isFinite(anchor) || anchor <= lastTime) {
+                break;
+            }
+
+            points.push({ time: anchor });
+        }
+
+        return points;
+    }
+
+    refreshFutureTimeline() {
+        if (!this.chart || !this.futureTimeSeries || this.candles.length === 0) {
+            if (this.futureTimeSeries && this.futureTimelineKey !== '') {
+                this.futureTimelineKey = '';
+                this.futureTimeSeries.setData([]);
+            }
+
+            return;
+        }
+
+        const len = this.candles.length;
+        const last = this.candles[len - 1];
+        const timeScale = this.chart.timeScale();
+        const range = timeScale.getVisibleLogicalRange();
+        const edge = range && Number.isFinite(range.to) ? range.to : len - 1 + DEFAULT_RIGHT_BARS;
+        const slots = Math.min(300, Math.max(DEFAULT_RIGHT_BARS, Math.ceil(edge - (len - 1)) + 2));
+        const key = `${last.time}|${this.instrument}|${this.timeframe}|${this.candleType}|${this.candleSize}|${slots}`;
+
+        if (key === this.futureTimelineKey) {
+            return;
+        }
+
+        const points = this.futureTimelinePoints(slots);
+
+        if (points.length === 0) {
+            return;
+        }
+
+        this.futureTimelineKey = key;
+        this.futureTimeSeries.setData(points);
     }
 
     // ---------------------------------------------------------------- quote, price lines, legend
@@ -7625,6 +7727,7 @@ export class ChartWorkspace {
         }
 
         this.setScrolledBack(!this.isAtRightEdge(range));
+        this.scheduleFutureTimelineRefresh();
         this.schedulePersistViewport();
     }
 
@@ -10006,6 +10109,11 @@ export class ChartWorkspace {
     destroy() {
         this.destroyed = true;
 
+        if (this.futureTimelineFrame) {
+            window.cancelAnimationFrame(this.futureTimelineFrame);
+            this.futureTimelineFrame = null;
+        }
+
         if (this.axisLabelFrame !== null) {
             window.cancelAnimationFrame(this.axisLabelFrame);
             this.axisLabelFrame = null;
@@ -10168,5 +10276,6 @@ export class ChartWorkspace {
 
         this.chart?.remove();
         this.quoteLayer = null;
+        this.futureTimeSeries = null;
     }
 }
