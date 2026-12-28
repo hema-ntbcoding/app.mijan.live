@@ -106,11 +106,6 @@
                         <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20v-6M9 20V9M14 20v-8M19 20V5" /><path d="M3 20h18" /></svg>
                     </button>
 
-                    <button type="button" data-chart-range-tool-toggle data-chart-toolbar-item aria-pressed="false" aria-label="Range measure mode" title="Range measure mode — drag on chart to measure"
-                            class="chart-range-toggle flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-lg border border-slate-200 text-slate-500 transition hover:bg-slate-100 hover:text-slate-800 dark:border-slate-700 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-100">
-                        <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="6.5" width="16" height="11" rx="1.5" /><path d="M8 10l-2 2 2 2M16 10l2 2-2 2" /></svg>
-                    </button>
-
                     <button type="button" data-chart-canvas-settings-toggle data-chart-toolbar-item aria-haspopup="dialog" aria-label="Open canvas settings" title="Canvas settings"
                             class="flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-lg border border-slate-200 text-slate-500 transition hover:bg-slate-100 hover:text-slate-800 dark:border-slate-700 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-100">
                         <x-heroicon-o-adjustments-horizontal class="h-4 w-4" />
@@ -136,7 +131,7 @@
                     <span data-chart-fs-collapse class="hidden items-center"><x-heroicon-o-arrows-pointing-in class="h-4 w-4" /></span>
                 </button>
 
-                <button type="button" data-chart-more-toggle data-chart-toolbar-item aria-haspopup="dialog" aria-expanded="false" aria-controls="chart-more-tools-popup" aria-label="More chart tools" title="More chart tools — drawings list, volume, range measure, canvas settings"
+                <button type="button" data-chart-more-toggle data-chart-toolbar-item aria-haspopup="dialog" aria-expanded="false" aria-controls="chart-more-tools-popup" aria-label="More chart tools" title="More chart tools — drawings list, volume, canvas settings"
                         class="chart-mobile-only chart-toolbar-icon-btn h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-lg border border-slate-200 text-slate-500 transition hover:bg-slate-100 hover:text-slate-800 dark:border-slate-700 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-100">
                     <svg class="h-4 w-4" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.7" /><circle cx="12" cy="12" r="1.7" /><circle cx="19" cy="12" r="1.7" /></svg>
                 </button>
@@ -196,8 +191,6 @@
             {{-- Chart canvas --}}
             <div class="relative min-h-0 flex-1">
                 <div data-chart-canvas class="absolute inset-0"></div>
-
-                <div data-chart-range-hint class="pointer-events-none absolute top-2 left-1/2 z-20 hidden -translate-x-1/2 rounded-full border border-blue-200/80 bg-white/95 px-2.5 py-1 text-[10px] font-bold whitespace-nowrap text-blue-700 shadow-sm backdrop-blur-sm dark:border-blue-500/30 dark:bg-slate-900/95 dark:text-blue-300">Range mode · drag on chart to measure</div>
 
                 {{-- Replay control widget: draggable + resizable, default bottom-center near thumb --}}
                 <div data-chart-replay-bar class="chart-replay-widget hidden" role="group" aria-label="Replay controls">
@@ -1679,7 +1672,7 @@
                             </span>
                             <div class="min-w-0 flex-1">
                                 <h3 class="truncate text-sm font-black tracking-tight text-slate-800 dark:text-white">Chart tools</h3>
-                                <p class="mt-0.5 truncate text-[10px] font-bold tracking-wide text-slate-400 uppercase dark:text-slate-500">Drawings · volume · range · settings</p>
+                                <p class="mt-0.5 truncate text-[10px] font-bold tracking-wide text-slate-400 uppercase dark:text-slate-500">Drawings · volume · settings</p>
                             </div>
                             <button type="button" @click="$store.popup.close('chart-more-tools')" aria-label="Close chart tools"
                                     class="flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-full text-slate-400 transition hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200">
@@ -1698,17 +1691,6 @@
                                 <span class="block text-[10px] font-medium text-slate-400 dark:text-slate-500">Show or hide the volume histogram</span>
                             </span>
                             <span data-chart-more-state="volume" class="chart-sheet-state">On</span>
-                        </button>
-
-                        <button type="button" data-chart-more-action="range" class="chart-sheet-row" aria-pressed="false">
-                            <span class="chart-sheet-row__icon bg-teal-500/10 text-teal-600 dark:bg-teal-500/15 dark:text-teal-400">
-                                <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="6.5" width="16" height="11" rx="1.5" /><path d="M8 10l-2 2 2 2M16 10l2 2-2 2" /></svg>
-                            </span>
-                            <span class="min-w-0 flex-1 text-left">
-                                <span class="block text-[12px] font-bold text-slate-700 dark:text-slate-200">Range measure</span>
-                                <span class="block text-[10px] font-medium text-slate-400 dark:text-slate-500">Drag on the chart to measure price &amp; bars</span>
-                            </span>
-                            <span data-chart-more-state="range" class="chart-sheet-state">Off</span>
                         </button>
 
                         <button type="button" data-chart-more-action="drawings" class="chart-sheet-row">

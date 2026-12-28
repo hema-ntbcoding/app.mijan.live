@@ -1119,9 +1119,10 @@ class AiChatTest extends TestCase
         $this->assertSame(['classic', 'mint', 'ocean', 'violet'], $canvas['preset']['enum']);
 
         $view = $definitions['set_chart_view']['function']['parameters']['properties'];
-        foreach (['mode', 'jump_to_latest', 'show_volume', 'show_ohlc_legend', 'measure_mode', 'fullscreen'] as $field) {
+        foreach (['mode', 'jump_to_latest', 'show_volume', 'show_ohlc_legend', 'fullscreen'] as $field) {
             $this->assertArrayHasKey($field, $view);
         }
+        $this->assertArrayNotHasKey('measure_mode', $view);
 
         $instrument = $definitions['set_instrument']['function']['parameters']['properties'];
         $this->assertArrayHasKey('source', $instrument);
@@ -1141,7 +1142,7 @@ class AiChatTest extends TestCase
         $guide = AiToolCatalog::systemGuide();
         $this->assertStringContainsString('set_candle_type', $guide);
         $this->assertStringContainsString('configure_canvas', $guide);
-        $this->assertStringContainsString('measure_mode', $guide);
+        $this->assertStringNotContainsString('measure_mode', $guide);
         $this->assertStringContainsString('fullscreen', $guide);
         $this->assertStringContainsString('candle_type_details', $guide);
 

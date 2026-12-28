@@ -504,9 +504,9 @@ class ChartPageTest extends TestCase
             ->assertSee('data-chart-prop-text-align="right"', false)
             ->assertSee('data-chart-canvas-settings', false)
             ->assertSee('data-chart-canvas-settings-toggle', false)
-            ->assertSee('data-chart-range-tool-toggle', false)
-            ->assertSee('aria-label="Range measure mode"', false)
-            ->assertSee('data-chart-range-hint', false)
+            ->assertDontSee('data-chart-range-tool-toggle', false)
+            ->assertDontSee('aria-label="Range measure mode"', false)
+            ->assertDontSee('data-chart-range-hint', false)
             ->assertSee('data-chart-levels-toggle', false)
             ->assertSee('aria-label="Levels indicator"', false)
             ->assertSee('data-chart-levels-panel', false)
@@ -832,7 +832,7 @@ class ChartPageTest extends TestCase
             ->assertSee('data-chart-indicators-open="blocks"', false)
             ->assertSee('data-chart-more-tools', false)
             ->assertSee('data-chart-more-action="volume"', false)
-            ->assertSee('data-chart-more-action="range"', false)
+            ->assertDontSee('data-chart-more-action="range"', false)
             ->assertSee('data-chart-more-action="drawings"', false)
             ->assertSee('data-chart-more-action="canvas-settings"', false)
             ->assertSee('data-chart-canvas-setting="showLegend"', false)
@@ -882,5 +882,40 @@ class ChartPageTest extends TestCase
         foreach ($requiredCss as $needle) {
             $this->assertStringContainsString($needle, $css);
         }
+    }
+
+    public function test_chart_removes_temporary_range_measure_mode_but_keeps_price_range_tool(): void
+    {
+        $trader = User::factory()->create(['role' => 'trader']);
+
+        $this->actingAs($trader)
+            ->get('/trader/chart')
+            ->assertOk()
+            ->assertSee('data-chart-tool="price_range"', false)
+            ->assertSee('aria-label="Price range measure"', false)
+            ->assertDontSee('data-chart-range-tool-toggle', false)
+            ->assertDontSee('data-chart-range-hint', false)
+            ->assertDontSee('data-chart-more-action="range"', false)
+            ->assertDontSee('Range measure mode', false)
+            ->assertDontSee('Range mode · drag on chart to measure', false);
+
+        $workspace = file_get_contents(resource_path('js/chart/workspace.js'));
+        $engineJs = file_get_contents(resource_path('js/chart/drawings/engine.js'));
+        $css = file_get_contents(resource_path('css/chart.css'));
+        $aiCatalog = file_get_contents(app_path('Services/Ai/AiToolCatalog.php'));
+
+        foreach (['data-chart-range-tool-toggle', 'setRangeMode', 'syncRangeMode', 'rangeModeBtn', 'measure_mode'] as $needle) {
+            $this->assertStringNotContainsString($needle, $workspace);
+        }
+
+        foreach (['setRangeMode', 'rangeMode', 'measureDrag', 'beginRangeSelection', 'cancelMeasure', 'MEASURE_DRAG_THRESHOLD'] as $needle) {
+            $this->assertStringNotContainsString($needle, $engineJs);
+        }
+
+        $this->assertStringContainsString("'price_range'", $engineJs);
+        $this->assertStringNotContainsString('.chart-range-toggle', $css);
+        $this->assertStringNotContainsString('.is-range-mode', $css);
+        $this->assertStringNotContainsString('measure_mode', $aiCatalog);
+        $this->assertStringNotContainsString('Range measure mode', $aiCatalog);
     }
 }

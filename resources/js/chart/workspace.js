@@ -190,9 +190,6 @@ export class ChartWorkspace {
         this.errorEl = root.querySelector('[data-chart-error]');
         this.fsButton = root.querySelector('[data-chart-fullscreen]');
         this.canvasSettingsBtn = root.querySelector('[data-chart-canvas-settings-toggle]');
-        this.rangeModeBtn = root.querySelector('[data-chart-range-tool-toggle]');
-        this.rangeHintEl = root.querySelector('[data-chart-range-hint]');
-        this.rangeMode = false;
         this.levelsToggleBtn = root.querySelector('[data-chart-levels-toggle]');
         this.levelsEnabledEl = root.querySelector('[data-chart-levels-enabled]');
         this.levelsMarkInputs = Array.from(root.querySelectorAll('[data-chart-levels-mark]'));
@@ -1127,9 +1124,7 @@ export class ChartWorkspace {
         store.close(MOBILE_MORE_POPUP);
         this.moreToggleBtn?.setAttribute('aria-expanded', 'false');
 
-        if (action === 'range') {
-            this.engine?.setRangeMode(!this.engine?.rangeMode);
-        } else if (action === 'drawings') {
+        if (action === 'drawings') {
             window.requestAnimationFrame(() => this.drawingsToggleBtn?.click());
         } else if (action === 'canvas-settings') {
             window.requestAnimationFrame(() => this.openCanvasSettings());
@@ -1183,11 +1178,8 @@ export class ChartWorkspace {
 
         const volumeRow = this.moreToolsEl.querySelector('[data-chart-more-action="volume"]');
         const volumeState = this.moreToolsEl.querySelector('[data-chart-more-state="volume"]');
-        const rangeRow = this.moreToolsEl.querySelector('[data-chart-more-action="range"]');
-        const rangeState = this.moreToolsEl.querySelector('[data-chart-more-state="range"]');
         const countEl = this.moreToolsEl.querySelector('[data-chart-more-drawings-count]');
         const volumeOn = this.volumeVisible !== false;
-        const rangeOn = !!this.engine?.rangeMode;
 
         if (volumeRow) {
             volumeRow.setAttribute('aria-pressed', volumeOn ? 'true' : 'false');
@@ -1196,15 +1188,6 @@ export class ChartWorkspace {
 
         if (volumeState) {
             volumeState.textContent = volumeOn ? 'On' : 'Off';
-        }
-
-        if (rangeRow) {
-            rangeRow.setAttribute('aria-pressed', rangeOn ? 'true' : 'false');
-            rangeRow.classList.toggle('is-active', rangeOn);
-        }
-
-        if (rangeState) {
-            rangeState.textContent = rangeOn ? 'On' : 'Off';
         }
 
         if (countEl) {
@@ -1654,7 +1637,6 @@ export class ChartWorkspace {
             viewMode: this.viewMode,
             volumeVisible: !!this.volumeVisible,
             legendVisible: !!this.legendVisible,
-            measureMode: !!this.engine?.rangeMode,
             fullscreen: this.isFullscreenActive(),
             specialFeatures: this.specialFeatures,
             availableTimeframes: Array.isArray(this.config.timeframes) ? [...this.config.timeframes] : [],
@@ -1789,8 +1771,6 @@ export class ChartWorkspace {
             volume_visible: !!this.volumeVisible,
             legend_visible: !!this.legendVisible,
             scrolled_back: !!this.scrolledBack,
-            measure_mode: !!this.engine?.rangeMode,
-            measure_pinned: !!this.engine?.measureDrag?.pinned,
             fullscreen: this.isFullscreenActive(),
         };
     }
@@ -2428,10 +2408,6 @@ export class ChartWorkspace {
             throw new Error('show_ohlc_legend must be boolean.');
         }
 
-        if (source.measure_mode !== undefined && typeof source.measure_mode !== 'boolean') {
-            throw new Error('measure_mode must be boolean.');
-        }
-
         if (source.fullscreen !== undefined && typeof source.fullscreen !== 'boolean') {
             throw new Error('fullscreen must be boolean.');
         }
@@ -2453,14 +2429,6 @@ export class ChartWorkspace {
 
         if (typeof source.show_ohlc_legend === 'boolean' && this.legendVisible !== source.show_ohlc_legend) {
             this.toggleLegend();
-        }
-
-        if (typeof source.measure_mode === 'boolean') {
-            if (!this.engine) {
-                throw new Error('Drawing engine is not ready.');
-            }
-
-            this.engine.setRangeMode(source.measure_mode);
         }
 
         if (typeof source.fullscreen === 'boolean') {
@@ -3182,7 +3150,6 @@ export class ChartWorkspace {
     bindEvents() {
         this.fsButton?.addEventListener('click', () => this.toggleFullscreen());
         this.canvasSettingsBtn?.addEventListener('click', () => this.openCanvasSettings());
-        this.rangeModeBtn?.addEventListener('click', () => this.engine?.setRangeMode(!this.engine.rangeMode));
         this.volumeToggleBtn?.addEventListener('click', () => this.toggleVolume());
         this.legendToggleBtn?.addEventListener('click', () => this.toggleLegend());
         this.toolbarPrevBtn?.addEventListener('click', () => this.stepToolbar(-1));
@@ -4768,7 +4735,6 @@ export class ChartWorkspace {
             notify: (message) => this.showDrawToast(message),
             onChange: (state) => this.syncDrawingToolbar(state),
             setChartInteraction: (enabled) => this.setChartInteraction(enabled),
-            onRangeModeChange: (active, pinned) => this.syncRangeMode(active, pinned),
             openProperties: () => this.openDrawingProperties(),
             openCanvasSettings: (point) => this.openCanvasSettings(point),
             setQuickEditAnchor: (rect) => this.positionQuickEdit(rect),
@@ -7566,26 +7532,6 @@ export class ChartWorkspace {
             ? computeBlockZones(this.candles, 1000)
             : [];
         this.applyBlocksToChart();
-    }
-
-    syncRangeMode(active, pinned = false) {
-        this.rangeMode = !!active;
-        this.root.classList.toggle('is-range-mode', this.rangeMode);
-
-        if (this.rangeModeBtn) {
-            this.rangeModeBtn.setAttribute('aria-pressed', this.rangeMode ? 'true' : 'false');
-            this.rangeModeBtn.classList.toggle('is-active', this.rangeMode);
-            this.rangeModeBtn.title = this.rangeMode
-                ? 'Range measure mode on — drag on chart, click outside to clear'
-                : 'Range measure mode — drag on chart to measure';
-        }
-
-        this.syncMoreToolsSheet();
-
-        if (this.rangeHintEl) {
-            this.rangeHintEl.classList.toggle('hidden', !this.rangeMode);
-            this.rangeHintEl.textContent = pinned ? 'Range selected · click outside to clear' : 'Range mode · drag on chart to measure';
-        }
     }
 
     bindDrawingToolbar() {
