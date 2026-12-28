@@ -38,6 +38,7 @@ const VOLUME_STORAGE_KEY = 'mijan:chart:volume';
 const LEGEND_STORAGE_KEY = 'mijan:chart:legend';
 const VIEW_MODE_STORAGE_KEY = 'mijan:chart:view-mode';
 const VIEWPORT_STORAGE_KEY = 'mijan:chart:viewport';
+const SELECTION_STORAGE_KEY = 'mijan:chart:selection';
 const FAVORITES_STORAGE_KEY = 'mijan:chart:favorites';
 const CANVAS_SETTINGS_STORAGE_KEY = 'mijan:chart:canvas-settings';
 const CANVAS_SETTINGS_POPUP = 'chart-canvas-settings';
@@ -380,6 +381,7 @@ export class ChartWorkspace {
         this.countdown = null;
         this.countdownBucket = null;
         this.serverClockOffsetMs = 0;
+        this.rangeSelectionFallbackTried = false;
         this.zeroPolledKey = null;
         this.viewAnimFrame = null;
         this.seriesPriceLineVisible = true;
@@ -763,6 +765,94 @@ export class ChartWorkspace {
             onSelect: (token) => this.selectTimeframe(token),
             onCandleTypeSelect: (type, size) => this.selectCandleType(type, size),
         });
+
+        this.restoreChartSelection();
+    }
+
+    readChartSelection() {
+        try {
+            const raw = JSON.parse(window.localStorage.getItem(SELECTION_STORAGE_KEY) || 'null');
+
+            return raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : null;
+        } catch (error) {
+            return null;
+        }
+    }
+
+    persistChartSelection() {
+        try {
+            const isMicro = this.isMicroCandleType();
+            const size = Number(this.candleSize);
+
+            window.localStorage.setItem(SELECTION_STORAGE_KEY, JSON.stringify({
+                v: 1,
+                instrument: this.instrument,
+                timeframe: this.timeframeToken || this.timeframe || '1m',
+                candle_type: ['time', 'ticks', 'range'].includes(this.candleType) ? this.candleType : 'time',
+                candle_size: isMicro && Number.isFinite(size) && size > 0 ? size : null,
+            }));
+        } catch (error) {
+            // Storage unavailable — selection falls back to the config default on refresh.
+        }
+    }
+
+    /**
+     * Restores the chart's last selected timeframe / candle mode after a page refresh.
+     * Tokens are re-validated through the picker config (so disabled/limited custom sizes
+     * fall back safely). Instrument-bound Range sizes are only restored when the saved
+     * instrument still matches the current instrument; otherwise the saved time timeframe
+     * is kept and the chart opens in normal time mode.
+     */
+    restoreChartSelection() {
+        const saved = this.readChartSelection();
+
+        if (!saved || !this.timeframePicker) {
+            return;
+        }
+
+        let token = null;
+
+        try {
+            if (typeof saved.timeframe === 'string' && saved.timeframe.trim() !== '') {
+                token = this.timeframePicker.resolveToken(saved.timeframe.trim());
+            }
+        } catch (error) {
+            token = null;
+        }
+
+        if (!token) {
+            return;
+        }
+
+        this.timeframe = token;
+        this.timeframeToken = token;
+
+        const type = String(saved.candle_type || 'time');
+        const picker = this.timeframePicker;
+
+        if (type === 'ticks' && picker.candleTypesConfig.ticks.enabled) {
+            let size = Math.round(Number(saved.candle_size));
+
+            if (!picker.isValidTicksValue(size)) {
+                size = Math.round(Number(picker.candleTypesConfig.ticks.default));
+            }
+
+            if (picker.isValidTicksValue(size)) {
+                this.candleType = 'ticks';
+                this.candleSize = size;
+            }
+
+            return;
+        }
+
+        if (type === 'range' && picker.candleTypesConfig.range.enabled && String(saved.instrument || '') === String(this.instrument || '')) {
+            const size = Number(saved.candle_size);
+
+            if (Number.isFinite(size) && size > 0) {
+                this.candleType = 'range';
+                this.candleSize = size;
+            }
+        }
     }
 
     isMicroCandleType() {
@@ -799,6 +889,7 @@ export class ChartWorkspace {
             this.candleType = 'time';
             this.candleSize = null;
             this.syncToolbar();
+            this.persistChartSelection();
 
             if (this.replayState.active) {
                 return this.exitReplay();
@@ -829,6 +920,7 @@ export class ChartWorkspace {
         this.candleType = nextType;
         this.candleSize = nextSize;
         this.syncToolbar();
+        this.persistChartSelection();
 
         if (this.replayState.active) {
             return this.exitReplay();
@@ -855,6 +947,7 @@ export class ChartWorkspace {
         this.timeframe = next;
         this.timeframeToken = next;
         this.syncToolbar();
+        this.persistChartSelection();
 
         if (this.replayState.active && this.instrument) {
             if (replayWasMicro) {
@@ -2857,6 +2950,8 @@ export class ChartWorkspace {
             }
 
             this.timeframeToken = this.timeframe;
+            this.rangeSelectionFallbackTried = false;
+            this.persistChartSelection();
             this.restorePending = this.restoreViewport();
             this.setScrolledBack(false);
 
@@ -2893,6 +2988,21 @@ export class ChartWorkspace {
         } catch (error) {
             if (error.name === 'AbortError' || seq !== this.requestSeq) {
                 return;
+            }
+
+            // A restored (or instrument-switched) Range size can fall outside the symbol's current
+            // allowed band after price moves; retry once with the auto range size instead of a blank chart.
+            if (
+                this.candleType === 'range'
+                && this.candleSize !== null
+                && !this.rangeSelectionFallbackTried
+                && String(error.message || '').toLowerCase().includes('range size')
+            ) {
+                this.rangeSelectionFallbackTried = true;
+                this.candleSize = null;
+                this.syncToolbar();
+
+                return this.loadInitial();
             }
 
             this.candles = [];

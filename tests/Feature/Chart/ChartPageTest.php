@@ -97,6 +97,18 @@ class ChartPageTest extends TestCase
         $this->assertStringContainsString('this.futureTimeSeries.setData(points)', $workspace);
     }
 
+    public function test_chart_selection_is_persisted_across_page_refresh(): void
+    {
+        $workspace = file_get_contents(resource_path('js/chart/workspace.js'));
+
+        $this->assertStringContainsString("SELECTION_STORAGE_KEY = 'mijan:chart:selection'", $workspace);
+        $this->assertStringContainsString('this.restoreChartSelection();', $workspace);
+        $this->assertStringContainsString('this.persistChartSelection();', $workspace);
+        $this->assertStringContainsString('this.timeframePicker.resolveToken(saved.timeframe.trim())', $workspace);
+        $this->assertStringContainsString("String(saved.instrument || '') === String(this.instrument || '')", $workspace);
+        $this->assertStringContainsString('this.rangeSelectionFallbackTried = true;', $workspace);
+    }
+
     public function test_custom_ticks_and_range_size_builders_are_wired(): void
     {
         $picker = file_get_contents(resource_path('js/chart/timeframe-picker.js'));
