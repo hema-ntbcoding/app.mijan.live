@@ -1039,7 +1039,9 @@ class ChartPageTest extends TestCase
         $blade = file_get_contents(resource_path('views/livewire/common/chart/chart-page.blade.php'));
 
         $this->assertMatchesRegularExpression('/\.chart-replay-widget__top\s*\{[^}]*flex-wrap:\s*wrap;[^}]*row-gap:\s*0\.18em;[^}]*\}/', $css);
-        $this->assertMatchesRegularExpression('/\.chart-replay-widget__time\s*\{[^}]*order:\s*1;[^}]*flex:\s*1 1 100%;[^}]*white-space:\s*normal;[^}]*overflow-wrap:\s*anywhere;[^}]*\}/', $css);
+        $this->assertMatchesRegularExpression('/\.chart-replay-widget__time\s*\{[^}]*order:\s*1;[^}]*display:\s*flex;[^}]*flex:\s*1 1 100%;[^}]*align-items:\s*center;[^}]*justify-content:\s*center;[^}]*text-align:\s*center;[^}]*white-space:\s*normal;[^}]*overflow-wrap:\s*anywhere;[^}]*\}/', $css);
+        $this->assertMatchesRegularExpression('/\.chart-replay-widget__time::before\s*\{[^}]*background-color:\s*#d97706;[^}]*mask:\s*url\("data:image\/svg\+xml,[^"]*"\) center \/ contain no-repeat;[^}]*\}/', $css);
+        $this->assertMatchesRegularExpression('/\.dark \.chart-replay-widget__time::before\s*\{[^}]*background-color:\s*#fbbf24;[^}]*\}/', $css);
         $this->assertMatchesRegularExpression('/\.chart-replay-widget__icon-btn\s*\{[^}]*margin-left:\s*auto;[^}]*\}/', $css);
         $this->assertMatchesRegularExpression('/\.chart-replay-widget__controls\s*\{[^}]*flex-wrap:\s*wrap;[^}]*\}/', $css);
 

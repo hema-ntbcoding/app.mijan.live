@@ -4160,24 +4160,45 @@ html[data-draw-dock-collapsed] [data-chart-dock-expand-icon] {
     box-shadow: 0 0 0 0.22em rgb(245 158 11 / 0.16);
 }
 
-/* Full-height timestamp gets its own line under the badge so it is never truncated. */
+/* Full-height timestamp gets its own line under the badge, centered like a readout so it is never truncated. */
 .chart-replay-widget__time {
     order: 1;
+    display: flex;
     flex: 1 1 100%;
+    align-items: center;
+    justify-content: center;
+    gap: 0.42em;
     min-width: 0;
-    padding: 0.08em 0.15em 0;
+    padding: 0.1em 0.15em 0;
     color: #475569;
     font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
     font-size: 0.9em;
     font-weight: 700;
-    letter-spacing: -0.01em;
+    letter-spacing: 0.01em;
     line-height: 1.25;
+    text-align: center;
     white-space: normal;
     overflow-wrap: anywhere;
 }
 
+.chart-replay-widget__time::before {
+    content: '';
+    flex: none;
+    width: 1em;
+    height: 1em;
+    background-color: #d97706;
+    opacity: 0.9;
+    -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='9'/%3E%3Cpath d='M12 7v5l3 2'/%3E%3C/svg%3E") center / contain no-repeat;
+    mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='9'/%3E%3Cpath d='M12 7v5l3 2'/%3E%3C/svg%3E") center / contain no-repeat;
+}
+
 .dark .chart-replay-widget__time {
     color: #94a3b8;
+}
+
+.dark .chart-replay-widget__time::before {
+    background-color: #fbbf24;
+    opacity: 0.85;
 }
 
 .chart-replay-widget__icon-btn {
