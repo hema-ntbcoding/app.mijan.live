@@ -1023,6 +1023,11 @@ class ChartPageTest extends TestCase
         }
 
         $this->assertStringContainsString("@import './chart-quick-ring.css';", $appCss);
+        $this->assertStringNotContainsString('rgba(16, 185, 129, 0.55)', $css);
+        $this->assertStringContainsString(
+            ".chart-quick-ring.is-open .chart-quick-ring__hub:hover,\n.chart-quick-ring.is-open .chart-quick-ring__hub:focus-visible,\n.chart-quick-ring.is-open .chart-quick-ring__hub:active {\n    outline: none;\n}",
+            $css
+        );
     }
 
     public function test_trend_line_toolbar_uses_clean_diagonal_trendline_icon(): void
