@@ -256,6 +256,13 @@ return [
             'redirect_uri' => env('FYERS_REDIRECT_URI', 'https://trade.fyers.in/api-login/redirect-uri/index.html'),
             'timeout' => (int) env('MARKET_HTTP_TIMEOUT', 15),
             'retries' => (int) env('MARKET_HTTP_RETRIES', 2),
+            // Fyers Standard plan allows 50 requests/minute per app. Keep a local sliding-window
+            // budget below it so chart polling + backfills can never trigger Fyers' rate limit.
+            'max_requests_per_minute' => (int) env('FYERS_MAX_REQUESTS_PER_MINUTE', 40),
+            // Live quote/candle refresh cadence for Fyers charts (global on-demand default is 4s).
+            'live_refresh_seconds' => (int) env('FYERS_LIVE_REFRESH', 8),
+            // How long to stay quiet after Fyers answers with a per-minute / plan limit error.
+            'rate_limit_cooldown_seconds' => (int) env('FYERS_RATE_LIMIT_COOLDOWN', 60),
             'segments' => [
                 'NSE_CM' => 'https://public.fyers.in/sym_details/NSE_CM_sym_master.json',
                 'NSE_FO' => 'https://public.fyers.in/sym_details/NSE_FO_sym_master.json',

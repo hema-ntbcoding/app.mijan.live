@@ -15,6 +15,7 @@ use App\Services\MarketData\FyersSymbolSyncService;
 use App\Services\MarketData\Providers\FyersProvider;
 use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 use Tests\TestCase;
 
@@ -299,6 +300,154 @@ class FyersIntegrationTest extends TestCase
         $this->assertSame(2, $results['NSE_FO']['count']);
         $this->assertDatabaseHas('symbols', ['code' => 'NSE:NIFTY26DEC25200CE', 'market_type' => 'options']);
         $this->assertDatabaseHas('symbols', ['code' => 'NSE:NIFTY26DECFUT', 'market_type' => 'futures']);
+    }
+
+    private function fyersEquitySymbol(): Symbol
+    {
+        $source = DataSource::create(['code' => 'fyers', 'name' => 'Fyers', 'type' => 'broker', 'is_active' => true]);
+
+        return Symbol::create([
+            'data_source_id' => $source->id,
+            'code' => 'NSE:SBIN-EQ',
+            'provider_symbol' => 'NSE:SBIN-EQ',
+            'name' => 'State Bank of India',
+            'market_type' => MarketType::Equity,
+            'digits' => 2,
+            'point' => 0.01,
+            'is_active' => true,
+        ]);
+    }
+
+    private function connectValidFyers(): void
+    {
+        MarketConnection::create([
+            'provider' => 'fyers',
+            'access_token' => 'token-abc',
+            'token_expires_at' => now()->addDay(),
+            'connected_at' => now(),
+        ]);
+    }
+
+    public function test_per_minute_rate_limit_starts_cooldown_records_timestamp_and_success_clears_it(): void
+    {
+        Cache::flush();
+        $symbol = $this->fyersEquitySymbol();
+        $this->connectValidFyers();
+
+        $limitMessage = "You've reached the Standard plan limit of 50 requests/minute. Upgrade to FYERS Prime for higher API limits.";
+
+        Http::fake([
+            'https://api-t1.fyers.in/data/history*' => Http::sequence()
+                ->push(['s' => 'error', 'code' => 429, 'message' => $limitMessage], 200)
+                ->push(['s' => 'ok', 'code' => 200, 'candles' => []], 200),
+        ]);
+
+        $provider = new FyersProvider(config('market.providers.fyers'), app(FyersConnectionService::class));
+        $from = CarbonImmutable::now('UTC')->subMinutes(5);
+        $to = CarbonImmutable::now('UTC');
+
+        try {
+            $provider->fetchCandles($symbol, '1m', $from, $to);
+            $this->fail('Expected a Fyers rate-limit exception.');
+        } catch (MarketDataRequestException $e) {
+            $this->assertStringContainsString('rate limit', strtolower($e->getMessage()));
+        }
+
+        // Per-minute / plan limits must NOT be retried in a tight loop.
+        Http::assertSentCount(1);
+
+        $connection = MarketConnection::where('provider', 'fyers')->firstOrFail();
+        $this->assertSame($limitMessage, $connection->last_error);
+        $this->assertNotNull($connection->last_error_at);
+
+        // Further calls inside the cooldown are skipped locally without touching Fyers.
+        try {
+            $provider->fetchCandles($symbol, '1m', $from, $to);
+            $this->fail('Expected the cooldown to skip the Fyers request.');
+        } catch (MarketDataRequestException $e) {
+            $this->assertStringContainsString('cooldown', strtolower($e->getMessage()));
+        }
+
+        Http::assertSentCount(1);
+
+        // After the cooldown a successful response clears the stale error + timestamp.
+        $this->travel(61)->seconds();
+
+        $provider->fetchCandles($symbol, '1m', $from, $to);
+
+        $connection->refresh();
+        $this->assertNull($connection->last_error);
+        $this->assertNull($connection->last_error_at);
+        Http::assertSentCount(2);
+    }
+
+    public function test_fyers_request_budget_blocks_calls_beyond_the_local_minute_cap(): void
+    {
+        Cache::flush();
+        $symbol = $this->fyersEquitySymbol();
+        $this->connectValidFyers();
+        config()->set('market.providers.fyers.max_requests_per_minute', 2);
+
+        Http::fake([
+            'https://api-t1.fyers.in/data/history*' => Http::response(['s' => 'ok', 'code' => 200, 'candles' => []], 200),
+        ]);
+
+        $provider = new FyersProvider(config('market.providers.fyers'), app(FyersConnectionService::class));
+        $from = CarbonImmutable::now('UTC')->subMinutes(5);
+        $to = CarbonImmutable::now('UTC');
+
+        $provider->fetchCandles($symbol, '1m', $from, $to);
+        $provider->fetchCandles($symbol, '1m', $from, $to);
+
+        try {
+            $provider->fetchCandles($symbol, '1m', $from, $to);
+            $this->fail('Expected the local request budget to block the third call.');
+        } catch (MarketDataRequestException $e) {
+            $this->assertStringContainsString('budget reached', strtolower($e->getMessage()));
+        }
+
+        Http::assertSentCount(2);
+        // A local budget skip is not a Fyers API error and must not pollute the connection card.
+        $this->assertNull(MarketConnection::where('provider', 'fyers')->firstOrFail()->last_error);
+    }
+
+    public function test_fyers_connection_status_exposes_last_error_timestamp_and_reconnect_clears_it(): void
+    {
+        MarketConnection::create([
+            'provider' => 'fyers',
+            'access_token' => 'old-token',
+            'token_expires_at' => now()->subHour(),
+            'connected_at' => now()->subDay(),
+            'last_error' => '50 requests/minute limit',
+            'last_error_at' => now()->subHours(10),
+        ]);
+
+        $status = app(FyersConnectionService::class)->status();
+        $this->assertTrue($status['expired']);
+        $this->assertSame('50 requests/minute limit', $status['last_error']);
+        $this->assertNotNull($status['last_error_at']);
+
+        $this->actingAs($this->admin)
+            ->get(route('admin.integrations.fyers'))
+            ->assertOk()
+            ->assertSee('Last Fyers API error')
+            ->assertSee('IST');
+
+        Http::fake([
+            'https://api-t1.fyers.in/api/v3/validate-authcode' => Http::response([
+                's' => 'ok',
+                'code' => 200,
+                'access_token' => 'fresh-token',
+            ]),
+        ]);
+
+        app(FyersConnectionService::class)->connectWithAuthCode('fresh-auth-code');
+
+        $connection = MarketConnection::where('provider', 'fyers')->firstOrFail();
+        $this->assertSame('fresh-token', $connection->access_token);
+        $this->assertNull($connection->last_error);
+        $this->assertNull($connection->last_error_at);
+        $this->assertFalse(app(FyersConnectionService::class)->status()['expired']);
     }
 
     public function test_callback_route_exchanges_code_with_valid_state(): void

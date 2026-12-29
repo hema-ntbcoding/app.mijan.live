@@ -83,7 +83,10 @@ class LiveRecorder
             // If this poll succeeded after a bridge/provider outage, the archive has a hole older
             // than the rolling poll window — fill it incrementally BEFORE writing the latest poll
             // candles, otherwise catchUp() would anchor on those fresh candles and skip the gap.
-            if ($storedLast && CarbonImmutable::parse($storedLast, 'UTC')->lessThan($staleBefore)) {
+            // Only when the poll actually returned candles: after market close (or for an illiquid
+            // symbol) the provider returns nothing, and firing catchUp on every poll would waste a
+            // request per poll and flood data_sync_runs with empty incremental runs.
+            if ($candles->isNotEmpty() && $storedLast && CarbonImmutable::parse($storedLast, 'UTC')->lessThan($staleBefore)) {
                 try {
                     $catchUp = $this->catchUp($symbol, $timeframe);
 

@@ -13,6 +13,7 @@ class MarketConnection extends Model
         'token_expires_at',
         'connected_at',
         'last_error',
+        'last_error_at',
         'meta',
     ];
 
@@ -23,6 +24,7 @@ class MarketConnection extends Model
             'refresh_token' => 'encrypted',
             'token_expires_at' => 'datetime',
             'connected_at' => 'datetime',
+            'last_error_at' => 'datetime',
             'meta' => 'array',
         ];
     }

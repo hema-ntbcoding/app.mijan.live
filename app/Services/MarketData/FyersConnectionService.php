@@ -156,6 +156,7 @@ class FyersConnectionService
                 'token_expires_at' => $expiresAt,
                 'connected_at' => now(),
                 'last_error' => null,
+                'last_error_at' => null,
                 'meta' => [
                     'account' => $payload['account_id'] ?? null,
                     'scope' => $payload['scope'] ?? null,
@@ -181,7 +182,26 @@ class FyersConnectionService
         $connection = $this->connection();
 
         if ($connection) {
-            $connection->update(['last_error' => $message]);
+            $connection->update([
+                'last_error' => $message,
+                'last_error_at' => now(),
+            ]);
+        }
+    }
+
+    /**
+     * Clear a previous API error once Fyers answers successfully again, so stale
+     * rate-limit messages never linger next to the current token state.
+     */
+    public function recordSuccess(): void
+    {
+        $connection = $this->connection();
+
+        if ($connection && ($connection->last_error !== null || $connection->last_error_at !== null)) {
+            $connection->update([
+                'last_error' => null,
+                'last_error_at' => null,
+            ]);
         }
     }
 
@@ -202,6 +222,7 @@ class FyersConnectionService
             'expires_at' => $connection?->token_expires_at?->toIso8601String(),
             'connected_at' => $connection?->connected_at?->toIso8601String(),
             'last_error' => $connection?->last_error,
+            'last_error_at' => $connection?->last_error_at?->toIso8601String(),
         ];
     }
 

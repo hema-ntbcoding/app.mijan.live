@@ -323,7 +323,13 @@ class MarketOnDemandService
         $pollTimeframe = $timeframe && $this->usesNativeTimeframe($symbol, $timeframe)
             ? strtoupper($timeframe)
             : $this->baseTimeframe();
-        $ttl = max(1, (int) config('market.on_demand.live_refresh_seconds', 4));
+
+        // Providers with tight request quotas (e.g. Fyers Standard = 50 req/min) can set their
+        // own slower live-refresh cadence instead of the global 4s default.
+        $symbol->loadMissing('source');
+        $source = strtolower((string) $symbol->source?->code);
+        $sourceRefresh = (int) config("market.providers.{$source}.live_refresh_seconds", 0);
+        $ttl = max(1, $sourceRefresh > 0 ? $sourceRefresh : (int) config('market.on_demand.live_refresh_seconds', 4));
 
         if (! Cache::add("market:on-demand-live:{$symbol->id}:{$pollTimeframe}", now()->getTimestamp(), now()->addSeconds($ttl))) {
             return;

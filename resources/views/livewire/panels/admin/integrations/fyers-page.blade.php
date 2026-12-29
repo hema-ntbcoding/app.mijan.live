@@ -92,9 +92,12 @@
                 </dl>
 
                 @if (! empty($status['last_error']))
-                    <p class="mt-3 rounded-xl bg-rose-50 px-3 py-2 text-[11px] font-semibold text-rose-700 dark:bg-rose-500/10 dark:text-rose-300">
-                        {{ $status['last_error'] }}
-                    </p>
+                    <div class="mt-3 rounded-xl bg-rose-50 px-3 py-2 text-[11px] font-semibold text-rose-700 dark:bg-rose-500/10 dark:text-rose-300">
+                        <p class="text-[10px] font-black uppercase tracking-wide text-rose-500/90 dark:text-rose-300/80">
+                            Last Fyers API error{{ ! empty($status['last_error_at']) ? ' · '.\Carbon\Carbon::parse($status['last_error_at'])->timezone('Asia/Kolkata')->format('d M Y H:i').' IST' : '' }}
+                        </p>
+                        <p class="mt-1">{{ $status['last_error'] }}</p>
+                    </div>
                 @endif
 
                 <p class="mt-3 text-[11px] leading-relaxed text-slate-400 dark:text-slate-500">

@@ -10,6 +10,7 @@ use App\Models\MarketConnection;
 use App\Models\MarketQuote;
 use App\Models\Symbol;
 use App\Models\User;
+use App\Services\MarketData\MarketOnDemandService;
 use App\Services\MarketData\Providers\FyersProvider;
 use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -346,6 +347,85 @@ class OnDemandMarketDataTest extends TestCase
             ->assertJsonPath('candles', []);
 
         Http::assertNothingSent();
+    }
+
+    public function test_live_poll_after_market_close_skips_redundant_catch_up_requests(): void
+    {
+        $symbol = $this->fyersSymbol();
+        $this->connectFyers();
+
+        $now = CarbonImmutable::now('UTC')->startOfMinute();
+        $this->travelTo($now->addSeconds(20));
+
+        MarketCandle::create([
+            'symbol_id' => $symbol->id,
+            'timeframe' => '1m',
+            'time' => $now->subHours(2)->format('Y-m-d H:i:s'),
+            'open' => 1500,
+            'high' => 1501,
+            'low' => 1499,
+            'close' => 1500.5,
+            'real_volume' => 100,
+            'bid_ask_source' => BidAskSource::None,
+            'origin' => 'backfill',
+            'is_final' => true,
+        ]);
+
+        // Market closed: Fyers returns no candles in the rolling poll window, only a last quote.
+        $this->fakeFyers([], [
+            'bid' => 1505.5,
+            'ask' => 1506.0,
+            'lp' => 1506.0,
+            'tt' => $now->getTimestamp(),
+        ]);
+
+        $response = $this->actingAs($this->trader)->getJson(route('chart.data.live', [
+            'instrument' => 'symbol:'.$symbol->id,
+            'timeframe' => '1m',
+            'limit' => 2,
+        ]));
+
+        $response->assertOk();
+
+        // Only the rolling poll history request + quote request — no wasted catch-up history call.
+        Http::assertSentCount(2);
+        $this->assertDatabaseCount('data_sync_runs', 0);
+    }
+
+    public function test_fyers_live_refresh_uses_provider_specific_cadence(): void
+    {
+        $symbol = $this->fyersSymbol();
+        $this->connectFyers();
+
+        config()->set('market.on_demand.live_refresh_seconds', 4);
+        config()->set('market.providers.fyers.live_refresh_seconds', 8);
+
+        $now = CarbonImmutable::now('UTC')->startOfMinute();
+        $this->travelTo($now->addSeconds(25));
+
+        $this->fakeFyers([
+            [$now->getTimestamp(), 1610.0, 1625.0, 1608.0, 1620.0, 5000],
+        ], [
+            'bid' => 1619.8,
+            'ask' => 1620.4,
+            'lp' => 1620.2,
+            'tt' => $now->getTimestamp(),
+        ]);
+
+        $service = app(MarketOnDemandService::class);
+
+        $service->refreshLive($symbol, '1m');
+        Http::assertSentCount(2);
+
+        // 5s later: still inside Fyers' 8s window (would pass with the global 4s default).
+        $this->travel(5)->seconds();
+        $service->refreshLive($symbol, '1m');
+        Http::assertSentCount(2);
+
+        // 9s after the first refresh: cadence elapsed → next poll runs.
+        $this->travel(4)->seconds();
+        $service->refreshLive($symbol, '1m');
+        Http::assertSentCount(4);
     }
 
     public function test_after_pagination_refills_newer_candles_from_local_history(): void

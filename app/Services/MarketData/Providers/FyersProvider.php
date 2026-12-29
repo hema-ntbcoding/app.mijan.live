@@ -15,7 +15,9 @@ use Carbon\CarbonInterface;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\PendingRequest;
 use Illuminate\Http\Client\RequestException;
+use Illuminate\Http\Client\Response;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 
 /**
@@ -40,6 +42,8 @@ class FyersProvider implements MarketDataProvider
         '1D' => '1D',
         '1W' => '1W',
     ];
+
+    private const RATE_LIMIT_COOLDOWN_KEY = 'fyers:rate-limit-until';
 
     protected FyersConnectionService $connections;
 
@@ -193,9 +197,13 @@ class FyersProvider implements MarketDataProvider
         $config = array_merge((array) config('market.providers.fyers', []), $this->config);
         $clientId = trim((string) ($config['client_id'] ?? ''));
         $token = $this->connections->accessToken();
-        $attempt = 0;
+        $secondAttempts = 0;
+        $maxSecondRetries = max(0, min(2, (int) ($config['rate_limit_retries'] ?? 1)));
 
         while (true) {
+            $this->guardRateCooldown();
+            $this->guardRequestBudget($config);
+
             try {
                 $response = $this->client($clientId, $token)->get($path, $query);
             } catch (ConnectionException|RequestException $e) {
@@ -206,15 +214,29 @@ class FyersProvider implements MarketDataProvider
 
             $payload = $response->json();
             $message = is_array($payload) ? (string) ($payload['message'] ?? '') : '';
-            $rateLimited = stripos($message, 'rate limit') !== false
-                || str_contains($message, 'requests/second')
-                || str_contains($message, 'requests per second');
 
-            if ($rateLimited && $attempt < 2) {
-                $attempt++;
-                usleep(450000);
+            if ($this->isRateLimitResponse($response->status(), $message)) {
+                $text = $message !== '' ? $message : 'Fyers rate limit reached.';
 
-                continue;
+                // A per-minute / plan limit cannot clear in a sub-second retry — never hammer Fyers.
+                if (! $this->isPerSecondLimit($message)) {
+                    $this->startRateCooldown($this->rateLimitCooldownSeconds($response, $config));
+                    $this->connections->recordError($text);
+
+                    throw new MarketDataRequestException('Fyers rate limit: '.$text);
+                }
+
+                if ($secondAttempts < $maxSecondRetries) {
+                    $secondAttempts++;
+                    usleep(320000);
+
+                    continue;
+                }
+
+                $this->startRateCooldown(2);
+                $this->connections->recordError($text);
+
+                throw new MarketDataRequestException('Fyers rate limit: '.$text);
             }
 
             if (is_array($payload) && (($payload['s'] ?? null) === 'error' || (int) ($payload['code'] ?? 200) !== 200)) {
@@ -231,8 +253,108 @@ class FyersProvider implements MarketDataProvider
                 throw new MarketDataRequestException('Fyers API error ('.$response->status().'): '.$message);
             }
 
+            $this->connections->recordSuccess();
+
             return $payload;
         }
+    }
+
+    protected function isRateLimitResponse(int $status, string $message): bool
+    {
+        if ($status === 429) {
+            return true;
+        }
+
+        $lower = strtolower($message);
+
+        foreach ([
+            'rate limit',
+            'rate-limit',
+            'ratelimit',
+            'requests/second',
+            'requests per second',
+            'requests/minute',
+            'requests per minute',
+            'plan limit',
+            'too many requests',
+        ] as $needle) {
+            if (str_contains($lower, $needle)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    protected function isPerSecondLimit(string $message): bool
+    {
+        $lower = strtolower($message);
+
+        if (str_contains($lower, 'minute') || str_contains($lower, 'plan limit')) {
+            return false;
+        }
+
+        // Only per-second throttles are worth a sub-second retry; any other rate-limit
+        // message (including generic ones) gets the full quiet cooldown.
+        return str_contains($lower, 'second');
+    }
+
+    protected function rateLimitCooldownSeconds(Response $response, array $config): int
+    {
+        $retryAfter = (int) $response->header('Retry-After');
+
+        if ($retryAfter > 0) {
+            return max(5, min(300, $retryAfter));
+        }
+
+        return max(5, (int) ($config['rate_limit_cooldown_seconds'] ?? 60));
+    }
+
+    protected function startRateCooldown(int $seconds): void
+    {
+        $seconds = max(1, $seconds);
+
+        Cache::put(self::RATE_LIMIT_COOLDOWN_KEY, now()->getTimestamp() + $seconds, now()->addSeconds($seconds + 5));
+    }
+
+    protected function guardRateCooldown(): void
+    {
+        $until = (int) Cache::get(self::RATE_LIMIT_COOLDOWN_KEY, 0);
+        $remaining = $until - now()->getTimestamp();
+
+        if ($remaining > 0) {
+            throw new MarketDataRequestException("Fyers rate limit cooldown active — request skipped ({$remaining}s left).");
+        }
+    }
+
+    /**
+     * Local sliding-window budget so chart polling/backfills can never push the shared
+     * Fyers app over the Standard plan's 50 requests/minute limit.
+     */
+    protected function guardRequestBudget(array $config): void
+    {
+        $limit = (int) ($config['max_requests_per_minute'] ?? 40);
+
+        if ($limit <= 0) {
+            return;
+        }
+
+        $now = now()->getTimestamp();
+        $key = 'fyers:request-budget';
+        $stamps = Cache::get($key, []);
+
+        if (! is_array($stamps)) {
+            $stamps = [];
+        }
+
+        $stamps = array_values(array_filter($stamps, static fn ($stamp) => is_numeric($stamp) && (int) $stamp > $now - 60));
+
+        if (count($stamps) >= $limit) {
+            throw new MarketDataRequestException("Fyers request budget reached ({$limit} requests/minute) — request skipped to protect the Standard plan limit.");
+        }
+
+        $stamps[] = $now;
+        Cache::put($key, $stamps, now()->addSeconds(65));
     }
 
     protected function client(string $clientId, string $accessToken): PendingRequest
@@ -242,7 +364,6 @@ class FyersProvider implements MarketDataProvider
         return Http::baseUrl(rtrim((string) ($config['base_url'] ?? 'https://api-t1.fyers.in'), '/'))
             ->acceptJson()
             ->timeout((int) ($config['timeout'] ?? 15))
-            ->retry((int) ($config['retries'] ?? 2), 200, throw: false)
             ->withHeaders(['Authorization' => $clientId.':'.$accessToken]);
     }
 }
