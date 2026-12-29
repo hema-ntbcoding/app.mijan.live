@@ -277,7 +277,7 @@
                         </button>
                         <span class="chart-dock-sep"></span>
                         <button type="button" data-chart-tool="trend_line" title="Trend line — Space + L" aria-label="Trend line" aria-pressed="false" class="chart-tool-btn">
-                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 17l6-6 3 3 7-8" /><circle cx="4" cy="17" r="1.4" fill="currentColor" stroke="none" /><circle cx="20" cy="6" r="1.4" fill="currentColor" stroke="none" /></svg>
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5.25 17.75L18.75 6.25" /><circle cx="5.25" cy="17.75" r="2" fill="currentColor" stroke="none" /><circle cx="18.75" cy="6.25" r="2" fill="currentColor" stroke="none" /></svg>
                         </button>
                         <button type="button" data-chart-tool="horizontal_line" title="Horizontal line (support / resistance) — Space + H" aria-label="Horizontal line" aria-pressed="false" class="chart-tool-btn">
                             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12h18" /><circle cx="12" cy="12" r="1.6" fill="currentColor" stroke="none" /></svg>

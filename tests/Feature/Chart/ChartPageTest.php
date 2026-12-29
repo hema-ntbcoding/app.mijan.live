@@ -898,6 +898,20 @@ class ChartPageTest extends TestCase
         }
     }
 
+    public function test_trend_line_toolbar_uses_clean_diagonal_trendline_icon(): void
+    {
+        $trader = User::factory()->create(['role' => 'trader']);
+
+        $this->actingAs($trader)
+            ->get('/trader/chart')
+            ->assertOk()
+            ->assertSee('data-chart-tool="trend_line"', false)
+            ->assertSee('<path d="M5.25 17.75L18.75 6.25" />', false)
+            ->assertSee('<circle cx="5.25" cy="17.75" r="2" fill="currentColor" stroke="none" />', false)
+            ->assertSee('<circle cx="18.75" cy="6.25" r="2" fill="currentColor" stroke="none" />', false)
+            ->assertDontSee('M4 17l6-6 3 3 7-8', false);
+    }
+
     public function test_chart_removes_temporary_range_measure_mode_but_keeps_price_range_tool(): void
     {
         $trader = User::factory()->create(['role' => 'trader']);
