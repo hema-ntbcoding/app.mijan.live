@@ -66,10 +66,60 @@ class AiChatController extends Controller
         }
 
         $conversation = $chat->resolveConversation($request->user(), $request->integer('conversation_id') ?: null);
+        $localReply = $normalizedImages === [] ? $chat->localGreetingReply($prompt, $request->user()) : null;
+
+        if ($localReply !== null) {
+            $userMessage = $chat->recordUserMessage($conversation, $prompt, []);
+            $assistant = $chat->completeLocalAssistantMessage($conversation, $localReply);
+
+            return $this->streamLocalReply($conversation, $userMessage, $assistant, $localReply);
+        }
+
         $messages = $chat->buildMessages($conversation, $prompt, $normalizedImages, $context, $candles);
         $userMessage = $chat->recordUserMessage($conversation, $prompt, $normalizedImages);
 
         return $this->streamResponse($config, $conversation, $userMessage, $messages, $chat, $detailedErrors);
+    }
+
+    protected function streamLocalReply(AiConversation $conversation, AiMessage $userMessage, AiMessage $assistant, string $reply): StreamedResponse
+    {
+        return response()->stream(function () use ($conversation, $userMessage, $assistant, $reply) {
+            $emit = function (string $event, array $data): bool {
+                $encoded = json_encode($data, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE) ?: '{}';
+
+                echo 'event: '.$event."\n";
+                echo 'data: '.$encoded."\n\n";
+
+                if (! app()->runningUnitTests()) {
+                    if (ob_get_level() > 0) {
+                        @ob_flush();
+                    }
+
+                    flush();
+                }
+
+                return ! connection_aborted();
+            };
+
+            $emit('meta', [
+                'conversation_id' => $conversation->id,
+                'user_message_id' => $userMessage->id,
+                'model' => 'mijan-local',
+            ]);
+            $emit('delta', ['text' => $reply]);
+            $emit('done', [
+                'conversation_id' => $conversation->id,
+                'message_id' => $assistant->id,
+                'model' => 'mijan-local',
+                'finish_reason' => 'local',
+                'usage' => [],
+            ]);
+        }, 200, [
+            'Content-Type' => 'text/event-stream; charset=UTF-8',
+            'Cache-Control' => 'no-cache, no-transform',
+            'X-Accel-Buffering' => 'no',
+            'Connection' => 'keep-alive',
+        ]);
     }
 
     /**

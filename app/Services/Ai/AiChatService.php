@@ -584,6 +584,68 @@ class AiChatService
     }
 
     /**
+     * Pure greetings/thanks do not need the chart snapshot, tool catalog or a paid
+     * model call. Return the deterministic local reply, or null for real prompts.
+     */
+    public function localGreetingReply(string $prompt, ?User $user = null): ?string
+    {
+        $clean = $this->normalizeSmallTalk($prompt);
+
+        if ($clean === '' || mb_strlen($clean) > 60) {
+            return null;
+        }
+
+        $suffix = '(?:\s+(?:bhai|bro|sir|dost|mijan|ji|trader))?';
+        $greeting = '/^(?:(?:hi+|hello+|helo+|hey+|heyy+|hlo+|namaste|namaskar|salaam|ram\s+ram|good\s+(?:morning|afternoon|evening|night)|gm|gn|yo)'.$suffix.')(?:\s+(?:hi+|hello+|hey+))?$/u';
+        $thanks = '/^(?:(?:thanks+|thank\s*you|thanku|thank\s*u|thnx|thx|shukriya|dhanyavaad|dhanyawad)(?:\s+(?:so\s+much|a\s+lot|very\s+much))?'.$suffix.'|(?:ok|okay|great|nice|perfect)\s+(?:thanks+|thank\s*you|shukriya)'.$suffix.')$/u';
+
+        $firstName = $this->userFirstName($user);
+        $name = $firstName !== '' ? ' '.$firstName : '';
+
+        if (preg_match($thanks, $clean) === 1) {
+            return "Welcome{$name}! Kabhi bhi chart ya trade setup ke baare me poochho, main help kar dunga.";
+        }
+
+        if (preg_match($greeting, $clean) === 1) {
+            return "Hi{$name}! Koi chart ya trade setup ke baare me poochho, main help kar dunga.";
+        }
+
+        return null;
+    }
+
+    protected function normalizeSmallTalk(string $prompt): string
+    {
+        $text = strip_tags($prompt);
+        $text = preg_replace('/[\x{1F000}-\x{1FAFF}\x{2600}-\x{27BF}\x{FE0F}\x{200D}]/u', ' ', $text) ?? '';
+        $text = preg_replace('/[^\p{L}\p{N}\s]+/u', ' ', $text) ?? '';
+        $text = preg_replace('/\s+/u', ' ', $text) ?? '';
+
+        return trim(mb_strtolower($text));
+    }
+
+    /**
+     * Persist a zero-cost local reply (no provider call, no usage record).
+     */
+    public function completeLocalAssistantMessage(AiConversation $conversation, string $content): AiMessage
+    {
+        $assistant = AiMessage::create([
+            'ai_conversation_id' => $conversation->id,
+            'role' => 'assistant',
+            'content' => $content,
+            'metadata' => [
+                'provider' => 'mijan',
+                'model' => 'mijan-local',
+                'finish_reason' => 'local',
+            ],
+        ]);
+
+        $conversation->last_message_at = now();
+        $conversation->save();
+
+        return $assistant;
+    }
+
+    /**
      * Persist the user's turn and keep the conversation metadata fresh.
      *
      * @param  array<int, array{mime: string, bytes: int, name: string, data_url: string}>  $images

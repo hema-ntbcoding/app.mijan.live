@@ -353,6 +353,81 @@ class AiChatTest extends TestCase
         });
     }
 
+    public function test_greeting_and_thanks_are_answered_locally_with_zero_tokens_and_no_provider_call(): void
+    {
+        $this->configureAi();
+        Http::fake();
+
+        $first = $this->actingAs($this->trader)->postJson(route('ai.chat'), ['message' => 'Hi']);
+        $first->assertOk();
+        $this->assertStringContainsString('text/event-stream', strtolower((string) $first->headers->get('content-type')));
+
+        $events = $this->parseSse($first->streamedContent());
+        $this->assertSame(['meta', 'delta', 'done'], array_column($events, 'event'));
+        $greeting = 'Hi '.$this->trader->first_name.'! Koi chart ya trade setup ke baare me poochho, main help kar dunga.';
+        $this->assertSame($greeting, $events[1]['data']['text']);
+        $this->assertSame('mijan-local', $events[2]['data']['model']);
+        $this->assertSame('local', $events[2]['data']['finish_reason']);
+        $this->assertSame([], $events[2]['data']['usage']);
+
+        $conversationId = $events[0]['data']['conversation_id'];
+        $second = $this->actingAs($this->trader)->postJson(route('ai.chat'), ['message' => 'Thanks!', 'conversation_id' => $conversationId]);
+        $second->assertOk();
+        $secondEvents = $this->parseSse($second->streamedContent());
+        $this->assertSame(['meta', 'delta', 'done'], array_column($secondEvents, 'event'));
+        $this->assertSame('Welcome '.$this->trader->first_name.'! Kabhi bhi chart ya trade setup ke baare me poochho, main help kar dunga.', $secondEvents[1]['data']['text']);
+
+        Http::assertNothingSent();
+        $this->assertDatabaseCount('ai_conversations', 1);
+        $this->assertDatabaseCount('ai_messages', 4);
+        $this->assertDatabaseCount('ai_usage_records', 0);
+        $this->assertDatabaseMissing('ai_usage_records', ['ai_conversation_id' => $conversationId]);
+
+        $assistantMessages = AiMessage::query()->where('role', 'assistant')->orderBy('id')->get();
+        $this->assertCount(2, $assistantMessages);
+        $this->assertSame('mijan-local', $assistantMessages[0]->metadata['model']);
+        $this->assertSame('local', $assistantMessages[0]->metadata['finish_reason']);
+        $this->assertArrayNotHasKey('usage', $assistantMessages[0]->metadata);
+    }
+
+    public function test_greeting_fast_path_does_not_hijack_real_prompts(): void
+    {
+        $service = app(AiChatService::class);
+
+        foreach (['Hi', 'Hello!', 'hii bhai', 'Good morning', 'Thanks', 'thank you so much', 'ok thanks', 'Hi Mijan'] as $greeting) {
+            $this->assertNotNull($service->localGreetingReply($greeting, $this->trader), "Expected local reply for: {$greeting}");
+        }
+
+        foreach (['Hi chart 15m karo', 'hello FVG mark karo', 'SBIN ka trend batao', 'Thanks, ab 15m chart karo', 'Hi, STH mark karo'] as $prompt) {
+            $this->assertNull($service->localGreetingReply($prompt, $this->trader), "Must go to AI provider: {$prompt}");
+        }
+    }
+
+    public function test_provider_tool_schemas_and_system_guide_are_compact(): void
+    {
+        $full = AiToolCatalog::definitions();
+        $provider = AiToolCatalog::definitionsForFeatures(['levels', 'fvg', 'blocks', 'replay']);
+        $fullJson = json_encode($full, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+        $providerJson = json_encode($provider, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+        $guide = AiToolCatalog::systemGuide();
+
+        $this->assertCount(20, $provider);
+        $this->assertSame(array_column(array_column($full, 'function'), 'name'), array_column(array_column($provider, 'function'), 'name'));
+        $this->assertLessThan(strlen($fullJson) * 0.65, strlen($providerJson));
+        $this->assertLessThan(23000, strlen($providerJson));
+        $this->assertLessThan(12000, strlen($guide));
+        $this->assertStringContainsString('## Chart tools', $guide);
+        $this->assertStringContainsString('## Drawing tools — complete customization reference', $guide);
+        $this->assertStringContainsString('Feature permissions are mandatory', $guide);
+        $this->assertStringContainsString('exact 300-candle server window', $guide);
+
+        $create = collect($provider)->first(fn (array $definition) => $definition['function']['name'] === 'create_drawings')['function'];
+        $this->assertStringContainsString('extendRight', $create['description']);
+        $this->assertStringContainsString('extendRight', $create['parameters']['properties']['drawings']['items']['properties']['settings']['description']);
+        $this->assertStringNotContainsString('Optional short compact label', $create['parameters']['properties']['drawings']['items']['properties']['label']['description']);
+        $this->assertSame(400, $create['parameters']['properties']['drawings']['items']['properties']['points']['maxItems']);
+    }
+
     public function test_reference_images_are_sent_to_vision_and_only_metadata_is_stored(): void
     {
         $this->configureAi();
@@ -459,7 +534,7 @@ class AiChatTest extends TestCase
             ),
         ]);
 
-        $response = $this->actingAs($this->trader)->postJson(route('ai.chat'), ['message' => 'Hello']);
+        $response = $this->actingAs($this->trader)->postJson(route('ai.chat'), ['message' => 'Chart trend batao']);
 
         $response->assertOk();
         $events = $this->parseSse($response->streamedContent());
