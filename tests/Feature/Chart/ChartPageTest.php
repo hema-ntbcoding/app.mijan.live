@@ -1081,6 +1081,11 @@ class ChartPageTest extends TestCase
             'const maxHeight = Math.max(1, viewportHeight - this.panelResize.top);',
             'Expand Mijan AI panel to full screen',
             'Restore Mijan AI panel size',
+            "this.fullPlaceholder = this.input?.getAttribute('placeholder') || '';",
+            'updateInputPlaceholder(width);',
+            'updateInputPlaceholder(width) {',
+            "? this.fullPlaceholder",
+            ": (width >= 125 ? 'Ask Trader Bot…' : 'Ask AI…');",
         ] as $needle) {
             $this->assertStringContainsString($needle, $js);
         }
@@ -1102,9 +1107,19 @@ class ChartPageTest extends TestCase
             '@container ai-prompt (max-width: 150px)',
             'width: 30px;',
             'padding-left: 34px;',
+            '@container ai-prompt (max-width: 180px)',
+            '@container ai-prompt (max-width: 120px)',
+            'padding-bottom: 30px;',
+            'padding-left: 32px;',
+            '.ai-prompt .ai-composer__attach {',
         ] as $needle) {
             $this->assertStringContainsString($needle, $css);
         }
+
+        $this->assertStringContainsString(
+            ".ai-prompt__actions [data-ai-reset],\n    .ai-prompt__actions [data-ai-maximize] {\n        display: none;\n    }",
+            $normalizedCss
+        );
 
         foreach ([
             'data-ai-resize="tl"',

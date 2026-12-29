@@ -2527,7 +2527,8 @@
         display: none;
     }
 
-    .ai-prompt__actions [data-ai-reset] {
+    .ai-prompt__actions [data-ai-reset],
+    .ai-prompt__actions [data-ai-maximize] {
         display: none;
     }
 
@@ -2573,5 +2574,41 @@
 
     .ai-composer {
         padding-bottom: max(16px, env(safe-area-inset-bottom, 16px));
+    }
+}
+
+/* Compact panels: reserve a bottom grip zone so the larger corner handle never covers the send button. */
+@container ai-prompt (max-width: 230px) {
+    .ai-prompt .ai-composer {
+        padding-bottom: 30px;
+    }
+
+    .ai-prompt .ai-prompt__header {
+        padding-left: 26px;
+    }
+}
+
+/* Tiny panels: keep the title readable and the message box usable once controls are trimmed. */
+@container ai-prompt (max-width: 180px) {
+    .ai-prompt .ai-prompt__actions [data-ai-reset] {
+        display: none;
+    }
+}
+
+@container ai-prompt (max-width: 150px) {
+    .ai-prompt .ai-composer__attach {
+        display: none;
+    }
+}
+
+@container ai-prompt (max-width: 120px) {
+    .ai-prompt .ai-prompt__title {
+        font-size: 9px;
+    }
+}
+
+@media (pointer: coarse) {
+    .ai-prompt .ai-prompt__header {
+        padding-left: 32px;
     }
 }

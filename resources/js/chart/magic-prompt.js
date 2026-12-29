@@ -47,6 +47,7 @@ export class MagicPromptBox {
         this.messagesEl = this.layer?.querySelector('[data-ai-messages]');
         this.welcomeEl = this.layer?.querySelector('[data-ai-welcome]');
         this.input = this.layer?.querySelector('[data-ai-input]');
+        this.fullPlaceholder = this.input?.getAttribute('placeholder') || '';
         this.form = this.layer?.querySelector('[data-ai-form]');
         this.sendBtn = this.layer?.querySelector('[data-ai-send]');
         this.stopBtn = this.layer?.querySelector('[data-ai-stop]');
@@ -3110,6 +3111,21 @@ export class MagicPromptBox {
         }
 
         this.setFontScale(width / BASE_PROMPT_WIDTH);
+        this.updateInputPlaceholder(width);
+    }
+
+    updateInputPlaceholder(width) {
+        if (!this.input || !this.fullPlaceholder) {
+            return;
+        }
+
+        const placeholder = width >= 260
+            ? this.fullPlaceholder
+            : (width >= 125 ? 'Ask Trader Bot…' : 'Ask AI…');
+
+        if (this.input.getAttribute('placeholder') !== placeholder) {
+            this.input.setAttribute('placeholder', placeholder);
+        }
     }
 
     clearPanelSize() {
