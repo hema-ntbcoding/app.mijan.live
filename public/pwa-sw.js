@@ -6,7 +6,7 @@
 |--------------------------------------------------------------------------
 */
 
-const APP_VERSION = '1.0.100';
+const APP_VERSION = '1.0.101';
 const CACHE_PREFIX = 'mijan-pwa-cache';
 const STATIC_CACHE = `${CACHE_PREFIX}-v${APP_VERSION}`;
 const OFFLINE_URL = '/pwa-offline.html';

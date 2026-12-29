@@ -1033,6 +1033,28 @@ class ChartPageTest extends TestCase
         }
     }
 
+    public function test_replay_widget_timestamp_and_countdown_are_never_truncated(): void
+    {
+        $css = file_get_contents(resource_path('css/chart.css'));
+        $blade = file_get_contents(resource_path('views/livewire/common/chart/chart-page.blade.php'));
+
+        $this->assertMatchesRegularExpression('/\.chart-replay-widget__top\s*\{[^}]*flex-wrap:\s*wrap;[^}]*row-gap:\s*0\.18em;[^}]*\}/', $css);
+        $this->assertMatchesRegularExpression('/\.chart-replay-widget__time\s*\{[^}]*order:\s*1;[^}]*flex:\s*1 1 100%;[^}]*white-space:\s*normal;[^}]*overflow-wrap:\s*anywhere;[^}]*\}/', $css);
+        $this->assertMatchesRegularExpression('/\.chart-replay-widget__icon-btn\s*\{[^}]*margin-left:\s*auto;[^}]*\}/', $css);
+        $this->assertMatchesRegularExpression('/\.chart-replay-widget__controls\s*\{[^}]*flex-wrap:\s*wrap;[^}]*\}/', $css);
+
+        foreach (['time', 'countdown'] as $part) {
+            $this->assertSame(1, preg_match('/\.chart-replay-widget__'.$part.'\s*\{([^}]*)\}/', $css, $match));
+            $block = $match[1];
+
+            $this->assertStringNotContainsString('text-overflow: ellipsis', $block);
+            $this->assertStringNotContainsString('overflow: hidden', $block);
+        }
+
+        $this->assertStringContainsString('data-chart-replay-time', $blade);
+        $this->assertStringContainsString('data-chart-replay-countdown', $blade);
+    }
+
     public function test_chart_resyncs_live_candles_after_tab_or_pwa_resume(): void
     {
         $workspace = file_get_contents(resource_path('js/chart/workspace.js'));

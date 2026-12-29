@@ -4093,11 +4093,13 @@ html[data-draw-dock-collapsed] [data-chart-dock-expand-icon] {
     position: relative;
     z-index: 2;
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
-    gap: 0.5em;
+    column-gap: 0.5em;
+    row-gap: 0.18em;
     flex-shrink: 0;
     min-height: 2.25em;
-    padding: 0.55em 0.5em 0.2em 0.55em;
+    padding: 0.55em 0.5em 0.12em 0.55em;
     cursor: grab;
     touch-action: none;
 }
@@ -4158,18 +4160,20 @@ html[data-draw-dock-collapsed] [data-chart-dock-expand-icon] {
     box-shadow: 0 0 0 0.22em rgb(245 158 11 / 0.16);
 }
 
+/* Full-height timestamp gets its own line under the badge so it is never truncated. */
 .chart-replay-widget__time {
-    flex: 1 1 auto;
+    order: 1;
+    flex: 1 1 100%;
     min-width: 0;
-    overflow: hidden;
-    padding: 0 0.15em;
+    padding: 0.08em 0.15em 0;
     color: #475569;
     font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-    font-size: 0.86em;
+    font-size: 0.9em;
     font-weight: 700;
     letter-spacing: -0.01em;
-    white-space: nowrap;
-    text-overflow: ellipsis;
+    line-height: 1.25;
+    white-space: normal;
+    overflow-wrap: anywhere;
 }
 
 .dark .chart-replay-widget__time {
@@ -4183,6 +4187,7 @@ html[data-draw-dock-collapsed] [data-chart-dock-expand-icon] {
     width: 1.95em;
     height: 1.95em;
     flex-shrink: 0;
+    margin-left: auto;
     padding: 0;
     border: 1px solid transparent;
     border-radius: 0.65em;
@@ -4227,12 +4232,13 @@ html[data-draw-dock-collapsed] [data-chart-dock-expand-icon] {
 
 .chart-replay-widget__controls {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     justify-content: center;
     gap: 0.45em;
+    row-gap: 0.32em;
     width: 100%;
     min-width: 0;
-    flex-wrap: nowrap;
 }
 
 .chart-replay-widget__play,
@@ -4407,10 +4413,10 @@ html[data-draw-dock-collapsed] [data-chart-dock-expand-icon] {
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    flex: 0 0 auto;
+    flex: 0 1 auto;
     width: fit-content;
     min-width: 0;
-    overflow: hidden;
+    max-width: 100%;
     padding: 0 0.6em;
     border: 1px solid rgb(245 158 11 / 0.24);
     background: linear-gradient(180deg, rgb(255 251 235 / 0.96), rgb(254 243 199 / 0.78));
@@ -4419,7 +4425,6 @@ html[data-draw-dock-collapsed] [data-chart-dock-expand-icon] {
     font-size: 0.84em;
     font-weight: 800;
     white-space: nowrap;
-    text-overflow: ellipsis;
 }
 
 .dark .chart-replay-widget__countdown {
