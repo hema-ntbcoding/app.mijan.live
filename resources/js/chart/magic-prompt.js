@@ -7,11 +7,13 @@ import { DEFAULT_SWING_LEVEL_SETTINGS, SWING_LEVEL_BY_TYPE, computeSwingLevels }
 const PROMPT_POSITION_KEY = 'mijan:ai:prompt-position';
 const PROMPT_SIZE_KEY = 'mijan:ai:prompt-size';
 const MASCOT_POSITION_KEY = 'mijan:ai:mascot-position';
+const GEOMETRY_STORAGE_VERSION = 2;
 const MOBILE_BREAKPOINT = 640;
 const BASE_PROMPT_WIDTH = 384;
-const MIN_PROMPT_WIDTH = 300;
-const MIN_PROMPT_HEIGHT = 300;
-const MIN_FONT_SCALE = 0.86;
+const BASE_PROMPT_HEIGHT = 640;
+const PROMPT_PORTRAIT_RATIO = 9 / 16;
+const MIN_PROMPT_SIZE_RATIO = 0.5;
+const MIN_FONT_SCALE = 0.5;
 const MAX_FONT_SCALE = 1.26;
 const MAX_TEXTAREA_HEIGHT = 118;
 const MAX_ATTACHMENTS = 4;
@@ -415,15 +417,15 @@ export class MagicPromptBox {
         }
     }
 
-    // ---------------------------------------------------------------- maximize within chart area
+    // ---------------------------------------------------------------- maximize to full screen
 
     syncMaximizeUI() {
         const on = this.isMaximized;
 
         if (this.maximizeBtn) {
             this.maximizeBtn.setAttribute('aria-pressed', on ? 'true' : 'false');
-            this.maximizeBtn.setAttribute('aria-label', on ? 'Restore Mijan AI panel size' : 'Expand Mijan AI panel to chart area');
-            this.maximizeBtn.setAttribute('title', on ? 'Restore panel size' : 'Expand to chart area');
+            this.maximizeBtn.setAttribute('aria-label', on ? 'Restore Mijan AI panel size' : 'Expand Mijan AI panel to full screen');
+            this.maximizeBtn.setAttribute('title', on ? 'Restore panel size' : 'Expand to full screen');
         }
 
         this.maximizeExpandIcon?.classList.toggle('hidden', on);
@@ -456,12 +458,7 @@ export class MagicPromptBox {
             this.panel.classList.add('is-maximized');
             this.syncMaximizeUI();
 
-            if (this.isMobile()) {
-                this.setFontScale(1);
-            } else {
-                this.updateFontScale();
-            }
-
+            this.updateFontScale();
             this.scrollMessagesToBottom();
 
             return;
@@ -3026,6 +3023,42 @@ export class MagicPromptBox {
         return Math.min(Math.max(value, min), max);
     }
 
+    viewportSize() {
+        return {
+            width: Math.max(1, window.innerWidth || this.layer?.clientWidth || 1),
+            height: Math.max(1, window.innerHeight || this.layer?.clientHeight || 1),
+        };
+    }
+
+    defaultPromptSize() {
+        const { width: viewportWidth, height: viewportHeight } = this.viewportSize();
+        const margin = 10;
+        const availableWidth = Math.max(1, viewportWidth - margin * 2);
+        const availableHeight = Math.max(1, viewportHeight - margin * 2);
+        const maxHeight = Math.min(BASE_PROMPT_HEIGHT, availableHeight);
+        let width = Math.min(maxHeight * PROMPT_PORTRAIT_RATIO, availableWidth);
+        let height = Math.min(availableHeight, width / PROMPT_PORTRAIT_RATIO);
+
+        if (width > availableWidth) {
+            width = availableWidth;
+            height = Math.min(availableHeight, width / PROMPT_PORTRAIT_RATIO);
+        }
+
+        return {
+            width: Math.max(1, Math.round(width)),
+            height: Math.max(1, Math.round(height)),
+        };
+    }
+
+    minPromptSize() {
+        const fallback = this.defaultPromptSize();
+
+        return {
+            width: Math.max(1, Math.round(fallback.width * MIN_PROMPT_SIZE_RATIO)),
+            height: Math.max(1, Math.round(fallback.height * MIN_PROMPT_SIZE_RATIO)),
+        };
+    }
+
     clearPanelInlinePosition() {
         if (!this.panel) {
             return;
@@ -3042,8 +3075,9 @@ export class MagicPromptBox {
             return null;
         }
 
-        const maxLeft = Math.max(0, this.layer.clientWidth - this.panel.offsetWidth);
-        const maxTop = Math.max(0, this.layer.clientHeight - this.panel.offsetHeight);
+        const { width: viewportWidth, height: viewportHeight } = this.viewportSize();
+        const maxLeft = Math.max(0, viewportWidth - this.panel.offsetWidth);
+        const maxTop = Math.max(0, viewportHeight - this.panel.offsetHeight);
         const x = this.clamp(left, 0, maxLeft);
         const y = this.clamp(top, 0, maxTop);
 
@@ -3094,12 +3128,14 @@ export class MagicPromptBox {
             return null;
         }
 
-        const maxWidth = Math.max(200, this.layer.clientWidth - 8);
-        const maxHeight = Math.max(220, this.layer.clientHeight - 8);
-        const minWidth = Math.min(MIN_PROMPT_WIDTH, maxWidth);
-        const minHeight = Math.min(MIN_PROMPT_HEIGHT, maxHeight);
-        const nextWidth = this.clamp(width, minWidth, maxWidth);
-        const nextHeight = this.clamp(height, minHeight, maxHeight);
+        const { width: viewportWidth, height: viewportHeight } = this.viewportSize();
+        const minSize = this.minPromptSize();
+        const maxWidth = Math.max(1, viewportWidth);
+        const maxHeight = Math.max(1, viewportHeight);
+        const minWidth = Math.min(minSize.width, maxWidth);
+        const minHeight = Math.min(minSize.height, maxHeight);
+        const nextWidth = Math.round(this.clamp(width, minWidth, maxWidth));
+        const nextHeight = Math.round(this.clamp(height, minHeight, maxHeight));
 
         this.panel.style.width = `${nextWidth}px`;
         this.panel.style.height = `${nextHeight}px`;
@@ -3109,15 +3145,20 @@ export class MagicPromptBox {
         return { width: nextWidth, height: nextHeight };
     }
 
-    normalizeDefaultPanelPosition() {
+    applyDefaultPromptPosition() {
         if (!this.panel) {
-            return;
+            return null;
         }
 
-        const layerRect = this.layer.getBoundingClientRect();
-        const panelRect = this.panel.getBoundingClientRect();
+        const { width: viewportWidth, height: viewportHeight } = this.viewportSize();
+        const width = this.panel.offsetWidth;
+        const height = this.panel.offsetHeight;
+        const margin = 10;
+        const bottomGap = viewportHeight >= height + 92 + margin ? 92 : margin;
+        const left = viewportWidth - width - margin;
+        const top = viewportHeight - height - bottomGap;
 
-        this.positionPrompt(panelRect.left - layerRect.left, panelRect.top - layerRect.top);
+        return this.positionPrompt(left, top);
     }
 
     applyPromptLayout() {
@@ -3125,60 +3166,44 @@ export class MagicPromptBox {
             return;
         }
 
-        if (this.isMobile()) {
-            this.clearPanelSize();
-            this.clearPanelInlinePosition();
-            this.setFontScale(1);
-
-            return;
-        }
-
         const savedSize = this.readStore(PROMPT_SIZE_KEY);
         const savedPos = this.readStore(PROMPT_POSITION_KEY);
         const hasSavedSize = savedSize && Number.isFinite(savedSize.width) && Number.isFinite(savedSize.height);
-        const hasSavedPos = savedPos && Number.isFinite(savedPos.left) && Number.isFinite(savedPos.top);
+        const hasSavedPos = savedPos && Number.isFinite(savedPos.left) && Number.isFinite(savedPos.top) && savedPos.v === GEOMETRY_STORAGE_VERSION;
+        let appliedSize = null;
 
         if (hasSavedSize) {
-            this.setPanelSize(savedSize.width, savedSize.height);
+            appliedSize = this.setPanelSize(savedSize.width, savedSize.height);
+
+            if (appliedSize && (appliedSize.width !== savedSize.width || appliedSize.height !== savedSize.height || savedSize.v !== GEOMETRY_STORAGE_VERSION)) {
+                this.writeStore(PROMPT_SIZE_KEY, { ...appliedSize, v: GEOMETRY_STORAGE_VERSION });
+            }
         } else {
-            this.applyDefaultPortraitSize();
+            appliedSize = this.applyDefaultPortraitSize();
         }
 
         if (hasSavedPos) {
-            this.positionPrompt(savedPos.left, savedPos.top);
+            const pos = this.positionPrompt(savedPos.left, savedPos.top);
+
+            if (pos && (pos.left !== savedPos.left || pos.top !== savedPos.top)) {
+                this.writeStore(PROMPT_POSITION_KEY, { ...pos, v: GEOMETRY_STORAGE_VERSION });
+            }
         } else {
             this.clearPanelInlinePosition();
-
-            if (hasSavedSize) {
-                this.normalizeDefaultPanelPosition();
-            }
+            this.applyDefaultPromptPosition();
         }
 
-        this.updateFontScale();
+        this.updateFontScale(appliedSize?.width || this.panel.offsetWidth);
     }
 
     applyDefaultPortraitSize() {
         if (!this.panel || !this.layer) {
-            return;
+            return null;
         }
 
-        // Portrait 9:16 by default; shrink proportionally when the chart area is short.
-        const maxWidth = Math.max(200, this.layer.clientWidth - 8);
-        const maxHeight = Math.max(220, this.layer.clientHeight - 102);
-        let height = Math.min(640, maxHeight);
-        let width = height * 9 / 16;
+        const size = this.defaultPromptSize();
 
-        if (width > maxWidth) {
-            width = maxWidth;
-            height = width * 16 / 9;
-        }
-
-        if (width < MIN_PROMPT_WIDTH) {
-            width = Math.min(MIN_PROMPT_WIDTH, maxWidth);
-            height = Math.min(maxHeight, width * 16 / 9);
-        }
-
-        this.setPanelSize(width, height);
+        return this.setPanelSize(size.width, size.height);
     }
 
     positionMascot(left, top) {
@@ -3186,8 +3211,9 @@ export class MagicPromptBox {
             return null;
         }
 
-        const maxLeft = Math.max(0, this.layer.clientWidth - this.mascot.offsetWidth);
-        const maxTop = Math.max(0, this.layer.clientHeight - this.mascot.offsetHeight);
+        const { width: viewportWidth, height: viewportHeight } = this.viewportSize();
+        const maxLeft = Math.max(0, viewportWidth - this.mascot.offsetWidth);
+        const maxTop = Math.max(0, viewportHeight - this.mascot.offsetHeight);
         const x = this.clamp(left, 0, maxLeft);
         const y = this.clamp(top, 0, maxTop);
 
@@ -3200,10 +3226,18 @@ export class MagicPromptBox {
     }
 
     applyMascotPosition() {
+        if (!this.mascot) {
+            return;
+        }
+
         const saved = this.readStore(MASCOT_POSITION_KEY);
 
-        if (saved && Number.isFinite(saved.left) && Number.isFinite(saved.top)) {
-            this.positionMascot(saved.left, saved.top);
+        if (saved && Number.isFinite(saved.left) && Number.isFinite(saved.top) && saved.v === GEOMETRY_STORAGE_VERSION) {
+            const pos = this.positionMascot(saved.left, saved.top);
+
+            if (pos && (pos.left !== saved.left || pos.top !== saved.top)) {
+                this.writeStore(MASCOT_POSITION_KEY, { ...pos, v: GEOMETRY_STORAGE_VERSION });
+            }
         } else {
             this.mascot.style.left = '';
             this.mascot.style.top = '';
@@ -3213,20 +3247,20 @@ export class MagicPromptBox {
     }
 
     clampInlinePositions() {
-        if (!this.layer || this.panelResize) {
+        if (!this.layer || this.panelResize || this.panelDrag) {
             return;
         }
 
-        if (this.panel && this.isOpen && !this.isMobile() && !this.isMaximized) {
-            const width = Number.parseFloat(this.panel.style.width);
-            const height = Number.parseFloat(this.panel.style.height);
+        if (this.panel && this.isOpen && !this.isMaximized) {
+            const width = Number.parseFloat(this.panel.style.width) || this.panel.offsetWidth;
+            const height = Number.parseFloat(this.panel.style.height) || this.panel.offsetHeight;
 
             if (Number.isFinite(width) && Number.isFinite(height)) {
                 const applied = this.setPanelSize(width, height);
                 const savedSize = this.readStore(PROMPT_SIZE_KEY);
 
-                if (savedSize && applied) {
-                    this.writeStore(PROMPT_SIZE_KEY, applied);
+                if (savedSize && applied && (applied.width !== savedSize.width || applied.height !== savedSize.height)) {
+                    this.writeStore(PROMPT_SIZE_KEY, { ...applied, v: GEOMETRY_STORAGE_VERSION });
                 }
             }
 
@@ -3237,8 +3271,8 @@ export class MagicPromptBox {
                 const pos = this.positionPrompt(left, top);
                 const saved = this.readStore(PROMPT_POSITION_KEY);
 
-                if (saved && pos) {
-                    this.writeStore(PROMPT_POSITION_KEY, pos);
+                if (saved && pos && (pos.left !== saved.left || pos.top !== saved.top)) {
+                    this.writeStore(PROMPT_POSITION_KEY, { ...pos, v: GEOMETRY_STORAGE_VERSION });
                 }
             }
         }
@@ -3251,28 +3285,20 @@ export class MagicPromptBox {
                 const pos = this.positionMascot(left, top);
                 const saved = this.readStore(MASCOT_POSITION_KEY);
 
-                if (saved && pos) {
-                    this.writeStore(MASCOT_POSITION_KEY, pos);
+                if (saved && pos && (pos.left !== saved.left || pos.top !== saved.top)) {
+                    this.writeStore(MASCOT_POSITION_KEY, { ...pos, v: GEOMETRY_STORAGE_VERSION });
                 }
             }
         }
     }
 
     handleResize() {
-        if (!this.layer) {
+        if (!this.layer || this.panelResize || this.panelDrag) {
             return;
         }
 
         if (this.isMaximized) {
-            if (this.isMobile()) {
-                this.setFontScale(1);
-            } else {
-                this.updateFontScale();
-            }
-        } else if (this.isMobile()) {
-            this.clearPanelSize();
-            this.clearPanelInlinePosition();
-            this.setFontScale(1);
+            this.updateFontScale();
         } else if (this.isOpen) {
             this.applyPromptLayout();
         }
@@ -3281,29 +3307,30 @@ export class MagicPromptBox {
     }
 
     startPanelResize(event, direction = 'br') {
-        if (this.isMobile() || this.isMaximized || !this.panel || (event.pointerType === 'mouse' && event.button !== 0)) {
+        if (this.isMaximized || !this.panel || (event.pointerType === 'mouse' && event.button !== 0)) {
             return;
         }
 
         event.preventDefault();
         event.stopPropagation();
 
-        const layerRect = this.layer.getBoundingClientRect();
         const panelRect = this.panel.getBoundingClientRect();
-        const left = panelRect.left - layerRect.left;
-        const top = panelRect.top - layerRect.top;
+        const left = panelRect.left;
+        const top = panelRect.top;
+        const startWidth = panelRect.width;
+        const startHeight = panelRect.height;
 
         this.panelResize = {
-            direction,
+            direction: direction === 'tl' ? 'tl' : 'br',
             pointerId: event.pointerId,
             startX: event.clientX,
             startY: event.clientY,
-            startWidth: panelRect.width,
-            startHeight: panelRect.height,
+            startWidth,
+            startHeight,
             left,
             top,
-            right: left + panelRect.width,
-            bottom: top + panelRect.height,
+            right: left + startWidth,
+            bottom: top + startHeight,
             last: null,
         };
 
@@ -3311,8 +3338,8 @@ export class MagicPromptBox {
         this.panel.style.top = `${top}px`;
         this.panel.style.right = 'auto';
         this.panel.style.bottom = 'auto';
-        this.panel.style.width = `${panelRect.width}px`;
-        this.panel.style.height = `${panelRect.height}px`;
+        this.panel.style.width = `${startWidth}px`;
+        this.panel.style.height = `${startHeight}px`;
         this.panel.style.maxHeight = 'none';
         this.panel.classList.add('is-resizing');
         this.layer.classList.add('is-resizing');
@@ -3324,30 +3351,35 @@ export class MagicPromptBox {
 
             const dx = moveEvent.clientX - this.panelResize.startX;
             const dy = moveEvent.clientY - this.panelResize.startY;
+            const { width: viewportWidth, height: viewportHeight } = this.viewportSize();
+            const minSize = this.minPromptSize();
             let nextLeft = this.panelResize.left;
             let nextTop = this.panelResize.top;
-            let maxWidth;
-            let maxHeight;
             let width;
             let height;
 
             if (this.panelResize.direction === 'tl') {
-                maxWidth = Math.max(200, this.panelResize.right);
-                maxHeight = Math.max(220, this.panelResize.bottom);
-                const minWidth = Math.min(MIN_PROMPT_WIDTH, maxWidth);
-                const minHeight = Math.min(MIN_PROMPT_HEIGHT, maxHeight);
-                width = this.clamp(this.panelResize.startWidth - dx, minWidth, maxWidth);
-                height = this.clamp(this.panelResize.startHeight - dy, minHeight, maxHeight);
-                nextLeft = this.panelResize.right - width;
-                nextTop = this.panelResize.bottom - height;
+                const maxWidth = Math.max(1, Math.min(viewportWidth, this.panelResize.right));
+                const maxHeight = Math.max(1, Math.min(viewportHeight, this.panelResize.bottom));
+                const minWidth = Math.min(minSize.width, maxWidth);
+                const minHeight = Math.min(minSize.height, maxHeight);
+                width = Math.round(this.clamp(this.panelResize.startWidth - dx, minWidth, maxWidth));
+                height = Math.round(this.clamp(this.panelResize.startHeight - dy, minHeight, maxHeight));
+                nextLeft = Math.max(0, this.panelResize.right - width);
+                nextTop = Math.max(0, this.panelResize.bottom - height);
             } else {
-                maxWidth = Math.max(200, this.layer.clientWidth - this.panelResize.left);
-                maxHeight = Math.max(220, this.layer.clientHeight - this.panelResize.top);
-                const minWidth = Math.min(MIN_PROMPT_WIDTH, maxWidth);
-                const minHeight = Math.min(MIN_PROMPT_HEIGHT, maxHeight);
-                width = this.clamp(this.panelResize.startWidth + dx, minWidth, maxWidth);
-                height = this.clamp(this.panelResize.startHeight + dy, minHeight, maxHeight);
+                const maxWidth = Math.max(1, viewportWidth - this.panelResize.left);
+                const maxHeight = Math.max(1, viewportHeight - this.panelResize.top);
+                const minWidth = Math.min(minSize.width, maxWidth);
+                const minHeight = Math.min(minSize.height, maxHeight);
+                width = Math.round(this.clamp(this.panelResize.startWidth + dx, minWidth, maxWidth));
+                height = Math.round(this.clamp(this.panelResize.startHeight + dy, minHeight, maxHeight));
+                nextLeft = this.panelResize.left;
+                nextTop = this.panelResize.top;
             }
+
+            nextLeft = Math.round(nextLeft);
+            nextTop = Math.round(nextTop);
 
             this.panel.style.left = `${nextLeft}px`;
             this.panel.style.top = `${nextTop}px`;
@@ -3371,14 +3403,9 @@ export class MagicPromptBox {
             this.layer?.classList.remove('is-resizing');
 
             if (this.panelResize?.last) {
-                this.writeStore(PROMPT_SIZE_KEY, {
-                    width: this.panelResize.last.width,
-                    height: this.panelResize.last.height,
-                });
-                this.writeStore(PROMPT_POSITION_KEY, {
-                    left: this.panelResize.last.left,
-                    top: this.panelResize.last.top,
-                });
+                const { left: endLeft, top: endTop, width, height } = this.panelResize.last;
+                this.writeStore(PROMPT_SIZE_KEY, { width, height, v: GEOMETRY_STORAGE_VERSION });
+                this.writeStore(PROMPT_POSITION_KEY, { left: endLeft, top: endTop, v: GEOMETRY_STORAGE_VERSION });
             }
 
             this.panelResize = null;
@@ -3390,23 +3417,22 @@ export class MagicPromptBox {
     }
 
     startPanelDrag(event) {
-        if (this.isMobile() || this.isMaximized || !this.panel || (event.pointerType === 'mouse' && event.button !== 0)) {
+        if (this.isMaximized || !this.panel || (event.pointerType === 'mouse' && event.button !== 0)) {
             return;
         }
 
-        if (event.target.closest?.('button')) {
+        if (event.target.closest?.('button, select, input, textarea, a, label, [data-ai-resize]')) {
             return;
         }
 
         const panelRect = this.panel.getBoundingClientRect();
-        const layerRect = this.layer.getBoundingClientRect();
 
         this.panelDrag = {
             pointerId: event.pointerId,
             startX: event.clientX,
             startY: event.clientY,
-            left: panelRect.left - layerRect.left,
-            top: panelRect.top - layerRect.top,
+            left: panelRect.left,
+            top: panelRect.top,
             last: null,
         };
 
@@ -3440,7 +3466,11 @@ export class MagicPromptBox {
             this.layer?.classList.remove('is-dragging');
 
             if (this.panelDrag?.last) {
-                this.writeStore(PROMPT_POSITION_KEY, this.panelDrag.last);
+                this.writeStore(PROMPT_POSITION_KEY, {
+                    left: Math.round(this.panelDrag.last.left),
+                    top: Math.round(this.panelDrag.last.top),
+                    v: GEOMETRY_STORAGE_VERSION,
+                });
             }
 
             this.panelDrag = null;
@@ -3457,14 +3487,13 @@ export class MagicPromptBox {
         }
 
         const mascotRect = this.mascot.getBoundingClientRect();
-        const layerRect = this.layer.getBoundingClientRect();
 
         this.mascotDrag = {
             pointerId: event.pointerId,
             startX: event.clientX,
             startY: event.clientY,
-            left: mascotRect.left - layerRect.left,
-            top: mascotRect.top - layerRect.top,
+            left: mascotRect.left,
+            top: mascotRect.top,
             moved: false,
             last: null,
         };
@@ -3503,7 +3532,11 @@ export class MagicPromptBox {
             const moved = !!this.mascotDrag?.moved;
 
             if (moved && this.mascotDrag?.last) {
-                this.writeStore(MASCOT_POSITION_KEY, this.mascotDrag.last);
+                this.writeStore(MASCOT_POSITION_KEY, {
+                    left: Math.round(this.mascotDrag.last.left),
+                    top: Math.round(this.mascotDrag.last.top),
+                    v: GEOMETRY_STORAGE_VERSION,
+                });
                 window.setTimeout(() => {
                     this.suppressMascotClick = false;
                 }, 80);

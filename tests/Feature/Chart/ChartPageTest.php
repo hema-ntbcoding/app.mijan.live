@@ -1057,6 +1057,65 @@ class ChartPageTest extends TestCase
         $this->assertStringContainsString('data-chart-replay-countdown', $blade);
     }
 
+    public function test_ai_chatbox_resizes_to_half_default_and_moves_freely_across_viewport(): void
+    {
+        $js = file_get_contents(resource_path('js/chart/magic-prompt.js'));
+        $css = file_get_contents(resource_path('css/ai-prompt.css'));
+        $blade = file_get_contents(resource_path('views/livewire/common/chart/partials/ai-prompt.blade.php'));
+
+        foreach ([
+            'const GEOMETRY_STORAGE_VERSION = 2;',
+            'const BASE_PROMPT_HEIGHT = 640;',
+            'const PROMPT_PORTRAIT_RATIO = 9 / 16;',
+            'const MIN_PROMPT_SIZE_RATIO = 0.5;',
+            'const MIN_FONT_SCALE = 0.5;',
+            'viewportSize()',
+            'defaultPromptSize()',
+            'minPromptSize()',
+            'applyDefaultPromptPosition()',
+            'savedPos.v === GEOMETRY_STORAGE_VERSION',
+            'saved.v === GEOMETRY_STORAGE_VERSION',
+            'const maxLeft = Math.max(0, viewportWidth - this.panel.offsetWidth);',
+            'const maxTop = Math.max(0, viewportHeight - this.panel.offsetHeight);',
+            'const maxWidth = Math.max(1, Math.min(viewportWidth, this.panelResize.right));',
+            'const maxHeight = Math.max(1, viewportHeight - this.panelResize.top);',
+            'Expand Mijan AI panel to full screen',
+            'Restore Mijan AI panel size',
+        ] as $needle) {
+            $this->assertStringContainsString($needle, $js);
+        }
+
+        $this->assertStringNotContainsString('this.isMobile() || this.isMaximized', $js);
+        $this->assertStringNotContainsString('if (this.isMobile()) {
+            this.clearPanelSize();', $js);
+
+        $this->assertMatchesRegularExpression('/\.ai-layer\s*\{[^}]*position:\s*fixed;[^}]*inset:\s*0;[^}]*z-index:\s*60;/s', $css);
+        $this->assertMatchesRegularExpression('/\.ai-prompt\s*\{[^}]*position:\s*fixed;[^}]*container-type:\s*inline-size;[^}]*container-name:\s*ai-prompt;/s', $css);
+        $normalizedCss = str_replace("\r\n", "\n", $css);
+        $this->assertStringNotContainsString('top: auto !important;', $normalizedCss);
+        $this->assertStringNotContainsString('max-height: calc(100% - 16px);', $normalizedCss);
+        $this->assertStringNotContainsString("\n    .ai-prompt__resize {\n        display: none;", $normalizedCss);
+
+        foreach ([
+            '@container ai-prompt (max-width: 300px)',
+            '@container ai-prompt (max-width: 230px)',
+            '@container ai-prompt (max-width: 150px)',
+            'width: 30px;',
+            'padding-left: 34px;',
+        ] as $needle) {
+            $this->assertStringContainsString($needle, $css);
+        }
+
+        foreach ([
+            'data-ai-resize="tl"',
+            'data-ai-resize="br"',
+            'aria-label="Expand Mijan AI panel to full screen"',
+            'title="Expand to full screen"',
+        ] as $needle) {
+            $this->assertStringContainsString($needle, $blade);
+        }
+    }
+
     public function test_chart_resyncs_live_candles_after_tab_or_pwa_resume(): void
     {
         $workspace = file_get_contents(resource_path('js/chart/workspace.js'));

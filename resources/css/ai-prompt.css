@@ -13,9 +13,9 @@
     --ai-shadow:
         0 26px 64px -18px rgba(15, 23, 42, 0.32),
         0 10px 24px -12px rgba(16, 185, 129, 0.28);
-    position: absolute;
+    position: fixed;
     inset: 0;
-    z-index: 35;
+    z-index: 60;
     pointer-events: none;
     color: var(--ai-text);
 }
@@ -555,7 +555,7 @@
 /* ---------------------------------------------------------------- prompt box */
 
 .ai-prompt {
-    position: absolute;
+    position: fixed;
     right: 10px;
     bottom: 92px;
     z-index: 3;
@@ -572,6 +572,8 @@
     backdrop-filter: blur(18px);
     pointer-events: auto;
     isolation: isolate;
+    container-type: inline-size;
+    container-name: ai-prompt;
     animation: ai-panel-in 0.22s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
@@ -2102,23 +2104,7 @@
     }
 
     .ai-prompt {
-        left: 8px !important;
-        right: 8px !important;
-        bottom: 8px !important;
-        top: auto !important;
-        width: auto !important;
-        max-height: calc(100% - 16px);
         border-radius: 18px;
-    }
-
-    .ai-prompt__header {
-        cursor: default;
-        touch-action: auto;
-        padding: 12px 10px 9px;
-    }
-
-    .ai-prompt__grip {
-        display: none;
     }
 
     .ai-prompt__messages {
@@ -2156,11 +2142,436 @@
 }
 
 @media (max-width: 639px) {
+    .ai-composer__meta {
+        padding-right: 2px;
+    }
+}
+
+/* Touch devices: larger corner grips so resize is easy on phones/tablets in portrait + landscape. */
+@media (pointer: coarse) {
+    .ai-prompt__header {
+        padding-left: 34px;
+    }
+
     .ai-prompt__resize {
+        width: 30px;
+        height: 30px;
+        opacity: 0.82;
+    }
+
+    .ai-prompt__resize svg {
+        width: 15px;
+        height: 15px;
+    }
+
+    .ai-prompt__resize--tl {
+        top: 2px;
+        left: 2px;
+    }
+
+    .ai-prompt__resize--br {
+        right: 2px;
+        bottom: 2px;
+    }
+
+    .ai-composer {
+        padding-bottom: max(16px, env(safe-area-inset-bottom, 16px));
+    }
+}
+
+/* Compact layouts for small / heavily resized panels (down to 50% of the default size). */
+@container ai-prompt (max-width: 300px) {
+    .ai-prompt__header {
+        gap: 6px;
+        padding: 10px 8px 8px 26px;
+    }
+
+    .ai-prompt .ai-avatar {
+        width: 24px;
+        height: 24px;
+        border-radius: 8px;
+    }
+
+    .ai-prompt__title {
+        gap: 4px;
+        font-size: 12px;
+        line-height: 1.15;
+    }
+
+    .ai-prompt__badge {
+        height: 14px;
+        padding: 0 4px;
+        font-size: 6.5px;
+    }
+
+    .ai-prompt__subtitle {
+        font-size: 9px;
+    }
+
+    .ai-prompt .ai-icon-btn {
+        width: 24px;
+        height: 24px;
+        border-radius: 7px;
+    }
+
+    .ai-prompt .ai-icon-btn svg {
+        width: 13px;
+        height: 13px;
+    }
+
+    .ai-prompt__context {
+        gap: 4px;
+        padding: 6px 8px;
+    }
+
+    .ai-context-label {
         display: none;
     }
 
+    .ai-prompt .ai-context-chip {
+        height: 19px;
+        max-width: 100px;
+        gap: 3px;
+        padding: 0 6px;
+        font-size: 8.5px;
+    }
+
+    .ai-prompt .ai-context-chip svg {
+        width: 10px;
+        height: 10px;
+    }
+
+    .ai-prompt__messages {
+        gap: 6px;
+        padding: 8px 8px 6px;
+    }
+
+    .ai-welcome {
+        gap: 8px;
+    }
+
+    .ai-welcome__intro {
+        gap: 4px;
+    }
+
+    .ai-prompt .ai-welcome__avatar {
+        width: 30px;
+        height: 30px;
+    }
+
+    .ai-prompt .ai-welcome__avatar-core {
+        width: 25px;
+        height: 25px;
+        font-size: 8.5px;
+    }
+
+    .ai-welcome__title {
+        font-size: 13px;
+    }
+
+    .ai-welcome__title-spark {
+        font-size: 9px;
+    }
+
+    .ai-welcome__sub {
+        font-size: 9px;
+    }
+
+    .ai-prompt-list {
+        gap: 4px;
+    }
+
+    .ai-prompt-list__head {
+        margin-bottom: 1px;
+        font-size: 7.5px;
+    }
+
+    .ai-prompt-list__head svg {
+        width: 8px;
+        height: 8px;
+    }
+
+    .ai-prompt-item {
+        min-height: 38px;
+        gap: 6px;
+        padding: 6px 7px;
+        border-radius: 10px;
+    }
+
+    .ai-prompt-item__icon {
+        width: 20px;
+        height: 20px;
+        border-radius: 6px;
+    }
+
+    .ai-prompt-item__icon svg {
+        width: 10px;
+        height: 10px;
+    }
+
+    .ai-prompt-item__level {
+        padding: 1px 3px;
+        font-size: 6px;
+    }
+
+    .ai-prompt-item__text {
+        font-size: 10px;
+    }
+
+    .ai-prompt-item__sub {
+        font-size: 8.5px;
+    }
+
+    .ai-prompt-item__arrow {
+        width: 10px;
+        height: 10px;
+    }
+
+    .ai-prompt .ai-msg {
+        gap: 5px;
+    }
+
+    .ai-prompt .ai-msg__avatar {
+        width: 18px;
+        height: 18px;
+        border-radius: 6px;
+        font-size: 8px;
+    }
+
+    .ai-prompt .ai-msg__bubble {
+        max-width: 88%;
+        padding: 6px 8px;
+        border-radius: 11px;
+        font-size: 10px;
+        line-height: 1.45;
+    }
+
+    .ai-prompt .ai-suggestion {
+        gap: 6px;
+        min-height: 38px;
+        padding: 6px 7px;
+    }
+
+    .ai-prompt .ai-suggestion__icon {
+        width: 20px;
+        height: 20px;
+    }
+
+    .ai-composer {
+        padding: 6px 8px;
+    }
+
+    .ai-prompt .ai-composer__box {
+        gap: 3px;
+        padding: 3px;
+        border-radius: 12px;
+    }
+
+    .ai-prompt .ai-composer__attach,
+    .ai-prompt .ai-composer__send,
+    .ai-prompt .ai-composer__stop {
+        width: 26px;
+        height: 26px;
+        border-radius: 8px;
+    }
+
+    .ai-prompt .ai-composer__attach svg {
+        width: 14px;
+        height: 14px;
+    }
+
+    .ai-prompt .ai-composer__send svg,
+    .ai-prompt .ai-composer__stop svg {
+        width: 13px;
+        height: 13px;
+    }
+
+    .ai-prompt .ai-composer textarea {
+        min-height: 22px;
+        max-height: 80px;
+        padding: 3px 0 3px 2px;
+        font-size: 11px;
+        line-height: 1.4;
+    }
+
     .ai-composer__meta {
-        padding-right: 2px;
+        gap: 6px;
+        padding-top: 4px;
+        font-size: 8px;
+    }
+
+    .ai-composer__attachments {
+        padding-bottom: 5px;
+    }
+
+    .ai-prompt .ai-attachment {
+        width: 40px;
+        height: 40px;
+    }
+}
+
+@container ai-prompt (max-width: 230px) {
+    .ai-prompt__header {
+        gap: 4px;
+        padding: 8px 6px 6px 22px;
+    }
+
+    .ai-prompt .ai-avatar {
+        display: none;
+    }
+
+    .ai-prompt__badge {
+        display: none;
+    }
+
+    .ai-prompt__title {
+        display: block;
+        overflow: hidden;
+        font-size: 11px;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+
+    .ai-prompt__subtitle {
+        font-size: 8px;
+    }
+
+    .ai-prompt__messages {
+        padding: 6px 6px 4px;
+    }
+
+    .ai-prompt .ai-welcome__avatar {
+        display: none;
+    }
+
+    .ai-welcome__title {
+        font-size: 12px;
+    }
+
+    .ai-prompt-item {
+        min-height: 34px;
+        padding: 5px 6px;
+    }
+
+    .ai-prompt-item__level,
+    .ai-prompt-item__sub {
+        display: none;
+    }
+
+    .ai-context-chip--tools {
+        display: none;
+    }
+
+    .ai-prompt .ai-msg__avatar {
+        display: none;
+    }
+
+    .ai-prompt .ai-msg__bubble {
+        max-width: 94%;
+        padding: 5px 7px;
+        font-size: 9.5px;
+    }
+
+    .ai-composer {
+        padding: 5px 6px;
+    }
+
+    .ai-composer__meta {
+        display: none;
+    }
+
+    .ai-prompt .ai-composer__attach,
+    .ai-prompt .ai-composer__send,
+    .ai-prompt .ai-composer__stop {
+        width: 24px;
+        height: 24px;
+    }
+
+    .ai-prompt .ai-composer textarea {
+        font-size: 10.5px;
+    }
+}
+
+/* Touch: keep header + composer controls comfortably tappable even at compact widths. */
+@media (pointer: coarse) {
+    .ai-prompt .ai-icon-btn {
+        width: 28px;
+        height: 28px;
+    }
+
+    .ai-prompt .ai-icon-btn svg {
+        width: 14px;
+        height: 14px;
+    }
+
+    .ai-prompt .ai-composer__attach,
+    .ai-prompt .ai-composer__send,
+    .ai-prompt .ai-composer__stop {
+        width: 28px;
+        height: 28px;
+    }
+}
+
+/* Ultra-compact state (tiny landscape screens resized to 50%): keep header + composer usable. */
+@container ai-prompt (max-width: 150px) {
+    .ai-prompt__header {
+        gap: 2px;
+        padding: 7px 4px 5px 22px;
+    }
+
+    .ai-prompt__title {
+        font-size: 10.5px;
+    }
+
+    .ai-prompt__subtitle {
+        display: none;
+    }
+
+    .ai-prompt__actions [data-ai-reset] {
+        display: none;
+    }
+
+    .ai-prompt__context {
+        display: none;
+    }
+
+    .ai-prompt-list__head {
+        display: none;
+    }
+
+    .ai-welcome {
+        gap: 6px;
+    }
+
+    .ai-welcome__sub {
+        display: none;
+    }
+
+    .ai-prompt .ai-prompt-item {
+        padding: 5px;
+    }
+
+    .ai-prompt .ai-msg__bubble {
+        padding: 4px 6px;
+        font-size: 9px;
+    }
+
+    .ai-composer {
+        padding: 4px 5px;
+    }
+
+    .ai-prompt .ai-composer textarea {
+        font-size: 10px;
+    }
+}
+
+/* Touch: compact container rules above must not squeeze the larger grips / header inset. */
+@media (pointer: coarse) {
+    .ai-prompt__header {
+        padding-left: 34px;
+    }
+
+    .ai-composer {
+        padding-bottom: max(16px, env(safe-area-inset-bottom, 16px));
     }
 }
