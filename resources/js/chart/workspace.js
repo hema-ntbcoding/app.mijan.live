@@ -485,6 +485,10 @@ export class ChartWorkspace {
         this.liveEnabled = false;
         this.polling = false;
         this.pollTimer = null;
+        this.lastLiveSyncAt = null;
+        this.resumeSyncPending = false;
+        this.onAppOnline = null;
+        this.onAppPageShow = null;
         this.countdownTimer = null;
         this.lastZeroPollAt = 0;
         this.hoverCandle = null;
@@ -3218,8 +3222,14 @@ export class ChartWorkspace {
         this.onVisibilityForViewport = () => {
             if (document.visibilityState === 'hidden') {
                 this.persistViewport();
+
+                return;
             }
+
+            this.handleAppResume();
         };
+        this.onAppOnline = () => this.handleAppResume();
+        this.onAppPageShow = () => this.handleAppResume();
         this.onViewportInteractionEnd = () => {
             this.watchManualPriceScale();
             this.schedulePersistViewport();
@@ -3227,6 +3237,8 @@ export class ChartWorkspace {
         window.addEventListener('beforeunload', this.onPersistViewport);
         window.addEventListener('pagehide', this.onPersistViewport);
         document.addEventListener('visibilitychange', this.onVisibilityForViewport);
+        window.addEventListener('online', this.onAppOnline);
+        window.addEventListener('pageshow', this.onAppPageShow);
         this.canvasEl?.addEventListener('pointerup', this.onViewportInteractionEnd, { passive: true });
         this.canvasEl?.addEventListener('touchend', this.onViewportInteractionEnd, { passive: true });
         this.canvasEl?.addEventListener('wheel', this.onViewportInteractionEnd, { passive: true });
@@ -3474,6 +3486,8 @@ export class ChartWorkspace {
         this.stopLiveTimers();
         this.setLoading(true);
         this.hideError();
+        this.lastLiveSyncAt = null;
+        this.resumeSyncPending = false;
 
         try {
             const payload = await fetchCandles(
@@ -3551,6 +3565,7 @@ export class ChartWorkspace {
             this.engine?.load(this.instrument);
             this.applyCountdownBucket(payload);
             this.startCountdown();
+            this.lastLiveSyncAt = Date.now();
             this.scheduleLivePoll();
             // Let the focused range + price-scale width settle, then make sure the quote-card gap is intact.
             window.requestAnimationFrame(() => {
@@ -4052,6 +4067,35 @@ export class ChartWorkspace {
 
     // ---------------------------------------------------------------- live polling + countdown
 
+    /**
+     * Tab / PWA / system-sleep resume: timers were throttled (or frozen) while the chart was
+     * hidden, so fire the live sync immediately instead of waiting for the next scheduled tick.
+     * The poll itself detects the hidden gap and backfills the missed candles.
+     */
+    handleAppResume() {
+        if (this.destroyed || !this.liveEnabled || !this.instrument || this.replayState?.active) {
+            return;
+        }
+
+        if (document.visibilityState === 'hidden' || this.trimmedNewer) {
+            return;
+        }
+
+        this.resumeSyncPending = true;
+        this.updateCountdown();
+
+        if (this.polling) {
+            return;
+        }
+
+        if (this.pollTimer) {
+            clearTimeout(this.pollTimer);
+            this.pollTimer = null;
+        }
+
+        this.pollLive({ resume: true });
+    }
+
     scheduleLivePoll() {
         if (this.pollTimer) {
             clearTimeout(this.pollTimer);
@@ -4065,7 +4109,7 @@ export class ChartWorkspace {
         this.pollTimer = setTimeout(() => this.pollLive(), this.liveDelay());
     }
 
-    async pollLive() {
+    async pollLive(options = {}) {
         this.pollTimer = null;
 
         if (this.destroyed || this.polling || !this.liveEnabled || !this.instrument || this.replayState?.active) {
@@ -4082,7 +4126,10 @@ export class ChartWorkspace {
         const liveLimit = micro
             ? Math.max(2, Math.min(50, Number(this.config?.live?.micro_live_limit) || 50))
             : 2;
+        const resumeRequested = options.resume === true || this.resumeSyncPending === true;
+        this.resumeSyncPending = false;
         let needsResync = false;
+        let pollOk = false;
         this.polling = true;
 
         try {
@@ -4095,8 +4142,18 @@ export class ChartWorkspace {
             });
 
             if (seq === this.requestSeq && !this.destroyed) {
-                if (micro && this.microLiveNeedsResync(payload, liveLimit)) {
-                    needsResync = true;
+                pollOk = true;
+
+                if (micro) {
+                    if (this.microLiveNeedsResync(payload, liveLimit)) {
+                        needsResync = true;
+                    } else {
+                        this.mergeLiveCandles(payload);
+                    }
+                } else if (this.timeLiveNeedsGapResync(payload, resumeRequested)) {
+                    if (await this.repairLiveGap(payload, seq) === 'reload') {
+                        needsResync = true;
+                    }
                 } else {
                     this.mergeLiveCandles(payload);
                 }
@@ -4104,14 +4161,147 @@ export class ChartWorkspace {
         } catch (error) {
             // Silent: keep the chart interactive and retry on the next tick.
         } finally {
+            if (pollOk && seq === this.requestSeq && !this.destroyed) {
+                this.lastLiveSyncAt = Date.now();
+            }
+
             this.polling = false;
 
             if (needsResync) {
                 this.loadInitial().catch(() => {});
+            } else if (this.resumeSyncPending && !this.destroyed && document.visibilityState !== 'hidden') {
+                // A resume happened while this poll was in flight — sync again right away.
+                this.pollTimer = setTimeout(() => this.pollLive(), 0);
             } else {
                 this.scheduleLivePoll();
             }
         }
+    }
+
+    /**
+     * Time candles: the live endpoint only carries the latest two bars. If the incoming bars do
+     * not continue the local series seamlessly (hidden tab / throttled timer / network drop left
+     * missing bars in between), merging them directly would leave a silent hole in the chart.
+     */
+    timeLiveNeedsGapResync(payload, resumeRequested = false) {
+        const incoming = payload?.candles || [];
+        const last = this.candles[this.candles.length - 1];
+
+        if (!last || incoming.length === 0) {
+            return false;
+        }
+
+        const lastTime = Number(last.time);
+        const firstTime = Number(incoming[0].time);
+        const incomingLast = incoming[incoming.length - 1];
+        const incomingLastTime = Number(incomingLast.time);
+
+        if (incomingLastTime < lastTime) {
+            return true;
+        }
+
+        const step = Math.max(1, this.timeframeSeconds());
+
+        if (firstTime > lastTime && (firstTime - lastTime) > step * 1.5) {
+            return true;
+        }
+
+        if (resumeRequested && incomingLastTime > lastTime && this.lastLiveSyncAt) {
+            const elapsedMs = Date.now() - this.lastLiveSyncAt;
+
+            if (elapsedMs > Math.max(2000, step * 1000 * 1.5)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * Backfill every missed candle after the local tail through the existing "after" pagination
+     * endpoint, then merge the combined run so the series stays continuous (Auto follow stays
+     * on the latest candle; a scrolled-back / Free-mode viewport is preserved).
+     */
+    async repairLiveGap(payload, seq) {
+        const current = this.candles[this.candles.length - 1];
+        const incoming = payload?.candles || [];
+
+        if (!current) {
+            this.mergeLiveCandles(payload);
+
+            return 'merged';
+        }
+
+        const targetTime = incoming.length > 0 ? Number(incoming[incoming.length - 1].time) : null;
+        const result = await this.fetchMissedCandles(Number(current.time), targetTime);
+
+        if (seq !== this.requestSeq || this.destroyed) {
+            return 'stale';
+        }
+
+        if (!result.complete) {
+            return 'reload';
+        }
+
+        const merged = new Map();
+
+        result.candles.forEach((candle) => merged.set(Number(candle.time), candle));
+        incoming.forEach((candle) => merged.set(Number(candle.time), candle));
+
+        const combined = [...merged.values()].sort((a, b) => Number(a.time) - Number(b.time));
+
+        if (combined.length === 0) {
+            this.mergeLiveCandles(payload);
+
+            return 'merged';
+        }
+
+        this.mergeLiveCandles({ ...payload, candles: combined });
+
+        return 'merged';
+    }
+
+    async fetchMissedCandles(lastTime, targetTime = null) {
+        const maxLimit = Math.max(50, Math.min(1500, Number(this.config?.limits?.max) || 1500));
+        const pageLimit = Math.min(500, maxLimit);
+        const maxPages = 8;
+        let cursor = Number(lastTime);
+        const collected = [];
+        let complete = false;
+
+        for (let page = 0; page < maxPages; page++) {
+            const payload = await fetchCandles(this.dataUrl, {
+                instrument: this.instrument,
+                timeframe: this.timeframe,
+                limit: pageLimit,
+                after: cursor,
+                candleType: this.candleType,
+                candleSize: this.candleSize,
+            });
+
+            const list = (payload.candles || [])
+                .filter((candle) => Number(candle.time) > cursor)
+                .sort((a, b) => Number(a.time) - Number(b.time));
+
+            if (list.length === 0) {
+                break;
+            }
+
+            collected.push(...list);
+            cursor = Number(list[list.length - 1].time);
+
+            if (targetTime !== null && cursor >= Number(targetTime)) {
+                complete = true;
+
+                break;
+            }
+
+            if (!payload.has_more_newer) {
+                break;
+            }
+        }
+
+        return { candles: collected, complete };
     }
 
     /**
@@ -11548,6 +11738,16 @@ export class ChartWorkspace {
         if (this.onVisibilityForViewport) {
             document.removeEventListener('visibilitychange', this.onVisibilityForViewport);
             this.onVisibilityForViewport = null;
+        }
+
+        if (this.onAppOnline) {
+            window.removeEventListener('online', this.onAppOnline);
+            this.onAppOnline = null;
+        }
+
+        if (this.onAppPageShow) {
+            window.removeEventListener('pageshow', this.onAppPageShow);
+            this.onAppPageShow = null;
         }
 
         if (this.onViewportInteractionEnd) {

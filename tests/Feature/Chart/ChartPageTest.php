@@ -1032,4 +1032,37 @@ class ChartPageTest extends TestCase
             $this->assertStringContainsString($needle, $css);
         }
     }
+
+    public function test_chart_resyncs_live_candles_after_tab_or_pwa_resume(): void
+    {
+        $workspace = file_get_contents(resource_path('js/chart/workspace.js'));
+
+        foreach ([
+            'this.lastLiveSyncAt = null;',
+            'this.resumeSyncPending = false;',
+            'this.onAppOnline = null;',
+            'this.onAppPageShow = null;',
+            "window.addEventListener('online', this.onAppOnline);",
+            "window.addEventListener('pageshow', this.onAppPageShow);",
+            "window.removeEventListener('online', this.onAppOnline);",
+            "window.removeEventListener('pageshow', this.onAppPageShow);",
+            'handleAppResume()',
+            'this.resumeSyncPending = true;',
+            'this.pollLive({ resume: true });',
+            'const resumeRequested = options.resume === true || this.resumeSyncPending === true;',
+            'timeLiveNeedsGapResync(payload, resumeRequested)',
+            'repairLiveGap(payload, seq)',
+            'fetchMissedCandles(lastTime, targetTime = null)',
+            'after: cursor,',
+            'has_more_newer',
+            'if (incomingLastTime < lastTime) {',
+            'step * 1.5',
+            'this.lastLiveSyncAt = Date.now();',
+            "if (await this.repairLiveGap(payload, seq) === 'reload') {",
+            'this.mergeLiveCandles({ ...payload, candles: combined });',
+            "this.resumeSyncPending && !this.destroyed && document.visibilityState !== 'hidden'",
+        ] as $needle) {
+            $this->assertStringContainsString($needle, $workspace);
+        }
+    }
 }
