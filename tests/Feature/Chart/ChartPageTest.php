@@ -919,6 +919,12 @@ class ChartPageTest extends TestCase
             ->assertSee('data-chart-quick-ring-tf-amount', false)
             ->assertSee('data-chart-quick-ring-tf-unit', false)
             ->assertSee('data-chart-quick-ring-candle-kind', false)
+            ->assertSee('data-chart-quick-ring-ring-scale', false)
+            ->assertSee('data-chart-quick-ring-ring-scale-value', false)
+            ->assertSee('data-chart-quick-ring-icon-scale', false)
+            ->assertSee('data-chart-quick-ring-icon-scale-value', false)
+            ->assertSee('data-chart-quick-ring-size-reset', false)
+            ->assertSee('Reset defaults', false)
             ->assertSee('data-chart-quick-ring-reset', false);
 
         $js = file_get_contents(resource_path('js/chart/quick-ring.js'));
@@ -929,6 +935,30 @@ class ChartPageTest extends TestCase
         foreach ([
             "QUICK_RING_STORAGE_KEY = 'mijan:chart:quick-ring'",
             'QUICK_RING_MAX_ITEMS = 16',
+            'QUICK_RING_SIZE_MIN = 70',
+            'QUICK_RING_SIZE_MAX = 140',
+            'QUICK_RING_SIZE_STEP = 5',
+            'QUICK_RING_DEFAULT_SCALE = 100',
+            'RING_BASE_RADIUS = 113.6',
+            'RING_BASE_ITEM = 40',
+            'RING_BASE_ITEM_COMPACT = 35.2',
+            'RING_BASE_ICON = 14.4',
+            'RING_BASE_GLYPH = 8.8',
+            'RING_BASE_LABEL = 5.8',
+            'RING_BASE_HUB_ICON = 12',
+            'RING_BASE_HUB_LABEL = 5.2',
+            'normalizeScale(value)',
+            'scaleValue(value)',
+            'handleSettingsInput(event)',
+            'setRingScale(value)',
+            'setIconScale(value)',
+            'syncSizeSliders()',
+            'resetSizes()',
+            "setProperty('--ring-icon-size'",
+            "setProperty('--ring-glyph-size'",
+            "setProperty('--ring-label-size'",
+            "setProperty('--ring-hub-icon-size'",
+            "setProperty('--ring-hub-label-size'",
             'QUICK_RING_DEFAULT_ITEMS = [',
             "'tool:price_range'",
             "'tool:horizontal_line'",
@@ -980,6 +1010,13 @@ class ChartPageTest extends TestCase
             '.chart-quick-ring__hub {',
             '--ring-x',
             '--ring-y',
+            'var(--ring-icon-size, 14.4px)',
+            'var(--ring-glyph-size, 8.8px)',
+            'var(--ring-label-size, 5.8px)',
+            'var(--ring-hub-icon-size, 12px)',
+            'var(--ring-hub-label-size, 5.2px)',
+            '.chart-quick-ring-settings__size-row',
+            '.chart-quick-ring-settings__size-value',
             '@media (prefers-reduced-motion: reduce)',
         ] as $needle) {
             $this->assertStringContainsString($needle, $css);

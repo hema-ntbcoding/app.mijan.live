@@ -193,8 +193,8 @@
     display: flex;
     align-items: center;
     justify-content: center;
-    width: 18px;
-    height: 18px;
+    width: var(--ring-icon-size, 14.4px);
+    height: var(--ring-icon-size, 14.4px);
     flex-shrink: 0;
     pointer-events: none;
 }
@@ -212,7 +212,7 @@
 
 .chart-quick-ring__glyph {
     display: block;
-    font-size: 11px;
+    font-size: var(--ring-glyph-size, 8.8px);
     font-weight: 900;
     line-height: 1;
     letter-spacing: -0.02em;
@@ -226,25 +226,17 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-    font-size: 7px;
+    font-size: var(--ring-label-size, 5.8px);
     font-weight: 800;
     line-height: 1;
     letter-spacing: 0.01em;
     text-transform: uppercase;
-    opacity: 0.78;
+    opacity: 0.8;
     pointer-events: none;
 }
 
 .chart-quick-ring__item.is-active .chart-quick-ring__label {
     opacity: 0.95;
-}
-
-.chart-quick-ring__track.is-compact .chart-quick-ring__glyph {
-    font-size: 9px;
-}
-
-.chart-quick-ring__track.is-compact .chart-quick-ring__label {
-    font-size: 6px;
 }
 
 .chart-quick-ring__hub {
@@ -292,13 +284,13 @@
 }
 
 .chart-quick-ring__hub svg {
-    width: 15px;
-    height: 15px;
+    width: var(--ring-hub-icon-size, 12px);
+    height: var(--ring-hub-icon-size, 12px);
     pointer-events: none;
 }
 
 .chart-quick-ring__hub-label {
-    font-size: 6.5px;
+    font-size: var(--ring-hub-label-size, 5.2px);
     font-weight: 800;
     line-height: 1;
     letter-spacing: 0.02em;
@@ -768,6 +760,123 @@
 
 .chart-quick-ring-settings__error[hidden] {
     display: none !important;
+}
+
+.chart-quick-ring-settings__sizes {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding: 10px 11px;
+    border: 1px solid #e2e8f0;
+    border-radius: 16px;
+    background: linear-gradient(180deg, #ffffff 0%, #f8fafc 100%);
+}
+
+.dark .chart-quick-ring-settings__sizes {
+    border-color: #334155;
+    background: linear-gradient(180deg, #0f172a 0%, #111c2e 100%);
+}
+
+.chart-quick-ring-settings__size-row {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.chart-quick-ring-settings__size-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+}
+
+.chart-quick-ring-settings__size-name {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 10.5px;
+    font-weight: 800;
+    color: #334155;
+}
+
+.dark .chart-quick-ring-settings__size-name {
+    color: #e2e8f0;
+}
+
+.chart-quick-ring-settings__size-value {
+    display: inline-flex;
+    min-width: 44px;
+    align-items: center;
+    justify-content: center;
+    padding: 2px 7px;
+    border-radius: 999px;
+    background: #ecfdf5;
+    color: #047857;
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 10px;
+    font-weight: 900;
+    line-height: 1.2;
+}
+
+.dark .chart-quick-ring-settings__size-value {
+    background: rgba(16, 185, 129, 0.16);
+    color: #6ee7b7;
+}
+
+.chart-quick-ring-settings__size-row input[type='range'] {
+    width: 100%;
+    height: 18px;
+    margin: 0;
+    accent-color: #10b981;
+    cursor: pointer;
+}
+
+.chart-quick-ring-settings__size-footer {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    flex-wrap: wrap;
+}
+
+.chart-quick-ring-settings__size-note {
+    font-size: 9.5px;
+    font-weight: 600;
+    color: #94a3b8;
+}
+
+.chart-quick-ring-settings__size-reset {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    height: 26px;
+    padding: 0 9px;
+    border: 1px solid #e2e8f0;
+    border-radius: 999px;
+    background: #ffffff;
+    color: #475569;
+    font-size: 9.5px;
+    font-weight: 800;
+    cursor: pointer;
+    transition: border-color 0.15s ease, background 0.15s ease, color 0.15s ease;
+}
+
+.chart-quick-ring-settings__size-reset:hover {
+    border-color: #a7f3d0;
+    background: #ecfdf5;
+    color: #047857;
+}
+
+.dark .chart-quick-ring-settings__size-reset {
+    border-color: #334155;
+    background: #1e293b;
+    color: #cbd5e1;
+}
+
+.dark .chart-quick-ring-settings__size-reset:hover {
+    border-color: rgba(16, 185, 129, 0.45);
+    background: rgba(16, 185, 129, 0.14);
+    color: #6ee7b7;
 }
 
 @media (max-width: 420px) {

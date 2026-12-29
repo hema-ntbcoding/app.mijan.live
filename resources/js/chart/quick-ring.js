@@ -3,6 +3,20 @@ import { DRAWING_TOOLS } from './drawings/tools';
 export const QUICK_RING_STORAGE_KEY = 'mijan:chart:quick-ring';
 export const QUICK_RING_POPUP = 'chart-quick-ring-settings';
 export const QUICK_RING_MAX_ITEMS = 16;
+export const QUICK_RING_SIZE_MIN = 70;
+export const QUICK_RING_SIZE_MAX = 140;
+export const QUICK_RING_SIZE_STEP = 5;
+export const QUICK_RING_DEFAULT_SCALE = 100;
+
+// Defaults are 20% smaller than the original 142px orbit / 50px item / 18px icon.
+const RING_BASE_RADIUS = 113.6;
+const RING_BASE_ITEM = 40;
+const RING_BASE_ITEM_COMPACT = 35.2;
+const RING_BASE_ICON = 14.4;
+const RING_BASE_GLYPH = 8.8;
+const RING_BASE_LABEL = 5.8;
+const RING_BASE_HUB_ICON = 12;
+const RING_BASE_HUB_LABEL = 5.2;
 
 export const QUICK_RING_DEFAULT_ITEMS = [
     'tool:price_range',
@@ -98,6 +112,10 @@ export class QuickRing {
             candleValue: this.settingsEl?.querySelector('[data-chart-quick-ring-candle-value]') || null,
             candleError: this.settingsEl?.querySelector('[data-chart-quick-ring-candle-error]') || null,
             error: this.settingsEl?.querySelector('[data-chart-quick-ring-error]') || null,
+            ringScale: this.settingsEl?.querySelector('[data-chart-quick-ring-ring-scale]') || null,
+            ringScaleValue: this.settingsEl?.querySelector('[data-chart-quick-ring-ring-scale-value]') || null,
+            iconScale: this.settingsEl?.querySelector('[data-chart-quick-ring-icon-scale]') || null,
+            iconScaleValue: this.settingsEl?.querySelector('[data-chart-quick-ring-icon-scale-value]') || null,
         };
         this.isOpen = false;
         this.ringItems = [];
@@ -124,6 +142,7 @@ export class QuickRing {
             }
         };
         this.onSettingsClick = (event) => this.handleSettingsClick(event);
+        this.onSettingsInput = (event) => this.handleSettingsInput(event);
 
         this.bind();
         this.applyEnabledUi();
@@ -161,6 +180,7 @@ export class QuickRing {
             });
         });
         this.panelEl?.addEventListener('click', this.onSettingsClick);
+        this.panelEl?.addEventListener('input', this.onSettingsInput);
         this.panelEl?.addEventListener('keydown', (event) => {
             if (event.key !== 'Enter') {
                 return;
@@ -185,6 +205,7 @@ export class QuickRing {
         window.removeEventListener('keydown', this.onWindowKeydown, true);
         window.removeEventListener('resize', this.onWindowResize);
         this.panelEl?.removeEventListener('click', this.onSettingsClick);
+        this.panelEl?.removeEventListener('input', this.onSettingsInput);
         this.isOpen = false;
     }
 
@@ -206,8 +227,30 @@ export class QuickRing {
         return resolved;
     }
 
+    normalizeScale(value) {
+        const numeric = Number(value);
+        const fallback = QUICK_RING_DEFAULT_SCALE;
+
+        if (!Number.isFinite(numeric)) {
+            return fallback;
+        }
+
+        const stepped = Math.round(numeric / QUICK_RING_SIZE_STEP) * QUICK_RING_SIZE_STEP;
+
+        return Math.min(QUICK_RING_SIZE_MAX, Math.max(QUICK_RING_SIZE_MIN, stepped));
+    }
+
+    scaleValue(value) {
+        return this.normalizeScale(value) / 100;
+    }
+
     loadState() {
-        const fallback = { enabled: true, items: this.resolveItems(QUICK_RING_DEFAULT_ITEMS) };
+        const fallback = {
+            enabled: true,
+            items: this.resolveItems(QUICK_RING_DEFAULT_ITEMS),
+            ringScale: QUICK_RING_DEFAULT_SCALE,
+            iconScale: QUICK_RING_DEFAULT_SCALE,
+        };
         let raw = null;
 
         try {
@@ -225,6 +268,8 @@ export class QuickRing {
         return {
             enabled: raw.enabled !== false,
             items: items.length > 0 ? items.slice(0, QUICK_RING_MAX_ITEMS) : fallback.items,
+            ringScale: this.normalizeScale(raw.ringScale),
+            iconScale: this.normalizeScale(raw.iconScale),
         };
     }
 
@@ -522,15 +567,24 @@ export class QuickRing {
         const count = items.length;
         const margin = 8;
         const maxExtent = Math.max(60, Math.min(width, height) / 2 - margin);
-        let size = count > 12 ? 44 : 50;
-        let radius = Math.min(142, maxExtent - size / 2);
+        const ringScale = this.scaleValue(this.state.ringScale);
+        const iconScale = this.scaleValue(this.state.iconScale);
+        const baseSize = (count > 12 ? RING_BASE_ITEM_COMPACT : RING_BASE_ITEM) * iconScale;
+        let size = baseSize;
+        let radius = Math.min(RING_BASE_RADIUS * ringScale, maxExtent - size / 2);
         const chord = 2 * radius * Math.sin(Math.PI / count);
 
         if (chord < size * 1.04) {
-            size = Math.max(34, Math.min(size, chord / 1.04));
+            size = Math.max(26, Math.min(size, chord / 1.04));
         }
 
-        radius = Math.max(40, Math.min(radius, maxExtent - size / 2));
+        radius = Math.max(24, Math.min(radius, maxExtent - size / 2));
+        const fit = baseSize > 0 ? size / baseSize : 1;
+        const iconPx = RING_BASE_ICON * iconScale * fit;
+        const glyphPx = RING_BASE_GLYPH * iconScale * fit;
+        const labelPx = Math.max(5, RING_BASE_LABEL * iconScale * fit);
+        const hubIconPx = RING_BASE_HUB_ICON * iconScale * fit;
+        const hubLabelPx = Math.max(4.6, RING_BASE_HUB_LABEL * iconScale * fit);
 
         const extent = radius + size / 2 + margin;
         const rawX = clientX - rect.left;
@@ -553,7 +607,11 @@ export class QuickRing {
         this.trackEl.style.setProperty('--ring-radius', `${radius}px`);
         this.trackEl.style.setProperty('--ring-orbit', `${radius * 2}px`);
         this.trackEl.style.setProperty('--ring-size', `${size}px`);
-        this.trackEl.classList.toggle('is-compact', size < 44);
+        this.trackEl.style.setProperty('--ring-icon-size', `${iconPx.toFixed(2)}px`);
+        this.trackEl.style.setProperty('--ring-glyph-size', `${glyphPx.toFixed(2)}px`);
+        this.trackEl.style.setProperty('--ring-label-size', `${labelPx.toFixed(2)}px`);
+        this.trackEl.style.setProperty('--ring-hub-icon-size', `${hubIconPx.toFixed(2)}px`);
+        this.trackEl.style.setProperty('--ring-hub-label-size', `${hubLabelPx.toFixed(2)}px`);
 
         this.itemsEl.textContent = '';
 
@@ -798,10 +856,58 @@ export class QuickRing {
 
     resetDefaults() {
         this.state.items = this.resolveItems(QUICK_RING_DEFAULT_ITEMS);
+        this.state.ringScale = QUICK_RING_DEFAULT_SCALE;
+        this.state.iconScale = QUICK_RING_DEFAULT_SCALE;
         this.clearErrors();
         this.saveState();
         this.renderSettings();
         this.haptic(4);
+    }
+
+    setRingScale(value) {
+        this.state.ringScale = this.normalizeScale(value);
+        this.saveState();
+        this.syncSizeSliders();
+    }
+
+    setIconScale(value) {
+        this.state.iconScale = this.normalizeScale(value);
+        this.saveState();
+        this.syncSizeSliders();
+    }
+
+    resetSizes() {
+        this.state.ringScale = QUICK_RING_DEFAULT_SCALE;
+        this.state.iconScale = QUICK_RING_DEFAULT_SCALE;
+        this.saveState();
+        this.syncSizeSliders();
+        this.haptic(4);
+    }
+
+    syncSizeSliders() {
+        if (this.els.ringScale) {
+            this.els.ringScale.value = String(this.state.ringScale);
+        }
+
+        if (this.els.iconScale) {
+            this.els.iconScale.value = String(this.state.iconScale);
+        }
+
+        if (this.els.ringScaleValue) {
+            this.els.ringScaleValue.textContent = `${this.state.ringScale}%`;
+        }
+
+        if (this.els.iconScaleValue) {
+            this.els.iconScaleValue.textContent = `${this.state.iconScale}%`;
+        }
+    }
+
+    handleSettingsInput(event) {
+        if (event.target.matches?.('[data-chart-quick-ring-ring-scale]')) {
+            this.setRingScale(event.target.value);
+        } else if (event.target.matches?.('[data-chart-quick-ring-icon-scale]')) {
+            this.setIconScale(event.target.value);
+        }
     }
 
     addCustomTimeframe() {
@@ -900,6 +1006,13 @@ export class QuickRing {
         if (reset) {
             event.preventDefault();
             this.resetDefaults();
+
+            return;
+        }
+
+        if (event.target.closest?.('[data-chart-quick-ring-size-reset]')) {
+            event.preventDefault();
+            this.resetSizes();
 
             return;
         }
@@ -1044,6 +1157,7 @@ export class QuickRing {
             this.els.tfUnit.innerHTML = units.map(([value, label]) => `<option value="${value}"${value === current ? ' selected' : ''}>${label}</option>`).join('');
         }
 
+        this.syncSizeSliders();
         this.applyEnabledUi();
     }
 }

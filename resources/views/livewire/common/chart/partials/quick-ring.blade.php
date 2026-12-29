@@ -53,6 +53,43 @@
 
             <section>
                 <div class="flex items-center justify-between gap-2">
+                    <span class="chart-prop-label">Ring &amp; icon size</span>
+                    <span class="chart-prop-badge">70% – 140%</span>
+                </div>
+                <p class="mt-1 text-[10px] font-medium text-slate-500 dark:text-slate-400">100% default hai — pehle se 20% compact. Ring ka radius aur icons/buttons ka size alag-alag adjust karo.</p>
+                <div class="chart-quick-ring-settings__sizes mt-1.5">
+                    <div class="chart-quick-ring-settings__size-row">
+                        <div class="chart-quick-ring-settings__size-head">
+                            <span class="chart-quick-ring-settings__size-name">
+                                <svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8.5" stroke-dasharray="2.5 2.5" /><circle cx="12" cy="12" r="2.2" /></svg>
+                                Ring size
+                            </span>
+                            <output data-chart-quick-ring-ring-scale-value class="chart-quick-ring-settings__size-value" for="chart-quick-ring-ring-scale">100%</output>
+                        </div>
+                        <input id="chart-quick-ring-ring-scale" type="range" data-chart-quick-ring-ring-scale min="70" max="140" step="5" value="100" aria-label="Quick ring radius size percentage" />
+                    </div>
+                    <div class="chart-quick-ring-settings__size-row">
+                        <div class="chart-quick-ring-settings__size-head">
+                            <span class="chart-quick-ring-settings__size-name">
+                                <svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8.5" /><circle cx="12" cy="12" r="4.5" /><circle cx="12" cy="12" r="1.2" fill="currentColor" stroke="none" /></svg>
+                                Icon &amp; button size
+                            </span>
+                            <output data-chart-quick-ring-icon-scale-value class="chart-quick-ring-settings__size-value" for="chart-quick-ring-icon-scale">100%</output>
+                        </div>
+                        <input id="chart-quick-ring-icon-scale" type="range" data-chart-quick-ring-icon-scale min="70" max="140" step="5" value="100" aria-label="Quick ring icon and button size percentage" />
+                    </div>
+                    <div class="chart-quick-ring-settings__size-footer">
+                        <span class="chart-quick-ring-settings__size-note">Chhote screen par ring auto-fit hoti hai.</span>
+                        <button type="button" data-chart-quick-ring-size-reset class="chart-quick-ring-settings__size-reset">
+                            <svg class="h-3 w-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7" /><path d="M3 4v5h5" /></svg>
+                            Reset sizes
+                        </button>
+                    </div>
+                </div>
+            </section>
+
+            <section>
+                <div class="flex items-center justify-between gap-2">
                     <span class="chart-prop-label">Ring items</span>
                     <span class="chart-prop-badge" data-chart-quick-ring-selected-count>12 / 16</span>
                 </div>
@@ -127,7 +164,7 @@
                 <button type="button" data-chart-quick-ring-reset
                         class="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 text-[11px] font-bold text-slate-600 transition hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800">
                     <x-heroicon-o-arrow-path class="h-3.5 w-3.5" />
-                    Reset default 12
+                    Reset defaults
                 </button>
                 <button type="button" @click="$store.popup.close('chart-quick-ring-settings')"
                         class="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg bg-emerald-600 px-3.5 text-[11px] font-bold text-white shadow-sm transition hover:bg-emerald-700">
