@@ -2,6 +2,7 @@
 @import './theme.css';
 @import './pwa/pwa.css';
 @import './chart.css';
+@import './chart-quick-ring.css';
 @import './ai-prompt.css';
 @import './navigation.css';
 

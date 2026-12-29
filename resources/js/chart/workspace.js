@@ -19,6 +19,7 @@ import { DEFAULT_SWING_LEVEL_SETTINGS, SWING_LEVEL_TYPES, computeSwingLevels, no
 import { InstrumentPicker } from './instrument-picker';
 import { MagicPromptBox } from './magic-prompt';
 import { QuoteLayer, QUOTE_PILL_EDGE } from './quote-layer';
+import { QuickRing } from './quick-ring';
 import { TimeframePicker } from './timeframe-picker';
 import { isDark, palette } from './theme';
 import { ChartTimezone, EXCHANGE_TIMEZONE_VALUE, isValidTimeZone, timeZoneDateParts, zoneOffsetLabel, zonedWallTimeToUtcMs } from './timezone';
@@ -322,6 +323,7 @@ export class ChartWorkspace {
         this.favoritesDrag = null;
         this.onFavoritesDragMove = null;
         this.onFavoritesDragEnd = null;
+        this.quickRing = null;
         this.toolbarEl = root.querySelector('[data-chart-toolbar]');
         this.toolbarScrollEl = root.querySelector('[data-chart-toolbar-scroll]');
         this.toolbarIndicatorsEl = root.querySelector('[data-chart-toolbar-indicators]');
@@ -578,6 +580,7 @@ export class ChartWorkspace {
         this.bindEvents();
         this.bindDrawingToolbar();
         this.initFavorites();
+        this.quickRing = new QuickRing(this);
         this.initViewControls();
         this.magicPrompt = new MagicPromptBox(this);
         this.initToolbar();
@@ -3292,6 +3295,7 @@ export class ChartWorkspace {
         }
 
         this.syncKeyHint();
+        this.quickRing?.syncState();
         window.requestAnimationFrame(() => this.updateToolbarScroll());
     }
 
@@ -7981,6 +7985,7 @@ export class ChartWorkspace {
 
         this.syncDrawingsList(state);
         this.syncKeyHint();
+        this.quickRing?.syncState();
     }
 
     // ---------------------------------------------------------------- drawings list drawer
@@ -11676,6 +11681,8 @@ export class ChartWorkspace {
 
     destroy() {
         this.destroyed = true;
+        this.quickRing?.destroy();
+        this.quickRing = null;
 
         if (this.futureTimelineFrame) {
             window.cancelAnimationFrame(this.futureTimelineFrame);

@@ -1437,6 +1437,8 @@
                 </x-popup>
             </div>
 
+            @include('livewire.common.chart.partials.quick-ring')
+
             {{-- Canvas settings: opened from the header settings icon or by right-clicking the chart (browser context menu disabled) --}}
             <div data-chart-canvas-settings>
                 <x-popup name="chart-canvas-settings" :drawer="true" :mobile-sheet="true" size="sm" :title="false" :closable="false">
@@ -1543,6 +1545,40 @@
                                     <select id="chart-canvas-timezone" data-chart-canvas-timezone aria-label="Chart timezone"
                                             class="chart-canvas-select mt-1.5 h-9 w-full cursor-pointer rounded-xl border border-slate-200 bg-slate-50 px-2.5 text-[11px] font-bold text-slate-700 outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"></select>
                                 </div>
+                            </div>
+                        </section>
+
+                        <section>
+                            <div class="flex items-center justify-between gap-2">
+                                <span class="chart-prop-label">Quick ring</span>
+                                <span class="chart-prop-badge">Tap menu</span>
+                            </div>
+                            <div class="mt-1.5 space-y-1.5">
+                                <label class="chart-canvas-toggle">
+                                    <span class="chart-canvas-toggle-icon bg-emerald-500/10 text-emerald-600 dark:bg-emerald-500/15 dark:text-emerald-400">
+                                        <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="2.1" /><circle cx="12" cy="4.5" r="1.7" /><circle cx="18.4" cy="8.2" r="1.7" /><circle cx="18.4" cy="15.8" r="1.7" /><circle cx="12" cy="19.5" r="1.7" /><circle cx="5.6" cy="15.8" r="1.7" /><circle cx="5.6" cy="8.2" r="1.7" /></svg>
+                                    </span>
+                                    <span class="min-w-0 flex-1">
+                                        <span class="block text-[11px] font-bold text-slate-700 dark:text-slate-200">Quick ring on chart tap</span>
+                                        <span class="block text-[10px] font-medium text-slate-400 dark:text-slate-500">Tap chart → radial tools &amp; timeframe menu</span>
+                                    </span>
+                                    <input type="checkbox" data-chart-quick-ring-enabled class="chart-prop-switch" aria-label="Enable quick ring" checked />
+                                </label>
+
+                                <button type="button" data-chart-quick-ring-customize
+                                        class="flex w-full cursor-pointer items-center gap-2.5 rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-left transition hover:border-emerald-300 hover:bg-emerald-50/50 dark:border-slate-700 dark:bg-slate-900 dark:hover:border-emerald-500/40 dark:hover:bg-emerald-500/10">
+                                    <span class="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-400">
+                                        <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h9M17 7h3M4 17h3M11 17h9" /><circle cx="15" cy="7" r="2" /><circle cx="9" cy="17" r="2" /></svg>
+                                    </span>
+                                    <span class="min-w-0 flex-1">
+                                        <span class="block text-[11px] font-bold text-slate-700 dark:text-slate-200">Customize quick ring</span>
+                                        <span class="block text-[10px] font-medium text-slate-400 dark:text-slate-500">Tools, timeframes, ticks &amp; range — apni marji se choose karo</span>
+                                    </span>
+                                    <span class="inline-flex shrink-0 items-center gap-1">
+                                        <span class="rounded-full bg-emerald-50 px-1.5 py-0.5 font-mono text-[10px] font-black text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300" data-chart-quick-ring-count>12</span>
+                                        <svg class="h-3.5 w-3.5 text-slate-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9.5 6l6 6-6 6" /></svg>
+                                    </span>
+                                </button>
                             </div>
                         </section>
 

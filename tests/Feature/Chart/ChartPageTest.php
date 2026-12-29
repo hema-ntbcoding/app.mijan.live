@@ -898,6 +898,96 @@ class ChartPageTest extends TestCase
         }
     }
 
+    public function test_chart_quick_ring_exposes_twelve_defaults_and_full_customization(): void
+    {
+        $trader = User::factory()->create(['role' => 'trader']);
+
+        $this->actingAs($trader)
+            ->get('/trader/chart')
+            ->assertOk()
+            ->assertSee('data-chart-quick-ring', false)
+            ->assertSee('data-chart-quick-ring-backdrop', false)
+            ->assertSee('data-chart-quick-ring-close', false)
+            ->assertSee('data-chart-quick-ring-settings', false)
+            ->assertSee('data-chart-quick-ring-enabled', false)
+            ->assertSee('data-chart-quick-ring-customize', false)
+            ->assertSee('data-chart-quick-ring-selected-list', false)
+            ->assertSee('data-chart-quick-ring-tools', false)
+            ->assertSee('data-chart-quick-ring-timeframes', false)
+            ->assertSee('data-chart-quick-ring-ticks', false)
+            ->assertSee('data-chart-quick-ring-ranges', false)
+            ->assertSee('data-chart-quick-ring-tf-amount', false)
+            ->assertSee('data-chart-quick-ring-tf-unit', false)
+            ->assertSee('data-chart-quick-ring-candle-kind', false)
+            ->assertSee('data-chart-quick-ring-reset', false);
+
+        $js = file_get_contents(resource_path('js/chart/quick-ring.js'));
+        $workspace = file_get_contents(resource_path('js/chart/workspace.js'));
+        $css = file_get_contents(resource_path('css/chart-quick-ring.css'));
+        $appCss = file_get_contents(resource_path('css/app.css'));
+
+        foreach ([
+            "QUICK_RING_STORAGE_KEY = 'mijan:chart:quick-ring'",
+            'QUICK_RING_MAX_ITEMS = 16',
+            'QUICK_RING_DEFAULT_ITEMS = [',
+            "'tool:price_range'",
+            "'tool:horizontal_line'",
+            "'tool:vertical_line'",
+            "'tool:rectangle'",
+            "'tool:circle'",
+            "'tf:1m'",
+            "'tf:5m'",
+            "'tf:15m'",
+            "'tf:1h'",
+            "'tool:long_position'",
+            "'tool:short_position'",
+            "'tool:fib_retracement'",
+            'handleCanvasPointerDown(event)',
+            'handleWindowPointerUp(event)',
+            'openAt(clientX, clientY)',
+            'runItem(id)',
+            'toggleItem(id,',
+            'moveItem(index, direction)',
+            'addCustomTimeframe()',
+            'addCustomCandle()',
+            'resetDefaults()',
+            "await this.host.selectTimeframeForAi(item.token)",
+            "await this.host.selectCandleTypeForAi({ candle_type: 'ticks', size: item.size })",
+            "await this.host.selectCandleTypeForAi({ candle_type: 'range', range_multiplier: item.multiplier })",
+            "this.host.engine?.setTool?.(item.tool)",
+            "this.root.querySelectorAll('[data-chart-quick-ring-enabled]')",
+            'chart-quick-ring-settings__row',
+            'chart-quick-ring-settings__pick',
+            'range_multiplier: item.multiplier',
+        ] as $needle) {
+            $this->assertStringContainsString($needle, $js);
+        }
+
+        foreach (['DRAWING_TOOLS', 'fvg_zone', 'candle_marker', 'cursor'] as $needle) {
+            $this->assertStringContainsString($needle, $js);
+        }
+
+        foreach (['import { QuickRing } from \'./quick-ring\';', 'this.quickRing = new QuickRing(this);', 'this.quickRing?.syncState();', 'this.quickRing?.destroy();'] as $needle) {
+            $this->assertStringContainsString($needle, $workspace);
+        }
+
+        foreach ([
+            '.chart-quick-ring {',
+            'position: absolute;',
+            'z-index: 45;',
+            '.chart-quick-ring__backdrop {',
+            '.chart-quick-ring__item {',
+            '.chart-quick-ring__hub {',
+            '--ring-x',
+            '--ring-y',
+            '@media (prefers-reduced-motion: reduce)',
+        ] as $needle) {
+            $this->assertStringContainsString($needle, $css);
+        }
+
+        $this->assertStringContainsString("@import './chart-quick-ring.css';", $appCss);
+    }
+
     public function test_trend_line_toolbar_uses_clean_diagonal_trendline_icon(): void
     {
         $trader = User::factory()->create(['role' => 'trader']);
