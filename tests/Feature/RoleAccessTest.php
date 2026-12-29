@@ -66,6 +66,17 @@ class RoleAccessTest extends TestCase
             ->assertSee('backdrop-blur-sm lg:hidden! cursor-pointer', false);
     }
 
+    public function test_profile_menu_closes_on_outside_pointerdown_and_click_away(): void
+    {
+        $trader = User::factory()->create();
+
+        $this->actingAs($trader)->get(route('trader.chart'))
+            ->assertOk()
+            ->assertSee('@pointerdown.capture.window="if (open && ! $el.contains($event.target)) open = false"', false)
+            ->assertSee('@click.away="open = false"', false)
+            ->assertSee('@keydown.escape.window="open = false"', false);
+    }
+
     public function test_inactive_user_session_is_logged_out(): void
     {
         $trader = User::factory()->create(['status' => 'blocked']);

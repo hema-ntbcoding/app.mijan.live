@@ -18,6 +18,7 @@
         },
     }"
     @profile-updated.window="name = $event.detail.name ?? name; initials = $event.detail.initials ?? initials; email = $event.detail.email ?? email"
+    @pointerdown.capture.window="if (open && ! $el.contains($event.target)) open = false"
     @click.away="open = false"
     @keydown.escape.window="open = false"
     class="relative"
