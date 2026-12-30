@@ -195,6 +195,30 @@ class ChartDrawingApiTest extends TestCase
             ->assertJsonPath('drawing.settings.fill', false);
     }
 
+    public function test_drawing_hidden_flag_is_validated_and_persisted_for_any_tool(): void
+    {
+        $created = $this->actingAs($this->trader)->postJson(route('chart.data.drawings.store'), $this->payload([
+            'settings' => ['color' => '#3b82f6', 'width' => 2, 'hidden' => true],
+        ]));
+
+        $created->assertCreated()
+            ->assertJsonPath('drawing.settings.hidden', true)
+            ->assertJsonPath('drawing.settings.color', '#3b82f6');
+
+        $id = $created->json('drawing.id');
+
+        $this->actingAs($this->trader)
+            ->putJson(route('chart.data.drawings.update', $id), ['settings' => ['hidden' => false]])
+            ->assertOk()
+            ->assertJsonPath('drawing.settings.hidden', false)
+            ->assertJsonPath('drawing.settings.color', '#3b82f6');
+
+        $this->actingAs($this->trader)
+            ->putJson(route('chart.data.drawings.update', $id), ['settings' => ['hidden' => 'maybe']])
+            ->assertStatus(422)
+            ->assertJsonValidationErrors('settings.hidden');
+    }
+
     public function test_drawing_lock_flag_is_validated_and_persisted_for_any_tool(): void
     {
         $created = $this->actingAs($this->trader)->postJson(route('chart.data.drawings.store'), $this->payload([

@@ -404,6 +404,10 @@
                             class="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-full text-slate-600 transition hover:bg-slate-100 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-slate-50">
                         <svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 8h9M16.5 8H21M3 16h4.5M12 16h9" /><circle cx="14.25" cy="8" r="2.1" /><circle cx="9.75" cy="16" r="2.1" /></svg>
                     </button>
+                    <button type="button" data-chart-quick-edit-visibility title="Hide drawing" aria-label="Hide drawing" aria-pressed="false"
+                            class="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-full text-slate-600 transition hover:bg-slate-100 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-slate-50">
+                        <svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12Z" /><circle cx="12" cy="12" r="3" /></svg>
+                    </button>
                     <button type="button" data-chart-quick-edit-lock title="Lock drawing position" aria-label="Lock drawing position" aria-pressed="false"
                             class="chart-quick-edit-lock inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-full text-slate-600 transition hover:bg-slate-100 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-slate-50">
                         <svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="10.5" width="14" height="10" rx="2.2" /><path d="M8.5 10.5V7.8a3.5 3.5 0 0 1 7 0v2.7" /><circle cx="12" cy="15.5" r="1.2" fill="currentColor" stroke="none" /></svg>
@@ -811,7 +815,7 @@
                                     <h3 id="modal-title-chart-drawings-list" class="truncate text-sm font-black tracking-tight text-slate-800 dark:text-white">Drawings</h3>
                                     <span data-chart-drawings-popup-count class="chart-drawings-header-count">0</span>
                                 </div>
-                                <p class="mt-0.5 truncate text-[10px] font-bold tracking-wide text-slate-400 uppercase dark:text-slate-500">Select or delete drawings</p>
+                                <p class="mt-0.5 truncate text-[10px] font-bold tracking-wide text-slate-400 uppercase dark:text-slate-500">Select, hide, lock or delete drawings</p>
                             </div>
                             <button type="button" @click="$store.popup.close('chart-drawings-list')" aria-label="Close drawings list"
                                     class="flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-full text-slate-400 transition hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200">
@@ -821,6 +825,20 @@
                     </x-slot:header>
 
                     <div class="chart-drawings-panel">
+                        <div data-chart-drawings-bulk class="chart-drawings-bulk" hidden>
+                            <button type="button" data-chart-drawings-toggle-all class="chart-drawings-bulk-btn" title="Hide all drawings" aria-label="Hide all drawings">
+                                <svg class="chart-drawings-bulk-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12Z" /><circle cx="12" cy="12" r="3" /></svg>
+                                <span data-chart-drawings-toggle-all-label>Hide all</span>
+                            </button>
+                            <button type="button" data-chart-drawings-lock-all class="chart-drawings-bulk-btn" title="Lock all drawings" aria-label="Lock all drawings" aria-pressed="false">
+                                <svg class="chart-drawings-bulk-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="10.5" width="14" height="10" rx="2.2" /><path d="M8.5 10.5V7.8a3.5 3.5 0 0 1 7 0v2.7" /></svg>
+                                <span data-chart-drawings-lock-all-label>Lock all</span>
+                            </button>
+                            <button type="button" data-chart-drawings-delete-all class="chart-drawings-bulk-btn is-danger" title="Delete all drawings — Ctrl+Z to undo" aria-label="Delete all drawings">
+                                <svg class="chart-drawings-bulk-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16" /><path d="M9 7V4.5h6V7" /><path d="M6.5 7l.9 12.5h9.2L17.5 7" /><path d="M10 11v5M14 11v5" /></svg>
+                                <span>Delete all</span>
+                            </button>
+                        </div>
                         <div data-chart-drawings-empty class="chart-drawings-empty">
                             <span class="chart-drawings-empty-icon" aria-hidden="true">
                                 <svg class="h-6 w-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h4L19 9l-4-4L4 16v4Z" /><path d="M13.5 6.5l4 4" /><path d="M4 20l3.2-.8" /></svg>

@@ -87,6 +87,11 @@ const DRAWING_LIST_TOOL_LABELS = {
     candle_marker: 'Candle marker',
     text: 'Text note',
 };
+const ICON_EYE = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12Z" /><circle cx="12" cy="12" r="3" /></svg>';
+const ICON_EYE_OFF = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3l18 18" /><path d="M10.6 6.1A10.6 10.6 0 0 1 12 6c6 0 9.5 6 9.5 6a17.5 17.5 0 0 1-2.7 3.4M6.7 7.6C4.2 9.2 2.5 12 2.5 12S6 18 12 18c1 0 1.9-.1 2.8-.4" /><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2" /></svg>';
+const ICON_LOCK = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="10.5" width="14" height="10" rx="2.2" /><path d="M8.5 10.5V7.8a3.5 3.5 0 0 1 7 0v2.7" /></svg>';
+const ICON_UNLOCK = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="10.5" width="14" height="10" rx="2.2" /><path d="M8.5 10.5V7.8a3.5 3.5 0 0 1 6.4-2" /></svg>';
+const ICON_TRASH = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16" /><path d="M9 7V4.5h6V7" /><path d="M6.5 7l.9 12.5h9.2L17.5 7" /><path d="M10 11v5M14 11v5" /></svg>';
 const DEFAULT_CANVAS_SETTINGS = Object.freeze({
     showTimer: true,
     showSpread: true,
@@ -392,6 +397,7 @@ export class ChartWorkspace {
         this.textEditorEl = root.querySelector('[data-chart-text-editor]');
         this.quickEditBar = root.querySelector('[data-chart-quick-edit]');
         this.quickEditPropsBtn = root.querySelector('[data-chart-quick-edit-properties]');
+        this.quickEditVisibilityBtn = root.querySelector('[data-chart-quick-edit-visibility]');
         this.quickEditLockBtn = root.querySelector('[data-chart-quick-edit-lock]');
         this.quickEditDuplicateBtn = root.querySelector('[data-chart-quick-edit-duplicate]');
         this.quickEditDeleteBtn = root.querySelector('[data-chart-quick-edit-delete]');
@@ -417,6 +423,12 @@ export class ChartWorkspace {
         this.drawingsListEl = root.querySelector('[data-chart-drawings-list]');
         this.drawingsEmptyEl = root.querySelector('[data-chart-drawings-empty]');
         this.drawingsPopupCountEl = root.querySelector('[data-chart-drawings-popup-count]');
+        this.drawingsBulkEl = root.querySelector('[data-chart-drawings-bulk]');
+        this.drawingsToggleAllBtn = root.querySelector('[data-chart-drawings-toggle-all]');
+        this.drawingsToggleAllLabel = root.querySelector('[data-chart-drawings-toggle-all-label]');
+        this.drawingsLockAllBtn = root.querySelector('[data-chart-drawings-lock-all]');
+        this.drawingsLockAllLabel = root.querySelector('[data-chart-drawings-lock-all-label]');
+        this.drawingsDeleteAllBtn = root.querySelector('[data-chart-drawings-delete-all]');
         this.drawingsListSignature = '';
         this.drawingsFocusTimer = null;
         this.onDrawingsPopupClosed = null;
@@ -7785,6 +7797,7 @@ export class ChartWorkspace {
         this.deleteBtn?.addEventListener('click', () => this.engine.deleteAll());
         this.propsBtn?.addEventListener('click', () => this.openDrawingProperties());
         this.quickEditPropsBtn?.addEventListener('click', () => this.openDrawingProperties());
+        this.quickEditVisibilityBtn?.addEventListener('click', () => this.engine?.toggleSelectedVisibility());
         this.quickEditLockBtn?.addEventListener('click', () => this.engine?.toggleSelectedLock());
         this.quickEditDuplicateBtn?.addEventListener('click', () => this.engine?.duplicateSelected());
         this.quickEditDeleteBtn?.addEventListener('click', () => this.engine?.deleteSelected());
@@ -7794,6 +7807,28 @@ export class ChartWorkspace {
         this.drawingsToggleBtn?.addEventListener('click', () => this.toggleDrawingsPopup());
 
         this.onDrawingsListClick = (event) => {
+            const visibilityBtn = event.target.closest?.('[data-chart-drawing-visibility]');
+
+            if (visibilityBtn) {
+                event.preventDefault();
+                event.stopPropagation();
+                this.engine?.toggleDrawingVisibility(Number(visibilityBtn.dataset.chartDrawingVisibility));
+                this.syncDrawingsList();
+
+                return;
+            }
+
+            const lockBtn = event.target.closest?.('[data-chart-drawing-lock]');
+
+            if (lockBtn) {
+                event.preventDefault();
+                event.stopPropagation();
+                this.engine?.toggleDrawingLock(Number(lockBtn.dataset.chartDrawingLock));
+                this.syncDrawingsList();
+
+                return;
+            }
+
             const deleteBtn = event.target.closest?.('[data-chart-drawing-delete]');
 
             if (deleteBtn) {
@@ -7811,6 +7846,21 @@ export class ChartWorkspace {
             }
         };
         this.drawingsListEl?.addEventListener('click', this.onDrawingsListClick);
+
+        this.drawingsToggleAllBtn?.addEventListener('click', () => {
+            this.engine?.toggleAllDrawingsVisibility();
+            this.syncDrawingsList();
+        });
+
+        this.drawingsLockAllBtn?.addEventListener('click', () => {
+            this.engine?.toggleAllDrawingsLock();
+            this.syncDrawingsList();
+        });
+
+        this.drawingsDeleteAllBtn?.addEventListener('click', () => {
+            this.engine?.deleteAll();
+            this.syncDrawingsList();
+        });
 
         this.onDrawingsPopupClosed = (event) => {
             if (event.detail === DRAWINGS_POPUP) {
@@ -7937,6 +7987,17 @@ export class ChartWorkspace {
             const locked = state.hasSelection === true && state.selectedLocked === true;
             this.quickEditPropsBtn.disabled = !state.hasSelection || locked;
             this.quickEditPropsBtn.title = locked ? 'Unlock drawing to edit settings' : 'Edit drawing settings';
+        }
+
+        if (this.quickEditVisibilityBtn) {
+            const hidden = state.hasSelection === true && state.selectedHidden === true;
+            const visibilityLabel = hidden ? 'Show drawing' : 'Hide drawing';
+            this.quickEditVisibilityBtn.disabled = !state.hasSelection;
+            this.quickEditVisibilityBtn.classList.toggle('is-hidden-state', hidden);
+            this.quickEditVisibilityBtn.setAttribute('aria-pressed', hidden ? 'true' : 'false');
+            this.quickEditVisibilityBtn.innerHTML = hidden ? ICON_EYE_OFF : ICON_EYE;
+            this.quickEditVisibilityBtn.title = state.hasSelection ? visibilityLabel : 'Select a drawing to hide or show it';
+            this.quickEditVisibilityBtn.setAttribute('aria-label', state.hasSelection ? visibilityLabel : 'Hide or show drawing');
         }
 
         if (this.quickEditDuplicateBtn) {
@@ -8101,6 +8162,8 @@ export class ChartWorkspace {
             this.drawingsListEl.hidden = !hasDrawings;
         }
 
+        this.syncDrawingsBulk(drawings, hasDrawings);
+
         const signature = JSON.stringify(drawings.map((drawing) => [
             drawing.id,
             drawing.tool,
@@ -8109,6 +8172,7 @@ export class ChartWorkspace {
             drawing.source ?? null,
             drawing.timeframe ?? null,
             drawing.visible !== false,
+            drawing.hidden === true,
             drawing.points ?? [],
         ]));
 
@@ -8118,6 +8182,63 @@ export class ChartWorkspace {
         }
 
         this.applyDrawingsListSelection(selectedId);
+    }
+
+    syncDrawingsBulk(drawings, hasDrawings) {
+        if (!this.drawingsBulkEl) {
+            return;
+        }
+
+        this.drawingsBulkEl.hidden = !hasDrawings;
+
+        if (!hasDrawings) {
+            return;
+        }
+
+        const allHidden = drawings.every((drawing) => drawing.hidden === true);
+        const allLocked = drawings.every((drawing) => drawing.settings?.locked === true);
+
+        if (this.drawingsToggleAllBtn) {
+            const label = allHidden ? 'Show all' : 'Hide all';
+            const icon = this.drawingsToggleAllBtn.querySelector('svg');
+
+            if (icon) {
+                icon.outerHTML = allHidden ? ICON_EYE : ICON_EYE_OFF;
+            }
+
+            if (this.drawingsToggleAllLabel) {
+                this.drawingsToggleAllLabel.textContent = label;
+            }
+
+            this.drawingsToggleAllBtn.title = `${label} drawings`;
+            this.drawingsToggleAllBtn.setAttribute('aria-label', `${label} drawings`);
+            this.drawingsToggleAllBtn.setAttribute('aria-pressed', allHidden ? 'true' : 'false');
+            this.drawingsToggleAllBtn.classList.toggle('is-active', allHidden);
+        }
+
+        if (this.drawingsLockAllBtn) {
+            const label = allLocked ? 'Unlock all' : 'Lock all';
+            const icon = this.drawingsLockAllBtn.querySelector('svg');
+
+            if (icon) {
+                icon.outerHTML = allLocked ? ICON_UNLOCK : ICON_LOCK;
+            }
+
+            if (this.drawingsLockAllLabel) {
+                this.drawingsLockAllLabel.textContent = label;
+            }
+
+            this.drawingsLockAllBtn.title = `${label} drawings`;
+            this.drawingsLockAllBtn.setAttribute('aria-label', `${label} drawings`);
+            this.drawingsLockAllBtn.setAttribute('aria-pressed', allLocked ? 'true' : 'false');
+            this.drawingsLockAllBtn.classList.toggle('is-active', allLocked);
+        }
+
+        if (this.drawingsDeleteAllBtn) {
+            this.drawingsDeleteAllBtn.disabled = false;
+            this.drawingsDeleteAllBtn.title = `Delete all ${drawings.length} drawings — Ctrl+Z to undo`;
+            this.drawingsDeleteAllBtn.setAttribute('aria-label', `Delete all ${drawings.length} drawings`);
+        }
     }
 
     renderDrawingsList(drawings) {
@@ -8136,6 +8257,7 @@ export class ChartWorkspace {
         const safeColor = isHexColor(color) ? color : '#64748b';
         const row = document.createElement('div');
         row.className = 'chart-drawings-row';
+        row.classList.toggle('is-hidden-state', drawing.hidden === true);
         row.dataset.chartDrawingId = String(drawing.id);
         row.setAttribute('role', 'listitem');
 
@@ -8200,6 +8322,26 @@ export class ChartWorkspace {
 
         main.append(swatch, text, selectedMark);
 
+        const visibility = document.createElement('button');
+        visibility.type = 'button';
+        visibility.className = 'chart-drawings-row-action';
+        visibility.classList.toggle('is-off', drawing.hidden === true);
+        visibility.dataset.chartDrawingVisibility = String(drawing.id);
+        visibility.setAttribute('aria-label', drawing.hidden === true ? `Show ${this.drawingListTitle(drawing)}` : `Hide ${this.drawingListTitle(drawing)}`);
+        visibility.setAttribute('aria-pressed', drawing.hidden === true ? 'true' : 'false');
+        visibility.title = drawing.hidden === true ? 'Show drawing' : 'Hide drawing';
+        visibility.innerHTML = drawing.hidden === true ? ICON_EYE_OFF : ICON_EYE;
+
+        const lockBtn = document.createElement('button');
+        lockBtn.type = 'button';
+        lockBtn.className = 'chart-drawings-row-action chart-drawings-row-lock';
+        lockBtn.classList.toggle('is-locked', drawing.settings?.locked === true);
+        lockBtn.dataset.chartDrawingLock = String(drawing.id);
+        lockBtn.setAttribute('aria-label', drawing.settings?.locked === true ? `Unlock ${this.drawingListTitle(drawing)}` : `Lock ${this.drawingListTitle(drawing)}`);
+        lockBtn.setAttribute('aria-pressed', drawing.settings?.locked === true ? 'true' : 'false');
+        lockBtn.title = drawing.settings?.locked === true ? 'Unlock drawing' : 'Lock drawing';
+        lockBtn.innerHTML = drawing.settings?.locked === true ? ICON_LOCK : ICON_UNLOCK;
+
         const remove = document.createElement('button');
         remove.type = 'button';
         remove.className = 'chart-drawings-row-delete';
@@ -8207,9 +8349,9 @@ export class ChartWorkspace {
         remove.setAttribute('aria-label', `Delete ${this.drawingListTitle(drawing)}`);
         remove.title = drawing.settings?.locked === true ? 'Unlock drawing to delete' : 'Delete drawing';
         remove.disabled = drawing.settings?.locked === true;
-        remove.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16" /><path d="M9 7V4.5h6V7" /><path d="M6.5 7l.9 12.5h9.2L17.5 7" /><path d="M10 11v5M14 11v5" /></svg>';
+        remove.innerHTML = ICON_TRASH;
 
-        row.append(main, remove);
+        row.append(main, visibility, lockBtn, remove);
 
         return row;
     }
@@ -8293,7 +8435,7 @@ export class ChartWorkspace {
             meta += ` · ${detail}`;
         }
 
-        if (drawing?.visible === false) {
+        if (drawing?.hidden === true || drawing?.visible === false) {
             meta += ' · Hidden';
         }
 

@@ -695,7 +695,7 @@ class ChartPageTest extends TestCase
             ->assertSee('data-chart-drawings-list', false)
             ->assertSee('data-chart-drawings-empty', false)
             ->assertSee("name: 'chart-drawings-list'", false)
-            ->assertSee('Select or delete drawings', false)
+            ->assertSee('Select, hide, lock or delete drawings', false)
             ->assertDontSee('data-chart-price-bar', false)
             ->assertDontSee('data-chart-live-price', false)
             ->assertSee('data-chart-volume-toggle', false)
@@ -1055,6 +1055,79 @@ class ChartPageTest extends TestCase
             "return horizontal * vertical > 0 ? 'nwse-resize' : 'nesw-resize';",
         ] as $needle) {
             $this->assertStringContainsString($needle, $engine);
+        }
+    }
+
+    public function test_chart_drawings_drawer_and_quick_actions_support_visibility_lock_and_bulk_controls(): void
+    {
+        $trader = User::factory()->create(['role' => 'trader']);
+
+        $this->actingAs($trader)
+            ->get('/trader/chart')
+            ->assertOk()
+            ->assertSee('data-chart-quick-edit-visibility', false)
+            ->assertSee('aria-label="Hide drawing"', false)
+            ->assertSee('data-chart-drawings-bulk', false)
+            ->assertSee('data-chart-drawings-toggle-all', false)
+            ->assertSee('data-chart-drawings-toggle-all-label', false)
+            ->assertSee('data-chart-drawings-lock-all', false)
+            ->assertSee('data-chart-drawings-lock-all-label', false)
+            ->assertSee('data-chart-drawings-delete-all', false)
+            ->assertSee('Select, hide, lock or delete drawings', false);
+
+        $engine = file_get_contents(resource_path('js/chart/drawings/engine.js'));
+        $workspace = file_get_contents(resource_path('js/chart/workspace.js'));
+        $css = file_get_contents(resource_path('css/chart.css'));
+
+        foreach ([
+            'function isDrawingHidden(drawing)',
+            'selectedHidden: selected ? isDrawingHidden(selected) : false',
+            "visibleDrawings() {\n        return this.drawings.filter((drawing) => this.isVisible(drawing) && !isDrawingHidden(drawing));",
+            'setDrawingLock(drawing, locked)',
+            'toggleDrawingLock(id)',
+            'toggleAllDrawingsLock()',
+            'setDrawingHidden(drawing, hidden)',
+            'toggleSelectedVisibility()',
+            'toggleDrawingVisibility(id)',
+            'toggleAllDrawingsVisibility()',
+            'delete settings.hidden;',
+            'hidden: isDrawingHidden(drawing),',
+        ] as $needle) {
+            $this->assertStringContainsString($needle, $engine);
+        }
+
+        foreach ([
+            'this.quickEditVisibilityBtn',
+            'data-chart-quick-edit-visibility',
+            'this.quickEditVisibilityBtn.innerHTML = hidden ? ICON_EYE_OFF : ICON_EYE;',
+            'toggleSelectedVisibility()',
+            'data-chart-drawing-visibility',
+            'data-chart-drawing-lock',
+            'toggleDrawingVisibility(',
+            'toggleDrawingLock(',
+            'data-chart-drawings-toggle-all',
+            'data-chart-drawings-lock-all',
+            'data-chart-drawings-delete-all',
+            'toggleAllDrawingsVisibility()',
+            'toggleAllDrawingsLock()',
+            'syncDrawingsBulk(drawings, hasDrawings)',
+            'ICON_EYE_OFF',
+            "chart-drawings-row-action",
+            'drawing.hidden === true',
+        ] as $needle) {
+            $this->assertStringContainsString($needle, $workspace);
+        }
+
+        foreach ([
+            '.chart-drawings-bulk {',
+            '.chart-drawings-bulk-btn {',
+            '.chart-drawings-bulk-btn.is-danger {',
+            '.chart-drawings-row-action {',
+            '.chart-drawings-row-lock.is-locked {',
+            '.chart-drawings-row.is-hidden-state .chart-drawings-row-main {',
+            '.chart-quick-edit [data-chart-quick-edit-visibility].is-hidden-state {',
+        ] as $needle) {
+            $this->assertStringContainsString($needle, $css);
         }
     }
 

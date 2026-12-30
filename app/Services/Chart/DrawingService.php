@@ -438,7 +438,7 @@ class DrawingService
             $clean[$modeKey] = $mode;
         }
 
-        foreach (['showLabels', 'showAxisLabels', 'showPrice', 'showDate', 'showTime', 'showHLine', 'showVLine', 'extendLeft', 'extendRight', 'showPriceLabels', 'autoColor', 'showDiagonal', 'showLabel', 'showPercent', 'showPoints', 'showPriceDiff', 'showBars', 'showDuration', 'midline', 'locked'] as $flagKey) {
+        foreach (['showLabels', 'showAxisLabels', 'showPrice', 'showDate', 'showTime', 'showHLine', 'showVLine', 'extendLeft', 'extendRight', 'showPriceLabels', 'autoColor', 'showDiagonal', 'showLabel', 'showPercent', 'showPoints', 'showPriceDiff', 'showBars', 'showDuration', 'midline', 'locked', 'hidden'] as $flagKey) {
             if (! array_key_exists($flagKey, $settings)) {
                 continue;
             }

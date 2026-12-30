@@ -4,6 +4,10 @@ import { paintBlockZones } from '../indicators/block-zones';
 function isDrawingLocked(drawing) {
     return drawing?.settings?.locked === true;
 }
+
+function isDrawingHidden(drawing) {
+    return drawing?.settings?.hidden === true;
+}
 import { paintFvgZones } from '../indicators/fvg-zones';
 import { paintSwingLevels } from '../indicators/swing-levels';
 import { distance, distanceToSegment, pointInEllipse, pointInRect, pointInRectBox, pointToPolyline } from './geometry';
@@ -341,6 +345,7 @@ export class DrawingEngine {
             selectedTimeframe: selected?.timeframe || null,
             selectedTool: selected?.tool || null,
             selectedLocked: selected ? isDrawingLocked(selected) : false,
+            selectedHidden: selected ? isDrawingHidden(selected) : false,
             count: this.drawings.length,
             canClear: this.drawings.length > 0,
         };
@@ -400,7 +405,7 @@ export class DrawingEngine {
     }
 
     visibleDrawings() {
-        return this.drawings.filter((drawing) => this.isVisible(drawing));
+        return this.drawings.filter((drawing) => this.isVisible(drawing) && !isDrawingHidden(drawing));
     }
 
     nextTempId() {
@@ -550,7 +555,7 @@ export class DrawingEngine {
 
         const selected = this.selected;
 
-        if (selected && this.isVisible(selected) && !isDrawingLocked(selected)) {
+        if (selected && this.isVisible(selected) && !isDrawingHidden(selected) && !isDrawingLocked(selected)) {
             paintHandles(ctx, selected, env);
         }
 
@@ -752,7 +757,7 @@ export class DrawingEngine {
     hitTestAt(x, y, tol, handleTol) {
         const selected = this.selected;
 
-        if (selected && this.isVisible(selected) && !isDrawingLocked(selected)) {
+        if (selected && this.isVisible(selected) && !isDrawingHidden(selected) && !isDrawingLocked(selected)) {
             const points = projectPoints(selected.points, this.mapper);
 
             if (points) {
@@ -1508,7 +1513,7 @@ export class DrawingEngine {
 
         const drawing = this.selected;
 
-        if (!drawing || !this.isVisible(drawing) || isDrawingLocked(drawing)) {
+        if (!drawing || !this.isVisible(drawing) || isDrawingHidden(drawing) || isDrawingLocked(drawing)) {
             return false;
         }
 
@@ -2007,6 +2012,7 @@ export class DrawingEngine {
 
         const settings = { ...(drawing.settings || {}) };
         delete settings.locked;
+        delete settings.hidden;
 
         return this.createDrawing(drawing.tool, this.duplicatePoints(drawing.points), settings, {
             timeframe: drawing.timeframe,
@@ -2120,18 +2126,146 @@ export class DrawingEngine {
 
         this.cancelDrag();
         this.settingsPreview = null;
-        const before = cloneDrawing(drawing);
         const locked = !isDrawingLocked(drawing);
 
-        drawing.settings = { ...(drawing.settings || {}), locked };
-
-        this.pushAction({ type: 'update', id: drawing.id, before, after: cloneDrawing(drawing) });
+        this.setDrawingLock(drawing, locked);
         this.redraw();
         this.emit();
-        this.persistUpdate(drawing);
         this.host.notify?.(locked ? 'Drawing locked · position fixed' : 'Drawing unlocked · ab move/edit kar sakte ho');
 
         return locked;
+    }
+
+    setDrawingLock(drawing, locked) {
+        if (!drawing || isDrawingLocked(drawing) === locked) {
+            return false;
+        }
+
+        const before = cloneDrawing(drawing);
+
+        drawing.settings = { ...(drawing.settings || {}), locked: !!locked };
+        this.pushAction({ type: 'update', id: drawing.id, before, after: cloneDrawing(drawing) });
+        this.persistUpdate(drawing);
+
+        return true;
+    }
+
+    toggleDrawingLock(id) {
+        const drawing = this.findDrawing(id);
+
+        if (!drawing) {
+            return null;
+        }
+
+        this.cancelDrag();
+        this.settingsPreview = null;
+        const locked = !isDrawingLocked(drawing);
+
+        this.setDrawingLock(drawing, locked);
+        this.redraw();
+        this.emit();
+        this.host.notify?.(locked ? 'Drawing locked · position fixed' : 'Drawing unlocked · ab move/edit kar sakte ho');
+
+        return locked;
+    }
+
+    toggleAllDrawingsLock() {
+        if (this.drawings.length === 0) {
+            return null;
+        }
+
+        this.cancelDrag();
+        this.settingsPreview = null;
+        const locked = this.drawings.some((drawing) => !isDrawingLocked(drawing));
+        const targets = this.drawings.filter((drawing) => isDrawingLocked(drawing) !== locked);
+
+        targets.forEach((drawing) => this.setDrawingLock(drawing, locked));
+        this.redraw();
+        this.emit();
+
+        if (targets.length > 0) {
+            this.host.notify?.(locked
+                ? `${targets.length} drawing${targets.length === 1 ? '' : 's'} locked`
+                : `${targets.length} drawing${targets.length === 1 ? '' : 's'} unlocked`);
+        }
+
+        return locked;
+    }
+
+    setDrawingHidden(drawing, hidden) {
+        if (!drawing || isDrawingHidden(drawing) === hidden) {
+            return false;
+        }
+
+        if (this.drag && this.drag.id === drawing.id) {
+            this.cancelDrag();
+        }
+
+        this.settingsPreview = null;
+        const before = cloneDrawing(drawing);
+
+        drawing.settings = { ...(drawing.settings || {}), hidden: !!hidden };
+        this.pushAction({ type: 'update', id: drawing.id, before, after: cloneDrawing(drawing) });
+        this.persistUpdate(drawing);
+
+        return true;
+    }
+
+    toggleSelectedVisibility() {
+        const drawing = this.selected;
+
+        if (!drawing) {
+            return null;
+        }
+
+        const hidden = !isDrawingHidden(drawing);
+
+        this.setDrawingHidden(drawing, hidden);
+        this.redraw();
+        this.emit();
+        this.host.notify?.(hidden ? 'Drawing hidden · drawings list se wapas show karo' : 'Drawing visible');
+
+        return hidden;
+    }
+
+    toggleDrawingVisibility(id) {
+        const drawing = this.findDrawing(id);
+
+        if (!drawing) {
+            return null;
+        }
+
+        const hidden = !isDrawingHidden(drawing);
+
+        this.setDrawingHidden(drawing, hidden);
+        this.redraw();
+        this.emit();
+        this.host.notify?.(hidden ? 'Drawing hidden' : 'Drawing visible');
+
+        return hidden;
+    }
+
+    toggleAllDrawingsVisibility() {
+        if (this.drawings.length === 0) {
+            return null;
+        }
+
+        this.cancelDrag();
+        this.settingsPreview = null;
+        const hidden = this.drawings.some((drawing) => !isDrawingHidden(drawing));
+        const targets = this.drawings.filter((drawing) => isDrawingHidden(drawing) !== hidden);
+
+        targets.forEach((drawing) => this.setDrawingHidden(drawing, hidden));
+        this.redraw();
+        this.emit();
+
+        if (targets.length > 0) {
+            this.host.notify?.(hidden
+                ? `${targets.length} drawing${targets.length === 1 ? '' : 's'} hidden`
+                : `${targets.length} drawing${targets.length === 1 ? '' : 's'} visible`);
+        }
+
+        return hidden;
     }
 
     previewSelectedSettings(patch) {
@@ -2579,6 +2713,7 @@ export class DrawingEngine {
             index: index + 1,
             selected: drawing.id === this.selectedId,
             visible: this.isVisible(drawing),
+            hidden: isDrawingHidden(drawing),
         }));
     }
 
