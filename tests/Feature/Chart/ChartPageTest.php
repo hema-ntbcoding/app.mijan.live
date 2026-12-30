@@ -1042,6 +1042,22 @@ class ChartPageTest extends TestCase
         $this->assertStringContainsString("origins: drawing.points.map((p) => ({ logical: this.mapper.timeToLogical(p.time), price: p.price })),", $engine);
     }
 
+    public function test_long_and_short_position_corner_handles_use_directional_resize_cursors(): void
+    {
+        $engine = file_get_contents(resource_path('js/chart/drawings/engine.js'));
+
+        foreach ([
+            'if (isPositionToolName(drawing.tool)) {',
+            'if (handleIndex !== 1 && handleIndex !== 2) {',
+            'const cornerPoint = positionPoints?.[handleIndex];',
+            "return 'ns-resize';",
+            "return 'ew-resize';",
+            "return horizontal * vertical > 0 ? 'nwse-resize' : 'nesw-resize';",
+        ] as $needle) {
+            $this->assertStringContainsString($needle, $engine);
+        }
+    }
+
     public function test_trend_line_toolbar_uses_clean_diagonal_trendline_icon(): void
     {
         $trader = User::factory()->create(['role' => 'trader']);

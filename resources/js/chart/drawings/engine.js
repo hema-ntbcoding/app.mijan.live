@@ -890,7 +890,34 @@ export class DrawingEngine {
             return 'ew-resize';
         }
 
-        if (isPositionToolName(drawing.tool) || drawing.tool === 'brush' || drawing.tool === 'pin_point' || drawing.tool === 'candle_marker' || drawing.tool === 'text') {
+        if (isPositionToolName(drawing.tool)) {
+            if (handleIndex !== 1 && handleIndex !== 2) {
+                return 'move';
+            }
+
+            const positionPoints = projectPoints(drawing.points, this.mapper);
+            const entryPoint = positionPoints?.[0];
+            const cornerPoint = positionPoints?.[handleIndex];
+
+            if (!entryPoint || !cornerPoint) {
+                return 'pointer';
+            }
+
+            const horizontal = cornerPoint.x - entryPoint.x;
+            const vertical = cornerPoint.y - entryPoint.y;
+
+            if (Math.abs(horizontal) < 6) {
+                return 'ns-resize';
+            }
+
+            if (Math.abs(vertical) < 6) {
+                return 'ew-resize';
+            }
+
+            return horizontal * vertical > 0 ? 'nwse-resize' : 'nesw-resize';
+        }
+
+        if (drawing.tool === 'brush' || drawing.tool === 'pin_point' || drawing.tool === 'candle_marker' || drawing.tool === 'text') {
             return 'move';
         }
 
