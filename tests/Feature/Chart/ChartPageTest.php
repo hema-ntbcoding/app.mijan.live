@@ -1121,10 +1121,15 @@ class ChartPageTest extends TestCase
         foreach ([
             '.chart-drawings-bulk {',
             '.chart-drawings-bulk-btn {',
+            '.chart-drawings-bulk-btn svg {',
+            'width: 0.85rem;',
             '.chart-drawings-bulk-btn.is-danger {',
             '.chart-drawings-row-action {',
+            '.chart-drawings-row-action svg {',
             '.chart-drawings-row-lock.is-locked {',
             '.chart-drawings-row.is-hidden-state .chart-drawings-row-main {',
+            '.chart-quick-edit [data-chart-quick-edit-visibility] svg {',
+            'width: 0.875rem;',
             '.chart-quick-edit [data-chart-quick-edit-visibility].is-hidden-state {',
         ] as $needle) {
             $this->assertStringContainsString($needle, $css);
