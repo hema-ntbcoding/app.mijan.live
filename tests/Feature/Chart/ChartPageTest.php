@@ -1030,6 +1030,18 @@ class ChartPageTest extends TestCase
         );
     }
 
+    public function test_brush_endpoint_handles_move_whole_freehand_stroke(): void
+    {
+        $engine = file_get_contents(resource_path('js/chart/drawings/engine.js'));
+
+        $this->assertStringContainsString(
+            "// Freehand strokes are edited as one path — dragging either endpoint must not bend the stroke into an extra line.\n            if (drawing.tool === 'brush') {",
+            $engine
+        );
+        $this->assertStringContainsString("mode: 'move',\n                    handleIndex: null,", $engine);
+        $this->assertStringContainsString("origins: drawing.points.map((p) => ({ logical: this.mapper.timeToLogical(p.time), price: p.price })),", $engine);
+    }
+
     public function test_trend_line_toolbar_uses_clean_diagonal_trendline_icon(): void
     {
         $trader = User::factory()->create(['role' => 'trader']);

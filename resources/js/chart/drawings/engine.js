@@ -1083,14 +1083,38 @@ export class DrawingEngine {
         this.host.setChartInteraction?.(false);
 
         if (hit.part === 'handle') {
-            this.drag = {
-                id: hit.id,
-                mode: 'handle',
-                handleIndex: hit.handleIndex,
-                pointerId: event.pointerId,
-                before: cloneDrawing(drawing),
-                moved: false,
-            };
+            // Freehand strokes are edited as one path — dragging either endpoint must not bend the stroke into an extra line.
+            if (drawing.tool === 'brush') {
+                const startLogical = this.mapper.xToLogical(point.x);
+                const startPrice = this.mapper.yToPrice(point.y);
+
+                if (startLogical === null || startPrice === null) {
+                    this.host.setChartInteraction?.(true);
+
+                    return;
+                }
+
+                this.drag = {
+                    id: hit.id,
+                    mode: 'move',
+                    handleIndex: null,
+                    pointerId: event.pointerId,
+                    before: cloneDrawing(drawing),
+                    moved: false,
+                    startLogical,
+                    startPrice,
+                    origins: drawing.points.map((p) => ({ logical: this.mapper.timeToLogical(p.time), price: p.price })),
+                };
+            } else {
+                this.drag = {
+                    id: hit.id,
+                    mode: 'handle',
+                    handleIndex: hit.handleIndex,
+                    pointerId: event.pointerId,
+                    before: cloneDrawing(drawing),
+                    moved: false,
+                };
+            }
         } else {
             const startLogical = this.mapper.xToLogical(point.x);
             const startPrice = this.mapper.yToPrice(point.y);
@@ -1361,6 +1385,10 @@ export class DrawingEngine {
             }
 
             const previous = drawing.points[drag.handleIndex];
+
+            if (!previous) {
+                return;
+            }
 
             if (drawing.tool === 'horizontal_line') {
                 dataPoint.time = previous.time;
