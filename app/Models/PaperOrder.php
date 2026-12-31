@@ -44,6 +44,7 @@ class PaperOrder extends Model
         'filled_price',
         'client_order_id',
         'filled_at',
+        'triggered_at',
         'cancelled_at',
         'expired_at',
     ];
@@ -59,9 +60,18 @@ class PaperOrder extends Model
             'filled_qty' => 'decimal:8',
             'filled_price' => 'decimal:8',
             'filled_at' => 'datetime',
+            'triggered_at' => 'datetime',
             'cancelled_at' => 'datetime',
             'expired_at' => 'datetime',
         ];
+    }
+
+    /**
+     * Pending (untriggered limit / stop-limit) or triggered-but-unfilled (working limit).
+     */
+    public function isWorking(): bool
+    {
+        return in_array($this->status, [self::STATUS_PENDING, self::STATUS_TRIGGERED], true);
     }
 
     public function account(): BelongsTo

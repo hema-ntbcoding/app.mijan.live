@@ -73,6 +73,10 @@ return [
     // Max open positions per symbol per account (fast entry stacking).
     'max_positions_per_symbol' => 200,
 
+    // Working Limit / Stop Limit orders allowed per symbol and per account.
+    'max_pending_orders_per_symbol' => 50,
+    'max_pending_orders_per_account' => 200,
+
     // Stop-out: equity / margin_used ratio (0.5 = 50% margin level) triggers auto-close.
     'stop_out_margin_level' => 0.5,
 

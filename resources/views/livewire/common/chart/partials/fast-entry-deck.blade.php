@@ -60,9 +60,25 @@
             </div>
 
             <div class="chart-deck__types" role="group" aria-label="Order type">
-                <button type="button" class="chart-deck__type is-active" data-deck-type="market" aria-pressed="true">Market</button>
-                <button type="button" class="chart-deck__type" data-deck-type="limit" disabled aria-pressed="false" title="Limit orders jald aa rahe hain (Slice 3)">Limit <span class="chart-deck__soon">soon</span></button>
-                <button type="button" class="chart-deck__type" data-deck-type="stop_limit" disabled aria-pressed="false" title="Stop Limit orders jald aa rahe hain (Slice 3)">Stop Limit <span class="chart-deck__soon">soon</span></button>
+                <button type="button" class="chart-deck__type is-active" data-deck-type="market" aria-pressed="true" title="Market order — fills instantly at ask/bid">Market</button>
+                <button type="button" class="chart-deck__type" data-deck-type="limit" aria-pressed="false" title="Limit order — fills at your price or better">Limit</button>
+                <button type="button" class="chart-deck__type" data-deck-type="stop_limit" aria-pressed="false" title="Stop Limit — triggers at stop price, then works as a limit order">Stop Limit</button>
+            </div>
+
+            {{-- Pending entry prices (Limit / Stop Limit only) --}}
+            <div class="chart-deck__pending-prices" data-deck-pending-prices hidden>
+                <div class="chart-deck__prot chart-deck__prot--stop" data-deck-pending-row="stop" hidden>
+                    <span class="chart-deck__prot-pill chart-deck__prot-pill--stop">STOP</span>
+                    <button type="button" class="chart-deck__price-step" data-deck-pending-step="stop:-1" aria-label="Decrease stop trigger price">−</button>
+                    <input type="text" inputmode="decimal" class="chart-deck__price-input" data-deck-stop-input aria-label="Stop trigger price" autocomplete="off" spellcheck="false" />
+                    <button type="button" class="chart-deck__price-step" data-deck-pending-step="stop:1" aria-label="Increase stop trigger price">+</button>
+                </div>
+                <div class="chart-deck__prot chart-deck__prot--entry" data-deck-pending-row="limit">
+                    <span class="chart-deck__prot-pill chart-deck__prot-pill--limit">LIMIT</span>
+                    <button type="button" class="chart-deck__price-step" data-deck-pending-step="limit:-1" aria-label="Decrease limit price">−</button>
+                    <input type="text" inputmode="decimal" class="chart-deck__price-input" data-deck-limit-input aria-label="Limit price" autocomplete="off" spellcheck="false" />
+                    <button type="button" class="chart-deck__price-step" data-deck-pending-step="limit:1" aria-label="Increase limit price">+</button>
+                </div>
             </div>
 
             {{-- Keypad: SELL | Qty rotary dial | BUY --}}
@@ -125,9 +141,18 @@
 
             {{-- Fast actions --}}
             <div class="chart-deck__actions">
-                <button type="button" class="chart-deck__action chart-deck__action--muted" data-deck-cancel disabled title="Cancel pending orders — Slice 3 (Limit / Stop Limit) me aayega">Cancel Orders <span class="chart-deck__action-count" data-deck-pending>0</span></button>
+                <button type="button" class="chart-deck__action chart-deck__action--muted" data-deck-cancel disabled title="Cancel working Limit / Stop Limit orders">Cancel Orders <span class="chart-deck__action-count" data-deck-pending>0</span></button>
                 <button type="button" class="chart-deck__action chart-deck__action--danger" data-deck-close-all disabled>Close All <span class="chart-deck__action-count" data-deck-close-all-count>0</span></button>
             </div>
+        </div>
+
+        {{-- Working orders (Limit / Stop Limit) --}}
+        <div class="chart-deck__orders" data-deck-orders-wrap hidden>
+            <div class="chart-deck__positions-head">
+                <span class="chart-deck__positions-title">Pending orders</span>
+                <span class="chart-deck__positions-count" data-deck-pending-count>0 working</span>
+            </div>
+            <div class="chart-deck__orders-list" data-deck-orders></div>
         </div>
 
         {{-- Open positions --}}

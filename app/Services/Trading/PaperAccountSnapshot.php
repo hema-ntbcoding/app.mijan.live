@@ -57,6 +57,13 @@ class PaperAccountSnapshot
         $equity = round($balance + $floating, 2);
         $freeMargin = round($equity - $marginUsed, 2);
 
+        $pendingOrders = PaperOrder::query()
+            ->where('trading_account_id', $account->id)
+            ->whereIn('status', [PaperOrder::STATUS_PENDING, PaperOrder::STATUS_TRIGGERED])
+            ->with('symbol')
+            ->orderBy('id')
+            ->get();
+
         return [
             'id' => $account->id,
             'account_no' => $account->account_no,
@@ -72,11 +79,33 @@ class PaperAccountSnapshot
             'free_margin' => $freeMargin,
             'margin_level' => $marginUsed > 0 ? round($equity / $marginUsed * 100, 2) : null,
             'open_positions' => $positions->count(),
-            'pending_orders' => PaperOrder::query()
-                ->where('trading_account_id', $account->id)
-                ->whereIn('status', [PaperOrder::STATUS_PENDING, PaperOrder::STATUS_TRIGGERED])
-                ->count(),
+            'pending_orders' => $pendingOrders->count(),
             'positions' => $rows,
+            'orders' => $pendingOrders->map(fn (PaperOrder $order) => $this->pendingOrderRow($order))->all(),
+        ];
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    protected function pendingOrderRow(PaperOrder $order): array
+    {
+        return [
+            'id' => $order->id,
+            'symbol_id' => $order->symbol_id,
+            'symbol' => $order->symbol?->code,
+            'side' => $order->side,
+            'type' => $order->type,
+            'status' => $order->status,
+            'qty' => (float) $order->qty,
+            'price' => $order->price !== null ? (float) $order->price : null,
+            'stop_price' => $order->stop_price !== null ? (float) $order->stop_price : null,
+            'sl_price' => $order->sl_price !== null ? (float) $order->sl_price : null,
+            'tp_price' => $order->tp_price !== null ? (float) $order->tp_price : null,
+            'filled_qty' => (float) $order->filled_qty,
+            'filled_price' => $order->filled_price !== null ? (float) $order->filled_price : null,
+            'triggered_at' => $order->triggered_at?->toIso8601String(),
+            'created_at' => $order->created_at?->toIso8601String(),
         ];
     }
 

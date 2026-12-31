@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Trading;
 
 use App\Http\Controllers\Controller;
 use App\Models\MarketQuote;
+use App\Models\PaperOrder;
 use App\Models\PaperPosition;
 use App\Models\Symbol;
 use App\Models\TradingAccount;
@@ -117,18 +118,63 @@ class PaperTradingController extends Controller
             'side' => ['required', 'string', 'in:buy,sell'],
             'type' => ['sometimes', 'nullable', 'string', 'in:market,limit,stop_limit'],
             'qty' => ['required', 'numeric', 'gt:0'],
+            'price' => ['sometimes', 'nullable', 'numeric', 'gt:0'],
+            'stop_price' => ['sometimes', 'nullable', 'numeric', 'gt:0'],
             'sl_price' => ['sometimes', 'nullable', 'numeric', 'gt:0'],
             'tp_price' => ['sometimes', 'nullable', 'numeric', 'gt:0'],
             'client_order_id' => ['sometimes', 'nullable', 'string', 'max:64'],
         ]);
 
-        $position = $orders->placeMarketOrder($request->user(), $account, $data);
+        $type = strtolower(trim((string) ($data['type'] ?? PaperOrder::TYPE_MARKET)));
+
+        if ($type === PaperOrder::TYPE_MARKET) {
+            $position = $orders->placeMarketOrder($request->user(), $account, $data);
+
+            return response()->json([
+                'ok' => true,
+                'position' => $this->positionPayload($position),
+                'snapshot' => $snapshot->for($account->fresh()),
+            ], 201);
+        }
+
+        $order = $orders->placePendingOrder($request->user(), $account, $data);
 
         return response()->json([
             'ok' => true,
-            'position' => $this->positionPayload($position),
+            'order' => $this->orderPayload($order),
             'snapshot' => $snapshot->for($account->fresh()),
         ], 201);
+    }
+
+    public function cancelOrder(Request $request, string $accountNo, int $orderId, PaperOrderService $orders, PaperAccountSnapshot $snapshot): JsonResponse
+    {
+        $account = $this->resolveAccount($request, $accountNo);
+        $order = $this->resolveOrder($account, $orderId);
+
+        $cancelled = $orders->cancelOrder($request->user(), $order);
+
+        return response()->json([
+            'ok' => true,
+            'order' => $this->orderPayload($cancelled),
+            'snapshot' => $snapshot->for($account->fresh()),
+        ]);
+    }
+
+    public function cancelAllOrders(Request $request, string $accountNo, PaperOrderService $orders): JsonResponse
+    {
+        $account = $this->resolveAccount($request, $accountNo);
+
+        $data = $request->validate([
+            'symbol' => ['sometimes', 'nullable', 'string', 'max:80'],
+        ]);
+
+        $result = $orders->cancelPendingOrders($request->user(), $account, $data['symbol'] ?? null);
+
+        return response()->json([
+            'ok' => true,
+            'cancelled' => $result['cancelled'],
+            'snapshot' => $result['snapshot'],
+        ]);
     }
 
     public function closePosition(Request $request, string $accountNo, int $positionId, PaperOrderService $orders, PaperAccountSnapshot $snapshot): JsonResponse
@@ -195,6 +241,37 @@ class PaperTradingController extends Controller
         return PaperPosition::query()
             ->where('trading_account_id', $account->id)
             ->findOrFail($positionId);
+    }
+
+    protected function resolveOrder(TradingAccount $account, int $orderId): PaperOrder
+    {
+        return PaperOrder::query()
+            ->where('trading_account_id', $account->id)
+            ->findOrFail($orderId);
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    protected function orderPayload(PaperOrder $order): array
+    {
+        return [
+            'id' => $order->id,
+            'symbol_id' => $order->symbol_id,
+            'symbol' => $order->symbol?->code,
+            'side' => $order->side,
+            'type' => $order->type,
+            'status' => $order->status,
+            'qty' => (float) $order->qty,
+            'price' => $order->price !== null ? (float) $order->price : null,
+            'stop_price' => $order->stop_price !== null ? (float) $order->stop_price : null,
+            'sl_price' => $order->sl_price !== null ? (float) $order->sl_price : null,
+            'tp_price' => $order->tp_price !== null ? (float) $order->tp_price : null,
+            'filled_qty' => (float) $order->filled_qty,
+            'filled_price' => $order->filled_price !== null ? (float) $order->filled_price : null,
+            'triggered_at' => $order->triggered_at?->toIso8601String(),
+            'created_at' => $order->created_at?->toIso8601String(),
+        ];
     }
 
     /**

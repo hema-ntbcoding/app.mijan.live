@@ -814,4 +814,651 @@ class PaperOrderEngineTest extends TestCase
         auth()->logout();
         $this->getJson("/trader/paper/accounts/{$account->account_no}")->assertUnauthorized();
     }
+
+    public function test_limit_orders_rest_as_pending_without_opening_positions(): void
+    {
+        $user = $this->trader();
+        $account = $this->usdAccount($user);
+        $this->setQuote('XAUUSD', 2649.50, 2650.00);
+
+        $buy = $this->orders()->placePendingOrder($user, $account, [
+            'symbol' => 'XAUUSD',
+            'type' => 'limit',
+            'side' => 'buy',
+            'qty' => 0.10,
+            'price' => 2640.00,
+            'sl_price' => 2635.00,
+            'tp_price' => 2655.00,
+            'client_order_id' => 'limit-buy-1',
+        ]);
+
+        $this->assertSame('pending', $buy->status);
+        $this->assertSame('limit', $buy->type);
+        $this->assertSame(2640.0, (float) $buy->price);
+        $this->assertNull($buy->stop_price);
+        $this->assertSame(2635.0, (float) $buy->sl_price);
+        $this->assertSame(2655.0, (float) $buy->tp_price);
+        $this->assertSame(0.0, (float) $buy->filled_qty);
+        $this->assertNull($buy->filled_price);
+        $this->assertNull($buy->triggered_at);
+
+        // Idempotent replay with the same client id returns the same working order.
+        $replay = $this->orders()->placePendingOrder($user, $account, [
+            'symbol' => 'XAUUSD',
+            'type' => 'limit',
+            'side' => 'buy',
+            'qty' => 0.10,
+            'price' => 2640.00,
+            'client_order_id' => 'limit-buy-1',
+        ]);
+        $this->assertSame($buy->id, $replay->id);
+
+        $sell = $this->orders()->placePendingOrder($user, $account, [
+            'symbol' => 'XAUUSD',
+            'type' => 'limit',
+            'side' => 'sell',
+            'qty' => 0.20,
+            'price' => 2660.00,
+            'sl_price' => 2665.00,
+            'tp_price' => 2645.00,
+        ]);
+        $this->assertSame('pending', $sell->status);
+
+        // Pending orders never touch the balance, margin or positions.
+        $account->refresh();
+        $this->assertSame('10000.00', $account->balance);
+        $this->assertSame(0, PaperPosition::query()->where('trading_account_id', $account->id)->count());
+
+        $snapshot = $this->snapshot($account);
+        $this->assertSame(0, $snapshot['open_positions']);
+        $this->assertSame(2, $snapshot['pending_orders']);
+        $this->assertCount(2, $snapshot['orders']);
+        $this->assertSame('XAUUSD', $snapshot['orders'][0]['symbol']);
+        $this->assertSame('buy', $snapshot['orders'][0]['side']);
+        $this->assertSame('limit', $snapshot['orders'][0]['type']);
+        $this->assertSame(2640.0, (float) $snapshot['orders'][0]['price']);
+        $this->assertNull($snapshot['orders'][0]['stop_price']);
+        $this->assertSame('pending', $snapshot['orders'][0]['status']);
+        $this->assertSame('sell', $snapshot['orders'][1]['side']);
+        $this->assertSame(2660.0, (float) $snapshot['orders'][1]['price']);
+
+        $placed = TradeEvent::query()->where('event_type', 'order.placed')->where('order_id', $buy->id)->first();
+        $this->assertNotNull($placed);
+        $this->assertSame('limit', $placed->payload['type']);
+        $this->assertSame(2640.0, (float) $placed->payload['price']);
+    }
+
+    public function test_pending_order_validation_rejects_wrong_side_prices_stops_and_brackets(): void
+    {
+        $user = $this->trader();
+        $account = $this->usdAccount($user, ['allowed_symbols' => ['XAUUSD']]);
+        $this->setQuote('XAUUSD', 2649.50, 2650.00);
+
+        // Missing/invalid prices.
+        $this->expectValidation(fn () => $this->orders()->placePendingOrder($user, $account, ['symbol' => 'XAUUSD', 'type' => 'limit', 'side' => 'buy', 'qty' => 0.10]), 'price');
+        $this->expectValidation(fn () => $this->orders()->placePendingOrder($user, $account, ['symbol' => 'XAUUSD', 'type' => 'stop_limit', 'side' => 'buy', 'qty' => 0.10, 'price' => 2656.00]), 'stop_price');
+
+        // Brackets are validated against the pending entry (limit price), not current market.
+        $this->expectValidation(fn () => $this->orders()->placePendingOrder($user, $account, ['symbol' => 'XAUUSD', 'type' => 'limit', 'side' => 'buy', 'qty' => 0.10, 'price' => 2640.00, 'sl_price' => 2641.00]), 'sl_price');
+        $this->expectValidation(fn () => $this->orders()->placePendingOrder($user, $account, ['symbol' => 'XAUUSD', 'type' => 'limit', 'side' => 'buy', 'qty' => 0.10, 'price' => 2640.00, 'tp_price' => 2639.00]), 'tp_price');
+        $this->expectValidation(fn () => $this->orders()->placePendingOrder($user, $account, ['symbol' => 'XAUUSD', 'type' => 'limit', 'side' => 'sell', 'qty' => 0.10, 'price' => 2660.00, 'sl_price' => 2659.00]), 'sl_price');
+        $this->expectValidation(fn () => $this->orders()->placePendingOrder($user, $account, ['symbol' => 'XAUUSD', 'type' => 'limit', 'side' => 'sell', 'qty' => 0.10, 'price' => 2660.00, 'tp_price' => 2661.00]), 'tp_price');
+
+        // Lot step, account scope and margin checks still apply.
+        $this->expectValidation(fn () => $this->orders()->placePendingOrder($user, $account, ['symbol' => 'XAUUSD', 'type' => 'limit', 'side' => 'buy', 'qty' => 0.015, 'price' => 2640.00]), 'qty');
+        $this->expectValidation(fn () => $this->orders()->placePendingOrder($user, $account, ['symbol' => 'EURUSD', 'type' => 'limit', 'side' => 'buy', 'qty' => 0.10, 'price' => 1.08000]), 'symbol');
+
+        // Nothing was persisted as a working order.
+        $this->assertSame(0, PaperOrder::query()->where('trading_account_id', $account->id)->count());
+    }
+
+    public function test_marketable_limit_orders_execute_immediately_at_market_price(): void
+    {
+        $user = $this->trader();
+        $account = $this->usdAccount($user);
+        $this->setQuote('XAUUSD', 2649.50, 2650.00);
+
+        // Buy Limit above ask → treated as marketable, fills at ask 2650.00 (better than the 2652 limit).
+        $buy = $this->orders()->placePendingOrder($user, $account, [
+            'symbol' => 'XAUUSD',
+            'type' => 'limit',
+            'side' => 'buy',
+            'qty' => 0.10,
+            'price' => 2652.00,
+            'sl_price' => 2645.00,
+            'tp_price' => 2660.00,
+        ]);
+
+        $this->assertSame('limit', $buy->type);
+        $this->assertSame('filled', $buy->status);
+        $this->assertSame(2650.0, (float) $buy->filled_price);
+        $this->assertSame(2652.0, (float) $buy->price);
+        $this->assertNotNull($buy->filled_at);
+
+        $long = PaperPosition::query()->where('order_id', $buy->id)->firstOrFail();
+        $this->assertSame('open', $long->status);
+        $this->assertSame(2650.0, (float) $long->entry_price);
+        $this->assertSame('265.00', $long->margin_used); // 0.10 × 100 × 2650 / 100
+
+        $event = TradeEvent::query()->where('event_type', 'order.filled')->where('order_id', $buy->id)->first();
+        $this->assertSame('limit', $event->payload['type']);
+        $this->assertSame(2650.0, (float) $event->payload['price']);
+
+        // Sell Limit below bid → fills at bid 2649.50 (better than the 2648 limit).
+        $sell = $this->orders()->placePendingOrder($user, $account, [
+            'symbol' => 'XAUUSD',
+            'type' => 'limit',
+            'side' => 'sell',
+            'qty' => 0.10,
+            'price' => 2648.00,
+            'sl_price' => 2655.00,
+            'tp_price' => 2640.00,
+        ]);
+
+        $this->assertSame('filled', $sell->status);
+        $this->assertSame(2649.5, (float) $sell->filled_price);
+
+        $short = PaperPosition::query()->where('order_id', $sell->id)->firstOrFail();
+        $this->assertSame('sell', $short->side);
+        $this->assertSame(2649.5, (float) $short->entry_price);
+
+        $snapshot = $this->snapshot($account);
+        $this->assertSame(2, $snapshot['open_positions']);
+        $this->assertSame(0, $snapshot['pending_orders']);
+    }
+
+    public function test_stop_limit_already_crossed_starts_triggered_and_fills_when_limit_touched(): void
+    {
+        $user = $this->trader();
+        $account = $this->usdAccount($user);
+        $this->setQuote('XAUUSD', 2649.50, 2650.00);
+
+        // Buy stop 2649 is already below ask 2650 → starts Triggered; limit 2648 is below ask → stays working.
+        $order = $this->orders()->placePendingOrder($user, $account, [
+            'symbol' => 'XAUUSD',
+            'type' => 'stop_limit',
+            'side' => 'buy',
+            'qty' => 0.10,
+            'stop_price' => 2649.00,
+            'price' => 2648.00,
+        ]);
+
+        $this->assertSame('triggered', $order->status);
+        $this->assertNotNull($order->triggered_at);
+        $this->assertNull($order->filled_at);
+        $this->assertSame(0, PaperPosition::query()->where('trading_account_id', $account->id)->count());
+        $this->assertTrue(TradeEvent::query()->where('event_type', 'order.triggered')->where('order_id', $order->id)->exists());
+
+        $engine = app(PaperMatchingEngine::class);
+        $this->setQuote('XAUUSD', 2647.50, 2648.00);
+        $stats = $engine->markAccount($account);
+        $this->assertSame(1, $stats['pending_filled']);
+        $this->assertSame(2648.0, (float) $order->fresh()->filled_price);
+
+        $position = PaperPosition::query()->where('order_id', $order->id)->firstOrFail();
+        $this->assertSame('buy', $position->side);
+        $this->assertSame(2648.0, (float) $position->entry_price);
+
+        // Sell stop 2651 already above bid 2649.50 with limit 2652 → triggered; fills once bid reaches 2652.
+        $this->setQuote('XAUUSD', 2649.50, 2650.00);
+        $sell = $this->orders()->placePendingOrder($user, $account, [
+            'symbol' => 'XAUUSD',
+            'type' => 'stop_limit',
+            'side' => 'sell',
+            'qty' => 0.10,
+            'stop_price' => 2651.00,
+            'price' => 2652.00,
+        ]);
+        $this->assertSame('triggered', $sell->status);
+
+        $stats = $engine->markAccount($account);
+        $this->assertSame(0, $stats['pending_filled']);
+        $this->assertSame('triggered', $sell->fresh()->status);
+
+        $this->setQuote('XAUUSD', 2652.00, 2652.50);
+        $stats = $engine->markAccount($account);
+        $this->assertSame(1, $stats['pending_filled']);
+        $this->assertSame(2652.0, (float) $sell->fresh()->filled_price);
+
+        // Buy stop 2650 (== ask) with limit 2651 (>= ask) is already triggered AND limit-marketable → fills at ask 2650.
+        $this->setQuote('XAUUSD', 2649.50, 2650.00);
+        $instant = $this->orders()->placePendingOrder($user, $account, [
+            'symbol' => 'XAUUSD',
+            'type' => 'stop_limit',
+            'side' => 'buy',
+            'qty' => 0.10,
+            'stop_price' => 2650.00,
+            'price' => 2651.00,
+            'sl_price' => 2645.00,
+            'tp_price' => 2660.00,
+        ]);
+        $this->assertSame('filled', $instant->status);
+        $this->assertSame(2650.0, (float) $instant->filled_price);
+        $this->assertNotNull($instant->triggered_at);
+    }
+
+    public function test_pending_order_caps_limit_working_orders_per_symbol(): void
+    {
+        $user = $this->trader();
+        $account = $this->usdAccount($user);
+        $this->setQuote('XAUUSD', 2649.50, 2650.00);
+        config(['paper.max_pending_orders_per_symbol' => 2]);
+
+        for ($i = 1; $i <= 2; $i++) {
+            $order = $this->orders()->placePendingOrder($user, $account, ['symbol' => 'XAUUSD', 'type' => 'limit', 'side' => 'buy', 'qty' => 0.01, 'price' => 2640.00 - $i]);
+            $this->assertSame('pending', $order->status);
+        }
+
+        $this->expectValidation(fn () => $this->orders()->placePendingOrder($user, $account, ['symbol' => 'XAUUSD', 'type' => 'limit', 'side' => 'buy', 'qty' => 0.01, 'price' => 2630.00]), 'symbol');
+        $this->assertSame(2, PaperOrder::query()->where('trading_account_id', $account->id)->where('status', 'pending')->count());
+    }
+
+    public function test_engine_fills_limit_buy_and_sell_at_limit_price_and_opens_positions(): void
+    {
+        $user = $this->trader();
+        $account = $this->usdAccount($user);
+        $this->setQuote('XAUUSD', 2649.50, 2650.00);
+        $engine = app(PaperMatchingEngine::class);
+
+        $buy = $this->orders()->placePendingOrder($user, $account, [
+            'symbol' => 'XAUUSD',
+            'type' => 'limit',
+            'side' => 'buy',
+            'qty' => 0.10,
+            'price' => 2640.00,
+            'sl_price' => 2635.00,
+            'tp_price' => 2660.00,
+        ]);
+
+        // Ask still above the limit → nothing fills.
+        $stats = $engine->markAccount($account);
+        $this->assertSame(1, $stats['pending_checked']);
+        $this->assertSame(0, $stats['pending_filled']);
+        $this->assertSame('pending', $buy->fresh()->status);
+
+        // Ask drops to the limit → fills at the limit price, opens a long position.
+        $this->setQuote('XAUUSD', 2639.50, 2640.00);
+        $stats = $engine->markAccount($account);
+        $this->assertSame(1, $stats['pending_checked']);
+        $this->assertSame(1, $stats['pending_filled']);
+        $this->assertSame(0, $stats['pending_triggered']);
+
+        $buy->refresh();
+        $this->assertSame('filled', $buy->status);
+        $this->assertSame(0.1, (float) $buy->filled_qty);
+        $this->assertSame(2640.0, (float) $buy->filled_price);
+        $this->assertNotNull($buy->filled_at);
+
+        $position = PaperPosition::query()->where('order_id', $buy->id)->firstOrFail();
+        $this->assertSame('open', $position->status);
+        $this->assertSame('buy', $position->side);
+        $this->assertSame(2640.0, (float) $position->entry_price);
+        $this->assertSame(2635.0, (float) $position->sl_price);
+        $this->assertSame(2660.0, (float) $position->tp_price);
+        $this->assertSame('264.00', $position->margin_used); // 0.10 × 100 × 2640 / 100
+
+        $fill = PaperFill::query()->where('order_id', $buy->id)->where('kind', 'open')->firstOrFail();
+        $this->assertSame(2640.0, (float) $fill->price);
+        $this->assertSame($position->id, $fill->position_id);
+
+        $filledEvent = TradeEvent::query()->where('event_type', 'order.filled')->where('order_id', $buy->id)->first();
+        $this->assertNotNull($filledEvent);
+        $this->assertSame('limit', $filledEvent->payload['type']);
+        $this->assertSame(2640.0, (float) $filledEvent->payload['price']);
+
+        // Floating PnL uses bid 2639.50 → (2639.50 - 2640) × 10 = -5.00; equity = 9995.00.
+        $account->refresh();
+        $this->assertSame('10000.00', $account->balance);
+        $this->assertSame('9995.00', $account->equity);
+        $snapshot = $this->snapshot($account);
+        $this->assertSame(1, $snapshot['open_positions']);
+        $this->assertSame(0, $snapshot['pending_orders']);
+        $this->assertCount(0, $snapshot['orders']);
+        $this->assertSame(-5.0, (float) $snapshot['positions'][0]['floating_pnl']);
+
+        // Limit sell fills once bid reaches 2660.00.
+        $this->setQuote('XAUUSD', 2650.00, 2650.50);
+        $sell = $this->orders()->placePendingOrder($user, $account, [
+            'symbol' => 'XAUUSD',
+            'type' => 'limit',
+            'side' => 'sell',
+            'qty' => 0.10,
+            'price' => 2660.00,
+            'sl_price' => 2665.00,
+            'tp_price' => 2645.00,
+        ]);
+
+        $stats = $engine->markAccount($account);
+        $this->assertSame(0, $stats['pending_filled']);
+        $this->assertSame('pending', $sell->fresh()->status);
+
+        $this->setQuote('XAUUSD', 2660.00, 2660.50);
+        $stats = $engine->markAccount($account);
+        $this->assertSame(1, $stats['pending_filled']);
+        $this->assertSame('filled', $sell->fresh()->status);
+        $this->assertSame(2660.0, (float) $sell->fresh()->filled_price);
+
+        $short = PaperPosition::query()->where('order_id', $sell->id)->firstOrFail();
+        $this->assertSame('sell', $short->side);
+        $this->assertSame(2660.0, (float) $short->entry_price);
+        $this->assertSame('266.00', $short->margin_used);
+
+        // Scheduler entry point picks up accounts that only have working orders.
+        $this->artisan('paper:mark-to-market')->assertSuccessful();
+    }
+
+    public function test_stop_limit_buy_triggers_on_ask_then_fills_when_ask_returns_to_limit(): void
+    {
+        $user = $this->trader();
+        $account = $this->usdAccount($user);
+        $this->setQuote('XAUUSD', 2649.50, 2650.00);
+        $engine = app(PaperMatchingEngine::class);
+
+        $order = $this->orders()->placePendingOrder($user, $account, [
+            'symbol' => 'XAUUSD',
+            'type' => 'stop_limit',
+            'side' => 'buy',
+            'qty' => 0.10,
+            'stop_price' => 2655.00,
+            'price' => 2655.50,
+            'sl_price' => 2650.00,
+            'tp_price' => 2665.00,
+        ]);
+
+        $this->assertSame('stop_limit', $order->type);
+        $this->assertSame(2655.0, (float) $order->stop_price);
+        $this->assertSame(2655.5, (float) $order->price);
+
+        // Below stop → stays untriggered.
+        $stats = $engine->markAccount($account);
+        $this->assertSame(0, $stats['pending_triggered']);
+        $this->assertSame('pending', $order->fresh()->status);
+
+        // Breakout spike to ask 2657.00: stop armed, but ask is above the 2655.50 limit → working, not filled yet.
+        $this->setQuote('XAUUSD', 2656.50, 2657.00);
+        $stats = $engine->markAccount($account);
+        $this->assertSame(1, $stats['pending_triggered']);
+        $this->assertSame(0, $stats['pending_filled']);
+
+        $order->refresh();
+        $this->assertSame('triggered', $order->status);
+        $this->assertNotNull($order->triggered_at);
+        $this->assertNull($order->filled_at);
+        $this->assertSame(0, PaperPosition::query()->where('trading_account_id', $account->id)->count());
+
+        $triggeredEvent = TradeEvent::query()->where('event_type', 'order.triggered')->where('order_id', $order->id)->first();
+        $this->assertNotNull($triggeredEvent);
+        $this->assertSame(2655.0, (float) $triggeredEvent->payload['stop_price']);
+        $this->assertSame(2657.0, (float) $triggeredEvent->payload['market_ask']);
+
+        // Triggered orders stay visible in the snapshot as working orders.
+        $snapshot = $this->snapshot($account);
+        $this->assertSame(1, $snapshot['pending_orders']);
+        $this->assertSame('triggered', $snapshot['orders'][0]['status']);
+        $this->assertSame(2655.0, (float) $snapshot['orders'][0]['stop_price']);
+        $this->assertSame(2655.5, (float) $snapshot['orders'][0]['price']);
+        $this->assertNotNull($snapshot['orders'][0]['triggered_at']);
+
+        // Another tick above the limit does not re-trigger or fill.
+        $stats = $engine->markAccount($account);
+        $this->assertSame(0, $stats['pending_triggered']);
+        $this->assertSame(0, $stats['pending_filled']);
+        $this->assertSame('triggered', $order->fresh()->status);
+
+        // Pullback to ask 2655.50 → limit fills at 2655.50.
+        $this->setQuote('XAUUSD', 2655.00, 2655.50);
+        $stats = $engine->markAccount($account);
+        $this->assertSame(0, $stats['pending_triggered']);
+        $this->assertSame(1, $stats['pending_filled']);
+
+        $order->refresh();
+        $this->assertSame('filled', $order->status);
+        $this->assertSame(2655.5, (float) $order->filled_price);
+
+        $position = PaperPosition::query()->where('order_id', $order->id)->firstOrFail();
+        $this->assertSame('open', $position->status);
+        $this->assertSame(2655.5, (float) $position->entry_price);
+        $this->assertSame('265.55', $position->margin_used); // 0.10 × 100 × 2655.50 / 100
+        $this->assertSame(2650.0, (float) $position->sl_price);
+        $this->assertSame(2665.0, (float) $position->tp_price);
+
+        $filledEvent = TradeEvent::query()->where('event_type', 'order.filled')->where('order_id', $order->id)->first();
+        $this->assertSame('stop_limit', $filledEvent->payload['type']);
+        $this->assertSame(2655.5, (float) $filledEvent->payload['price']);
+    }
+
+    public function test_stop_limit_sell_triggers_on_bid_and_fills_on_rebound_to_limit(): void
+    {
+        $user = $this->trader();
+        $account = $this->usdAccount($user);
+        $this->setQuote('XAUUSD', 2649.50, 2650.00);
+        $engine = app(PaperMatchingEngine::class);
+
+        $order = $this->orders()->placePendingOrder($user, $account, [
+            'symbol' => 'XAUUSD',
+            'type' => 'stop_limit',
+            'side' => 'sell',
+            'qty' => 0.10,
+            'stop_price' => 2645.00,
+            'price' => 2644.50,
+            'sl_price' => 2652.00,
+            'tp_price' => 2630.00,
+        ]);
+
+        // Breakdown: bid 2643.50 <= stop 2645 → armed; bid 2643.50 < limit 2644.50 → working limit, not filled.
+        $this->setQuote('XAUUSD', 2643.50, 2644.00);
+        $stats = $engine->markAccount($account);
+        $this->assertSame(1, $stats['pending_triggered']);
+        $this->assertSame(0, $stats['pending_filled']);
+        $this->assertSame('triggered', $order->fresh()->status);
+
+        // Rebound: bid 2644.50 >= limit 2644.50 → fills at limit price.
+        $this->setQuote('XAUUSD', 2644.50, 2645.00);
+        $stats = $engine->markAccount($account);
+        $this->assertSame(1, $stats['pending_filled']);
+
+        $order->refresh();
+        $this->assertSame('filled', $order->status);
+        $this->assertSame(2644.5, (float) $order->filled_price);
+
+        $position = PaperPosition::query()->where('order_id', $order->id)->firstOrFail();
+        $this->assertSame('sell', $position->side);
+        $this->assertSame(2644.5, (float) $position->entry_price);
+        $this->assertSame('264.45', $position->margin_used);
+    }
+
+    public function test_working_order_is_cancelled_when_margin_runs_out_before_fill(): void
+    {
+        $user = $this->trader();
+        $account = $this->usdAccount($user, ['starting_balance' => 2000, 'leverage' => 100]);
+        $this->setQuote('XAUUSD', 2649.50, 2650.00);
+        $engine = app(PaperMatchingEngine::class);
+
+        // Margin at limit: 0.30 × 100 × 2600 / 100 = 780.00 (fits at placement; not reserved).
+        $order = $this->orders()->placePendingOrder($user, $account, [
+            'symbol' => 'XAUUSD',
+            'type' => 'limit',
+            'side' => 'buy',
+            'qty' => 0.30,
+            'price' => 2600.00,
+        ]);
+
+        // Market order eats the free margin in the meantime.
+        $this->orders()->placeMarketOrder($user, $account, ['symbol' => 'XAUUSD', 'side' => 'buy', 'qty' => 0.30]);
+
+        // Price drops to the limit → margin at fill no longer available → order cancelled, no second position.
+        $this->setQuote('XAUUSD', 2599.50, 2600.00);
+        $stats = $engine->markAccount($account);
+        $this->assertSame(1, $stats['pending_cancelled']);
+        $this->assertSame(0, $stats['pending_filled']);
+
+        $order->refresh();
+        $this->assertSame('cancelled', $order->status);
+        $this->assertNotNull($order->cancelled_at);
+        $this->assertNull($order->filled_at);
+
+        $cancelled = TradeEvent::query()->where('event_type', 'order.cancelled')->where('order_id', $order->id)->first();
+        $this->assertNotNull($cancelled);
+        $this->assertSame('insufficient_margin', $cancelled->payload['reason']);
+
+        // Only the market position exists.
+        $this->assertSame(1, PaperPosition::query()->where('trading_account_id', $account->id)->count());
+        $this->assertSame(0, $this->snapshot($account)['pending_orders']);
+    }
+
+    public function test_cancel_order_and_cancel_all_pending_orders_with_scope_and_audit(): void
+    {
+        $user = $this->trader();
+        $account = $this->usdAccount($user);
+        $this->setQuote('XAUUSD', 2649.50, 2650.00);
+        $this->setQuote('EURUSD', 1.08420, 1.08430);
+
+        $xauBuy = $this->orders()->placePendingOrder($user, $account, ['symbol' => 'XAUUSD', 'type' => 'limit', 'side' => 'buy', 'qty' => 0.10, 'price' => 2640.00]);
+        $xauSell = $this->orders()->placePendingOrder($user, $account, ['symbol' => 'XAUUSD', 'type' => 'limit', 'side' => 'sell', 'qty' => 0.10, 'price' => 2660.00]);
+        $eurBuy = $this->orders()->placePendingOrder($user, $account, ['symbol' => 'EURUSD', 'type' => 'limit', 'side' => 'buy', 'qty' => 0.10, 'price' => 1.08000]);
+
+        // Single cancel.
+        $cancelled = $this->orders()->cancelOrder($user, $xauBuy);
+        $this->assertSame('cancelled', $cancelled->status);
+        $this->assertNotNull($cancelled->cancelled_at);
+
+        $event = TradeEvent::query()->where('event_type', 'order.cancelled')->where('order_id', $xauBuy->id)->first();
+        $this->assertNotNull($event);
+        $this->assertSame('manual', $event->payload['reason']);
+        $this->assertSame($user->id, $event->user_id);
+
+        // Already cancelled → cannot cancel twice.
+        $this->expectValidation(fn () => $this->orders()->cancelOrder($user, $xauBuy->fresh()), 'order');
+
+        // Symbol-scoped cancel-all only touches that symbol.
+        $result = $this->orders()->cancelPendingOrders($user, $account, 'XAUUSD');
+        $this->assertSame(1, $result['cancelled']);
+        $this->assertSame('cancelled', $xauSell->fresh()->status);
+        $this->assertSame('pending', $eurBuy->fresh()->status);
+        $this->assertSame(1, $result['snapshot']['pending_orders']);
+
+        // Account-wide cancel-all clears the rest.
+        $result = $this->orders()->cancelPendingOrders($user, $account);
+        $this->assertSame(1, $result['cancelled']);
+        $this->assertSame('cancelled', $eurBuy->fresh()->status);
+        $this->assertSame(0, $result['snapshot']['pending_orders']);
+
+        // Another trader cannot cancel someone else's order.
+        $other = $this->trader();
+        $fresh = $this->orders()->placePendingOrder($user, $account, ['symbol' => 'XAUUSD', 'type' => 'limit', 'side' => 'buy', 'qty' => 0.10, 'price' => 2640.00]);
+
+        try {
+            $this->orders()->cancelOrder($other, $fresh);
+            $this->fail('Expected authorization error');
+        } catch (AuthorizationException) {
+            $this->assertTrue(true);
+        }
+
+        $this->assertSame('pending', $fresh->fresh()->status);
+    }
+
+    public function test_api_places_lists_cancels_working_orders_without_cross_account_leaks(): void
+    {
+        $user = $this->trader();
+        $account = $this->usdAccount($user);
+        $this->setQuote('XAUUSD', 2649.50, 2650.00);
+
+        // Limit order → 201 with order payload (no position opened).
+        $create = $this->actingAs($user)->postJson("/trader/paper/accounts/{$account->account_no}/orders", [
+            'symbol' => 'XAUUSD',
+            'side' => 'buy',
+            'type' => 'limit',
+            'qty' => 0.10,
+            'price' => 2640.00,
+            'sl_price' => 2635.00,
+            'tp_price' => 2660.00,
+            'client_order_id' => 'api-limit-1',
+        ]);
+
+        $create->assertCreated()
+            ->assertJsonPath('ok', true)
+            ->assertJsonPath('order.symbol', 'XAUUSD')
+            ->assertJsonPath('order.type', 'limit')
+            ->assertJsonPath('order.status', 'pending')
+            ->assertJsonPath('order.price', 2640)
+            ->assertJsonPath('snapshot.pending_orders', 1)
+            ->assertJsonPath('snapshot.open_positions', 0)
+            ->assertJsonPath('snapshot.orders.0.id', $create->json('order.id'));
+
+        $orderId = $create->json('order.id');
+
+        // Stop Limit order.
+        $stop = $this->actingAs($user)->postJson("/trader/paper/accounts/{$account->account_no}/orders", [
+            'symbol' => 'XAUUSD',
+            'side' => 'sell',
+            'type' => 'stop_limit',
+            'qty' => 0.10,
+            'stop_price' => 2645.00,
+            'price' => 2644.00,
+            'sl_price' => 2650.00,
+            'tp_price' => 2635.00,
+        ]);
+
+        $stop->assertCreated()
+            ->assertJsonPath('order.type', 'stop_limit')
+            ->assertJsonPath('order.stop_price', 2645)
+            ->assertJsonPath('order.price', 2644)
+            ->assertJsonPath('snapshot.pending_orders', 2);
+
+        // Validation errors are 422 with the right field.
+        $this->actingAs($user)->postJson("/trader/paper/accounts/{$account->account_no}/orders", [
+            'symbol' => 'XAUUSD', 'side' => 'buy', 'type' => 'limit', 'qty' => 0.10,
+        ])->assertStatus(422)->assertJsonValidationErrors('price');
+
+        $this->actingAs($user)->postJson("/trader/paper/accounts/{$account->account_no}/orders", [
+            'symbol' => 'XAUUSD', 'side' => 'buy', 'type' => 'stop_limit', 'qty' => 0.10, 'price' => 2660.00,
+        ])->assertStatus(422)->assertJsonValidationErrors('stop_price');
+
+        // Cancel single order.
+        $this->actingAs($user)->postJson("/trader/paper/accounts/{$account->account_no}/orders/{$orderId}/cancel")
+            ->assertOk()
+            ->assertJsonPath('ok', true)
+            ->assertJsonPath('order.status', 'cancelled')
+            ->assertJsonPath('snapshot.pending_orders', 1);
+
+        // Cannot cancel the same order twice.
+        $this->actingAs($user)->postJson("/trader/paper/accounts/{$account->account_no}/orders/{$orderId}/cancel")
+            ->assertStatus(422)
+            ->assertJsonValidationErrors('order');
+
+        // Cancel-all for the symbol.
+        $this->actingAs($user)->postJson("/trader/paper/accounts/{$account->account_no}/orders/cancel-all", ['symbol' => 'XAUUSD'])
+            ->assertOk()
+            ->assertJsonPath('cancelled', 1)
+            ->assertJsonPath('snapshot.pending_orders', 0);
+
+        $this->assertSame('cancelled', PaperOrder::query()->findOrFail($stop->json('order.id'))->status);
+
+        // Market orders still work exactly as before (position payload).
+        $market = $this->actingAs($user)->postJson("/trader/paper/accounts/{$account->account_no}/orders", [
+            'symbol' => 'XAUUSD', 'side' => 'buy', 'qty' => 0.10,
+        ]);
+        $market->assertCreated()->assertJsonPath('position.status', 'open')->assertJsonPath('snapshot.open_positions', 1);
+
+        // Filled market order cannot be cancelled via order endpoint.
+        $marketOrderId = PaperPosition::query()->findOrFail($market->json('position.id'))->order_id;
+        $this->actingAs($user)->postJson("/trader/paper/accounts/{$account->account_no}/orders/{$marketOrderId}/cancel")
+            ->assertStatus(422)
+            ->assertJsonValidationErrors('order');
+
+        // Another trader cannot cancel this account's working order (404 hides existence).
+        $pending = $this->orders()->placePendingOrder($user, $account, ['symbol' => 'XAUUSD', 'type' => 'limit', 'side' => 'buy', 'qty' => 0.10, 'price' => 2640.00]);
+        $other = $this->trader();
+        $this->actingAs($other)->postJson("/trader/paper/accounts/{$account->account_no}/orders/{$pending->id}/cancel")->assertNotFound();
+        $this->actingAs($other)->postJson("/trader/paper/accounts/{$account->account_no}/orders/cancel-all")->assertNotFound();
+        $this->assertSame('pending', $pending->fresh()->status);
+
+        foreach (['simulated', 'provider_account_ref', 'account_provider_bindings', 'Exness'] as $secret) {
+            $this->assertStringNotContainsString($secret, $create->getContent());
+            $this->assertStringNotContainsString($secret, $stop->getContent());
+        }
+
+        auth()->logout();
+        $this->postJson("/trader/paper/accounts/{$account->account_no}/orders/{$pending->id}/cancel")->assertUnauthorized();
+    }
 }

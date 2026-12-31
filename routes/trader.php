@@ -15,6 +15,8 @@ Route::prefix('trader')->name('trader.')->middleware(['auth', 'role:trader'])->g
     Route::prefix('paper')->name('paper.')->group(function () {
         Route::get('/accounts/{accountNo}', [PaperTradingController::class, 'snapshot'])->name('accounts.snapshot');
         Route::post('/accounts/{accountNo}/orders', [PaperTradingController::class, 'placeOrder'])->name('orders.store');
+        Route::post('/accounts/{accountNo}/orders/cancel-all', [PaperTradingController::class, 'cancelAllOrders'])->name('orders.cancel-all');
+        Route::post('/accounts/{accountNo}/orders/{orderId}/cancel', [PaperTradingController::class, 'cancelOrder'])->name('orders.cancel');
         Route::post('/accounts/{accountNo}/positions/close-all', [PaperTradingController::class, 'closeAll'])->name('positions.close-all');
         Route::post('/accounts/{accountNo}/positions/{positionId}/close', [PaperTradingController::class, 'closePosition'])->name('positions.close');
         Route::patch('/accounts/{accountNo}/positions/{positionId}/protection', [PaperTradingController::class, 'updateProtection'])->name('positions.protection');

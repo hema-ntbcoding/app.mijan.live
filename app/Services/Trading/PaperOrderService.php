@@ -269,6 +269,539 @@ class PaperOrderService
     }
 
     /**
+     * Place a working Limit or Stop Limit order (paper). Nothing is filled here:
+     * the matching engine watches quotes and fills the order once the market reaches it.
+     *
+     * Limit:      buy fills when ask <= price, sell fills when bid >= price.
+     * Stop Limit: stop_price arms the order (buy ask >= stop, sell bid <= stop) and
+     *             turns it into a working limit order at `price`.
+     *
+     * @param  array<string, mixed>  $data  symbol|symbol_code|symbol_id, type, side, qty, price, stop_price?, sl_price?, tp_price?, client_order_id?
+     *
+     * @throws ValidationException
+     * @throws AuthorizationException
+     */
+    public function placePendingOrder(User $user, TradingAccount $account, array $data): PaperOrder
+    {
+        $this->ensureOwned($user, $account);
+
+        if ($account->isArchived()) {
+            $this->reject($account, null, 'account', 'Ye account archived hai — trade karne se pehle restore karo.', $user);
+        }
+
+        $symbol = $this->resolveSymbol($data);
+
+        if (! $symbol) {
+            $this->reject($account, null, 'symbol', 'Instrument mila nahi ya active nahi hai.', $user);
+        }
+
+        if (! $account->canTradeSymbol($symbol)) {
+            $this->reject($account, $symbol, 'symbol', 'Ye instrument is account ke liye allowed nahi hai.', $user);
+        }
+
+        $side = strtolower(trim((string) ($data['side'] ?? '')));
+
+        if (! in_array($side, [PaperOrder::SIDE_BUY, PaperOrder::SIDE_SELL], true)) {
+            $this->reject($account, $symbol, 'side', 'Order side buy ya sell honi chahiye.', $user);
+        }
+
+        $type = strtolower(trim((string) ($data['type'] ?? '')));
+
+        if (! in_array($type, [PaperOrder::TYPE_LIMIT, PaperOrder::TYPE_STOP_LIMIT], true)) {
+            $this->reject($account, $symbol, 'type', 'Pending order type limit ya stop_limit honi chahiye.', $user);
+        }
+
+        $spec = $this->specs->for($symbol);
+
+        $qtyRaw = $data['qty'] ?? null;
+
+        if (! is_numeric($qtyRaw) || (float) $qtyRaw <= 0) {
+            $this->reject($account, $symbol, 'qty', 'Qty ek valid positive number honi chahiye.', $user);
+        }
+
+        $qtyInput = (float) $qtyRaw;
+
+        if (! $this->specs->isStepAligned($qtyInput, $spec)) {
+            $this->reject($account, $symbol, 'qty', 'Qty lot step ('.$this->trimNumber($spec['lot_step']).') ke multiple me honi chahiye.', $user, ['qty' => $qtyInput]);
+        }
+
+        $qty = $this->specs->quantizeQty($qtyInput, $spec);
+
+        if ($qty < $spec['lot_min'] - 1e-9 || $qty > $spec['lot_max'] + 1e-9) {
+            $this->reject($account, $symbol, 'qty', 'Qty '.$this->trimNumber($spec['lot_min']).' se '.$this->trimNumber($spec['lot_max']).' ke beech honi chahiye.', $user, ['qty' => $qty]);
+        }
+
+        $clientOrderId = trim((string) ($data['client_order_id'] ?? ''));
+
+        if ($clientOrderId !== '') {
+            if (strlen($clientOrderId) > 64) {
+                $this->reject($account, $symbol, 'client_order_id', 'Client order id 64 characters se chhota hona chahiye.', $user);
+            }
+
+            $existing = PaperOrder::query()
+                ->where('trading_account_id', $account->id)
+                ->where('client_order_id', $clientOrderId)
+                ->first();
+
+            if ($existing) {
+                return $existing->load(['symbol', 'account']);
+            }
+        }
+
+        $quote = $this->quoteFor($symbol);
+
+        if (! $quote) {
+            $this->reject($account, $symbol, 'symbol', 'Is instrument ka price abhi available nahi hai — thodi der me try karo.', $user);
+        }
+
+        $bid = (float) $quote->bid;
+        $ask = (float) $quote->ask;
+
+        $priceRaw = $data['price'] ?? null;
+
+        if (! is_numeric($priceRaw) || (float) $priceRaw <= 0) {
+            $this->reject($account, $symbol, 'price', 'Limit price valid positive number honi chahiye.', $user);
+        }
+
+        $limitPrice = $this->specs->quantizePrice((float) $priceRaw, $spec);
+
+        if ($limitPrice <= 0) {
+            $this->reject($account, $symbol, 'price', 'Limit price valid positive number honi chahiye.', $user);
+        }
+
+        $stopPrice = null;
+
+        if ($type === PaperOrder::TYPE_STOP_LIMIT) {
+            $stopRaw = $data['stop_price'] ?? null;
+
+            if (! is_numeric($stopRaw) || (float) $stopRaw <= 0) {
+                $this->reject($account, $symbol, 'stop_price', 'Stop price valid positive number honi chahiye.', $user);
+            }
+
+            $stopPrice = $this->specs->quantizePrice((float) $stopRaw, $spec);
+
+            if ($stopPrice <= 0) {
+                $this->reject($account, $symbol, 'stop_price', 'Stop price valid positive number honi chahiye.', $user);
+            }
+        }
+
+        $slRaw = $data['sl_price'] ?? null;
+        $tpRaw = $data['tp_price'] ?? null;
+
+        if ($slRaw !== null && $slRaw !== '' && ! is_numeric($slRaw)) {
+            $this->reject($account, $symbol, 'sl_price', 'SL price valid number hona chahiye.', $user);
+        }
+
+        if ($tpRaw !== null && $tpRaw !== '' && ! is_numeric($tpRaw)) {
+            $this->reject($account, $symbol, 'tp_price', 'TP price valid number hona chahiye.', $user);
+        }
+
+        $sl = ($slRaw === null || $slRaw === '') ? null : $this->specs->quantizePrice((float) $slRaw, $spec);
+        $tp = ($tpRaw === null || $tpRaw === '') ? null : $this->specs->quantizePrice((float) $tpRaw, $spec);
+
+        // Marketable Limit (buy at/above ask, sell at/below bid) executes immediately at market.
+        $marketable = $type === PaperOrder::TYPE_LIMIT
+            && ($side === PaperOrder::SIDE_BUY ? $limitPrice >= $ask : $limitPrice <= $bid);
+
+        // Stop Limit whose stop is already crossed starts as Triggered (working limit order).
+        $triggeredAtPlacement = $type === PaperOrder::TYPE_STOP_LIMIT
+            && ($side === PaperOrder::SIDE_BUY ? $stopPrice <= $ask : $stopPrice >= $bid);
+
+        $triggeredMarketable = $triggeredAtPlacement
+            && ($side === PaperOrder::SIDE_BUY ? $ask <= $limitPrice : $bid >= $limitPrice);
+
+        // Immediate executions fill at the market price; resting orders enter at their limit price.
+        $marketFill = $marketable || $triggeredMarketable;
+
+        $entry = $marketFill
+            ? $this->specs->quantizePrice($side === PaperOrder::SIDE_BUY ? $ask : $bid, $spec)
+            : $limitPrice;
+
+        if ($sl !== null) {
+            if ($sl <= 0) {
+                $this->reject($account, $symbol, 'sl_price', 'SL price valid positive value honi chahiye.', $user);
+            }
+
+            if ($side === PaperOrder::SIDE_BUY && $sl >= $entry) {
+                $this->reject($account, $symbol, 'sl_price', 'Buy ka SL entry (limit) price se neeche hona chahiye.', $user, ['sl_price' => $sl, 'entry' => $entry]);
+            }
+
+            if ($side === PaperOrder::SIDE_SELL && $sl <= $entry) {
+                $this->reject($account, $symbol, 'sl_price', 'Sell ka SL entry (limit) price se upar hona chahiye.', $user, ['sl_price' => $sl, 'entry' => $entry]);
+            }
+        }
+
+        if ($tp !== null) {
+            if ($tp <= 0) {
+                $this->reject($account, $symbol, 'tp_price', 'TP price valid positive value honi chahiye.', $user);
+            }
+
+            if ($side === PaperOrder::SIDE_BUY && $tp <= $entry) {
+                $this->reject($account, $symbol, 'tp_price', 'Buy ka TP entry (limit) price se upar hona chahiye.', $user, ['tp_price' => $tp, 'entry' => $entry]);
+            }
+
+            if ($side === PaperOrder::SIDE_SELL && $tp >= $entry) {
+                $this->reject($account, $symbol, 'tp_price', 'Sell ka TP entry (limit) price se neeche hona chahiye.', $user, ['tp_price' => $tp, 'entry' => $entry]);
+            }
+        }
+
+        $openCount = PaperPosition::query()
+            ->where('trading_account_id', $account->id)
+            ->where('symbol_id', $symbol->id)
+            ->where('status', PaperPosition::STATUS_OPEN)
+            ->count();
+
+        $pendingSymbolCount = PaperOrder::query()
+            ->where('trading_account_id', $account->id)
+            ->where('symbol_id', $symbol->id)
+            ->whereIn('status', [PaperOrder::STATUS_PENDING, PaperOrder::STATUS_TRIGGERED])
+            ->count();
+
+        if ($openCount + $pendingSymbolCount >= $spec['max_positions']) {
+            $this->reject($account, $symbol, 'symbol', "Is symbol par open + pending limit ({$spec['max_positions']}) full hai — pehle kuch close ya cancel karo.", $user, ['open_positions' => $openCount, 'pending_orders' => $pendingSymbolCount]);
+        }
+
+        $maxPendingSymbol = max(1, (int) config('paper.max_pending_orders_per_symbol', 50));
+
+        if ($pendingSymbolCount >= $maxPendingSymbol) {
+            $this->reject($account, $symbol, 'symbol', "Is symbol par maximum {$maxPendingSymbol} pending orders allowed hain.", $user, ['pending_orders' => $pendingSymbolCount]);
+        }
+
+        $pendingAccountCount = PaperOrder::query()
+            ->where('trading_account_id', $account->id)
+            ->whereIn('status', [PaperOrder::STATUS_PENDING, PaperOrder::STATUS_TRIGGERED])
+            ->count();
+
+        $maxPendingAccount = max(1, (int) config('paper.max_pending_orders_per_account', 200));
+
+        if ($pendingAccountCount >= $maxPendingAccount) {
+            $this->reject($account, null, 'account', "Account par maximum {$maxPendingAccount} pending orders allowed hain.", $user, ['pending_orders' => $pendingAccountCount]);
+        }
+
+        // Pending orders don't reserve margin yet; capacity is checked here and again at fill time.
+        $rate = $this->math->quoteToAccountRate($symbol, $account, $entry);
+        $margin = $this->math->marginFor($qty, $spec['contract_size'], $entry, (int) $account->leverage, $rate);
+        $free = (float) $this->snapshot->for($account)['free_margin'];
+
+        if ($margin > $free + 0.00001) {
+            $this->reject($account, $symbol, 'margin', 'Free margin kam hai — is order ke liye '.number_format($margin, 2).' '.$account->currency.' chahiye, available '.number_format(max($free, 0), 2).' '.$account->currency.'.', $user, ['required' => $margin, 'free' => $free]);
+        }
+
+        $spread = round($ask - $bid, 8);
+
+        return DB::transaction(function () use ($user, $account, $symbol, $side, $type, $qty, $limitPrice, $stopPrice, $sl, $tp, $clientOrderId, $marketFill, $triggeredAtPlacement, $ask, $bid, $spread, $entry) {
+            $now = now();
+
+            $order = PaperOrder::create([
+                'trading_account_id' => $account->id,
+                'symbol_id' => $symbol->id,
+                'side' => $side,
+                'type' => $type,
+                'status' => $triggeredAtPlacement ? PaperOrder::STATUS_TRIGGERED : PaperOrder::STATUS_PENDING,
+                'qty' => $qty,
+                'price' => $limitPrice,
+                'stop_price' => $stopPrice,
+                'sl_price' => $sl,
+                'tp_price' => $tp,
+                'filled_qty' => 0,
+                'client_order_id' => $clientOrderId !== '' ? $clientOrderId : null,
+                'triggered_at' => $triggeredAtPlacement ? $now : null,
+            ]);
+
+            TradeEvent::log($account->id, 'order.placed', [
+                'user_id' => $user->id,
+                'symbol_id' => $symbol->id,
+                'order_id' => $order->id,
+            ], [
+                'symbol' => $symbol->code,
+                'side' => $side,
+                'type' => $type,
+                'qty' => $qty,
+                'price' => $limitPrice,
+                'stop_price' => $stopPrice,
+                'sl_price' => $sl,
+                'tp_price' => $tp,
+                'market_bid' => $bid,
+                'market_ask' => $ask,
+            ]);
+
+            if ($triggeredAtPlacement) {
+                TradeEvent::log($account->id, 'order.triggered', [
+                    'user_id' => $user->id,
+                    'symbol_id' => $symbol->id,
+                    'order_id' => $order->id,
+                ], [
+                    'symbol' => $symbol->code,
+                    'side' => $side,
+                    'type' => $type,
+                    'qty' => $qty,
+                    'stop_price' => $stopPrice,
+                    'limit_price' => $limitPrice,
+                    'market_bid' => $bid,
+                    'market_ask' => $ask,
+                ]);
+            }
+
+            if ($marketFill) {
+                $this->fillPendingOrder($order, $spread, $entry);
+            }
+
+            return $order->fresh(['symbol', 'account']);
+        });
+    }
+
+    /**
+     * Cancel one working (pending or triggered) order. Filled/cancelled orders cannot be cancelled.
+     *
+     * @throws ValidationException
+     * @throws AuthorizationException
+     */
+    public function cancelOrder(User $user, PaperOrder $order): PaperOrder
+    {
+        $account = TradingAccount::query()->findOrFail($order->trading_account_id);
+        $this->ensureOwned($user, $account);
+
+        $order->refresh();
+
+        if (! $order->isWorking()) {
+            throw ValidationException::withMessages(['order' => 'Ye order ab cancel nahi ho sakta — already '.$order->status.' hai.']);
+        }
+
+        $cancelled = $this->cancelWorkingOrder($order, $user->id, 'manual');
+
+        if (! $cancelled) {
+            throw ValidationException::withMessages(['order' => 'Ye order ab cancel nahi ho sakta — already '.$order->fresh()->status.' hai.']);
+        }
+
+        return $cancelled;
+    }
+
+    /**
+     * Cancel every working order of the account (current symbol only when $symbolCode is given).
+     *
+     * @return array{cancelled: int, orders: \Illuminate\Support\Collection<int, PaperOrder>, snapshot: array<string, mixed>}
+     *
+     * @throws ValidationException
+     * @throws AuthorizationException
+     */
+    public function cancelPendingOrders(User $user, TradingAccount $account, ?string $symbolCode = null): array
+    {
+        $this->ensureOwned($user, $account);
+
+        $query = PaperOrder::query()
+            ->where('trading_account_id', $account->id)
+            ->whereIn('status', [PaperOrder::STATUS_PENDING, PaperOrder::STATUS_TRIGGERED]);
+
+        if ($symbolCode !== null && trim($symbolCode) !== '') {
+            $symbol = Symbol::query()->where('code', trim($symbolCode))->first();
+
+            if (! $symbol) {
+                throw ValidationException::withMessages(['symbol' => 'Instrument mila nahi.']);
+            }
+
+            $query->where('symbol_id', $symbol->id);
+        }
+
+        $orders = $query->orderBy('id')->get();
+        $cancelled = collect();
+
+        foreach ($orders as $order) {
+            $done = $this->cancelWorkingOrder($order, $user->id, 'cancel_all');
+
+            if ($done) {
+                $cancelled->push($done);
+            }
+        }
+
+        return [
+            'cancelled' => $cancelled->count(),
+            'orders' => $cancelled,
+            'snapshot' => $this->snapshot->for($account->fresh()),
+        ];
+    }
+
+    /**
+     * Turn a working order into an open position at its limit price (called by the matching engine
+     * once the market condition is met). Re-checks account scope, position cap and free margin;
+     * if any check fails mid-flight the order is cancelled instead of silently dropped.
+     *
+     * @param  float|null  $fillPrice  market price override for immediately marketable Limit orders
+     * @return string|null 'filled', 'cancelled' or null when the order is no longer working
+     */
+    public function fillPendingOrder(PaperOrder $order, float $spread = 0.0, ?float $fillPrice = null): ?string
+    {
+        return DB::transaction(function () use ($order, $spread, $fillPrice) {
+            $fresh = PaperOrder::query()->lockForUpdate()->find($order->id);
+
+            if (! $fresh || ! $fresh->isWorking()) {
+                return null;
+            }
+
+            $account = TradingAccount::query()->find($fresh->trading_account_id);
+            $symbol = $fresh->symbol()->first();
+
+            if (! $account || ! $symbol) {
+                return null;
+            }
+
+            $spec = $this->specs->for($symbol);
+
+            if ($account->isArchived() || ! $account->canTradeSymbol($symbol)) {
+                $this->cancelWorkingOrder($fresh, null, 'account_or_symbol_blocked', ['symbol' => $symbol->code]);
+
+                return 'cancelled';
+            }
+
+            $openCount = PaperPosition::query()
+                ->where('trading_account_id', $account->id)
+                ->where('symbol_id', $symbol->id)
+                ->where('status', PaperPosition::STATUS_OPEN)
+                ->count();
+
+            if ($openCount >= $spec['max_positions']) {
+                $this->cancelWorkingOrder($fresh, null, 'max_positions', ['symbol' => $symbol->code, 'open_positions' => $openCount]);
+
+                return 'cancelled';
+            }
+
+            $entry = $this->specs->quantizePrice($fillPrice ?? (float) $fresh->price, $spec);
+            $qty = (float) $fresh->qty;
+            $sl = $fresh->sl_price !== null ? (float) $fresh->sl_price : null;
+            $tp = $fresh->tp_price !== null ? (float) $fresh->tp_price : null;
+
+            if ($entry <= 0 || $qty <= 0) {
+                $this->cancelWorkingOrder($fresh, null, 'invalid_order', ['symbol' => $symbol->code]);
+
+                return 'cancelled';
+            }
+
+            $rate = $this->math->quoteToAccountRate($symbol, $account, $entry);
+            $margin = $this->math->marginFor($qty, $spec['contract_size'], $entry, (int) $account->leverage, $rate);
+            $free = (float) $this->snapshot->for($account)['free_margin'];
+
+            if ($margin > $free + 0.00001) {
+                $this->cancelWorkingOrder($fresh, null, 'insufficient_margin', [
+                    'symbol' => $symbol->code,
+                    'required' => $margin,
+                    'free' => $free,
+                ]);
+
+                return 'cancelled';
+            }
+
+            $now = now();
+
+            $fresh->status = PaperOrder::STATUS_FILLED;
+            $fresh->filled_qty = $qty;
+            $fresh->filled_price = $entry;
+            $fresh->filled_at = $now;
+            $fresh->save();
+
+            $position = PaperPosition::create([
+                'trading_account_id' => $account->id,
+                'symbol_id' => $symbol->id,
+                'order_id' => $fresh->id,
+                'side' => $fresh->side,
+                'qty' => $qty,
+                'entry_price' => $entry,
+                'sl_price' => $sl,
+                'tp_price' => $tp,
+                'margin_used' => $margin,
+                'status' => PaperPosition::STATUS_OPEN,
+                'opened_at' => $now,
+            ]);
+
+            PaperFill::create([
+                'trading_account_id' => $account->id,
+                'symbol_id' => $symbol->id,
+                'order_id' => $fresh->id,
+                'position_id' => $position->id,
+                'kind' => PaperFill::KIND_OPEN,
+                'side' => $fresh->side,
+                'qty' => $qty,
+                'price' => $entry,
+                'spread' => $spread,
+                'commission' => 0,
+                'realized_pnl' => null,
+                'reason' => null,
+                'filled_at' => $now,
+            ]);
+
+            TradeEvent::log($account->id, 'order.filled', [
+                'symbol_id' => $symbol->id,
+                'order_id' => $fresh->id,
+                'position_id' => $position->id,
+            ], [
+                'symbol' => $symbol->code,
+                'side' => $fresh->side,
+                'type' => $fresh->type,
+                'qty' => $qty,
+                'price' => $entry,
+                'limit_price' => (float) $fresh->price,
+                'stop_price' => $fresh->stop_price !== null ? (float) $fresh->stop_price : null,
+                'spread' => $spread,
+                'margin_used' => $margin,
+                'leverage' => (int) $account->leverage,
+                'sl_price' => $sl,
+                'tp_price' => $tp,
+            ]);
+
+            TradeEvent::log($account->id, 'position.opened', [
+                'symbol_id' => $symbol->id,
+                'order_id' => $fresh->id,
+                'position_id' => $position->id,
+            ], [
+                'symbol' => $symbol->code,
+                'side' => $fresh->side,
+                'qty' => $qty,
+                'entry_price' => $entry,
+                'margin_used' => $margin,
+            ]);
+
+            $this->snapshot->syncEquity($account->fresh());
+
+            return 'filled';
+        });
+    }
+
+    /**
+     * Mark a working order cancelled and write the audit event. Returns null when it was no longer working.
+     *
+     * @param  array<string, mixed>  $context
+     */
+    protected function cancelWorkingOrder(PaperOrder $order, ?int $userId, string $reason, array $context = []): ?PaperOrder
+    {
+        return DB::transaction(function () use ($order, $userId, $reason, $context) {
+            $fresh = PaperOrder::query()->lockForUpdate()->find($order->id);
+
+            if (! $fresh || ! $fresh->isWorking()) {
+                return null;
+            }
+
+            $fresh->loadMissing('symbol');
+            $fresh->status = PaperOrder::STATUS_CANCELLED;
+            $fresh->cancelled_at = now();
+            $fresh->save();
+
+            TradeEvent::log($fresh->trading_account_id, 'order.cancelled', [
+                'user_id' => $userId,
+                'symbol_id' => $fresh->symbol_id,
+                'order_id' => $fresh->id,
+            ], array_merge([
+                'symbol' => $fresh->symbol?->code,
+                'side' => $fresh->side,
+                'type' => $fresh->type,
+                'qty' => (float) $fresh->qty,
+                'price' => $fresh->price !== null ? (float) $fresh->price : null,
+                'stop_price' => $fresh->stop_price !== null ? (float) $fresh->stop_price : null,
+                'reason' => $reason,
+            ], $context));
+
+            return $fresh->fresh(['symbol', 'account']);
+        });
+    }
+
+    /**
      * Close one open position at market (manual or forced by the matching engine).
      *
      * @throws ValidationException

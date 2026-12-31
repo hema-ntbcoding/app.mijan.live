@@ -14,6 +14,7 @@ const DECK_MIN_HEIGHT = 320;
 const DECK_MAX_HEIGHT = 820;
 const DECK_MARGIN = 8;
 const MAX_VISIBLE_TICKETS = 60;
+const MAX_VISIBLE_ORDERS = 60;
 const WHEEL_STEP_THRESHOLD = 40;
 const NOTICE_TIMEOUT_MS = 4500;
 
@@ -161,6 +162,17 @@ export class FastEntryDeck {
         this.qtyValue = '';
         this.slValue = '';
         this.tpValue = '';
+        this.orderType = 'market';
+        this.limitValue = '';
+        this.stopValue = '';
+        this.limitAuto = true;
+        this.stopAuto = true;
+        this.priceWheels = {};
+        this.lineLayer = null;
+        this.lineEls = null;
+        this.lineDrag = null;
+        this.lineFrame = null;
+        this.lineResizeObserver = null;
 
         this.els = {
             drag: this.el.querySelector('[data-deck-drag]'),
@@ -180,6 +192,16 @@ export class FastEntryDeck {
             bid: this.el.querySelector('[data-deck-bid]'),
             ask: this.el.querySelector('[data-deck-ask]'),
             allowed: this.el.querySelector('[data-deck-allowed]'),
+            types: Array.from(this.el.querySelectorAll('[data-deck-type]')),
+            pendingPrices: this.el.querySelector('[data-deck-pending-prices]'),
+            pendingRowStop: this.el.querySelector('[data-deck-pending-row="stop"]'),
+            pendingRowLimit: this.el.querySelector('[data-deck-pending-row="limit"]'),
+            stopInput: this.el.querySelector('[data-deck-stop-input]'),
+            limitInput: this.el.querySelector('[data-deck-limit-input]'),
+            pendingSteps: Array.from(this.el.querySelectorAll('[data-deck-pending-step]')),
+            ordersWrap: this.el.querySelector('[data-deck-orders-wrap]'),
+            orders: this.el.querySelector('[data-deck-orders]'),
+            pendingCount: this.el.querySelector('[data-deck-pending-count]'),
             sides: Array.from(this.el.querySelectorAll('[data-deck-side]')),
             sellPrice: this.el.querySelector('[data-deck-sell-price]'),
             buyPrice: this.el.querySelector('[data-deck-buy-price]'),
@@ -213,6 +235,7 @@ export class FastEntryDeck {
         this.renderAccounts();
         this.bindEvents();
         this.applyBounds(this.clampedBounds(this.storage));
+        this.applyOrderTypeState();
 
         if (!this.account) {
             return;
@@ -223,6 +246,7 @@ export class FastEntryDeck {
         this.updateRr();
         this.poll();
         this.pollTimer = window.setInterval(() => this.poll(), this.pollMs);
+        this.startLineLoop();
     }
 
     /* ---------------------------------------------------------------- storage */
@@ -377,6 +401,82 @@ export class FastEntryDeck {
             this.startDialDrag(event);
         });
 
+        this.els.types.forEach((button) => {
+            on(button, 'click', () => this.setOrderType(button.getAttribute('data-deck-type')));
+        });
+
+        this.els.pendingSteps.forEach((button) => {
+            on(button, 'click', () => {
+                const [which, dir] = String(button.getAttribute('data-deck-pending-step') || '').split(':');
+
+                if (which === 'stop') {
+                    this.stopAuto = false;
+                } else {
+                    this.limitAuto = false;
+                }
+
+                this.stepPrice(which, Number(dir) || 0);
+            });
+        });
+
+        [['limit', this.els.limitInput], ['stop', this.els.stopInput]].forEach(([which, input]) => {
+            if (!input) {
+                return;
+            }
+
+            on(input, 'input', () => {
+                if (which === 'limit') {
+                    this.limitValue = input.value;
+                    this.limitAuto = false;
+                } else {
+                    this.stopValue = input.value;
+                    this.stopAuto = false;
+                }
+
+                this.updateRr();
+            });
+            on(input, 'blur', () => this.commitPendingPrice(which));
+            on(input, 'keydown', (event) => {
+                if (event.key === 'Enter') {
+                    event.preventDefault();
+                    this.commitPendingPrice(which);
+                    input.blur();
+                } else if (event.key === 'ArrowUp') {
+                    event.preventDefault();
+
+                    if (which === 'limit') {
+                        this.limitAuto = false;
+                    } else {
+                        this.stopAuto = false;
+                    }
+
+                    this.stepPrice(which, 1);
+                } else if (event.key === 'ArrowDown') {
+                    event.preventDefault();
+
+                    if (which === 'limit') {
+                        this.limitAuto = false;
+                    } else {
+                        this.stopAuto = false;
+                    }
+
+                    this.stepPrice(which, -1);
+                }
+            });
+            on(input, 'pointerdown', () => {
+                if (which === 'limit') {
+                    this.limitAuto = false;
+                } else {
+                    this.stopAuto = false;
+                }
+            });
+        });
+
+        this.bindPriceWheel(on, this.els.slRow, 'sl');
+        this.bindPriceWheel(on, this.els.tpRow, 'tp');
+        this.bindPriceWheel(on, this.els.pendingRowLimit, 'limit');
+        this.bindPriceWheel(on, this.els.pendingRowStop, 'stop');
+
         on(this.els.slToggle, 'change', () => this.onToggle('sl'));
         on(this.els.tpToggle, 'change', () => this.onToggle('tp'));
 
@@ -442,9 +542,20 @@ export class FastEntryDeck {
 
         on(this.els.closeAll, 'click', () => this.closeAll(this.symbolCode || null));
 
+        on(this.els.orders, 'click', (event) => {
+            const cancelOne = event.target.closest('[data-deck-cancel-order]');
+
+            if (cancelOne) {
+                this.cancelOrder(Number(cancelOne.getAttribute('data-deck-cancel-order')));
+            }
+        });
+
+        on(this.els.cancel, 'click', () => this.cancelAllOrders(this.symbolCode || null));
+
         on(window, 'resize', () => {
             if (this.bounds && !this.destroyed) {
                 this.applyBounds(this.bounds);
+                this.updateLinePositions();
             }
         });
 
@@ -676,6 +787,8 @@ export class FastEntryDeck {
         if (!this.account) {
             this.clearPollTimer();
         }
+
+        this.syncOrderLines();
     }
 
     /* ---------------------------------------------------------------- API */
@@ -765,6 +878,11 @@ export class FastEntryDeck {
             if (codeChanged && instrument) {
                 this.resetTicket();
             } else if (instrument) {
+                // Auto pending prices track the live quote until the trader edits them.
+                if (this.orderType !== 'market') {
+                    this.applyPendingSideDefaults(this.lastSide);
+                }
+
                 this.syncAutoProtection();
             }
 
@@ -894,40 +1012,358 @@ export class FastEntryDeck {
             return;
         }
 
-        const suggestion = inst.suggestions || {};
-
-        this.slValue = suggestion.sl !== null && suggestion.sl !== undefined ? Number(suggestion.sl).toFixed(this.digits()) : '';
-        this.tpValue = suggestion.tp !== null && suggestion.tp !== undefined ? Number(suggestion.tp).toFixed(this.digits()) : '';
+        this.lastSide = 'buy';
         this.slAuto = true;
         this.tpAuto = true;
-        this.lastSide = 'buy';
+        this.setQty(inst.lot_min ?? inst.lot_step ?? 0.01);
+
+        if (this.orderType === 'market') {
+            this.applySuggestionFields(inst.suggestions || {}, true);
+        } else {
+            this.resetPendingDefaults('buy');
+            this.applyAutoProtection('buy', true);
+        }
+
         this.els.sl.value = this.slValue;
         this.els.tp.value = this.tpValue;
-        this.setQty(inst.lot_min ?? inst.lot_step ?? 0.01);
         this.applyProtectionState();
+        this.applyOrderTypeState();
         this.updateRr();
+        this.syncOrderLines();
     }
 
-    /**
-     * Auto mode follows live price movements with the default SL/TP suggestion
-     * (so flipping BUY <-> SELL never fails direction checks on a stale default).
-     * Once the trader edits a price manually, it stays exactly where they put it.
-     */
-    syncAutoProtection() {
-        const inst = this.instrument;
+    /* ---------------------------------------------------------------- order type + pending prices */
 
-        if (!inst) {
+    setOrderType(type) {
+        if (!['market', 'limit', 'stop_limit'].includes(type) || type === this.orderType) {
             return;
         }
 
-        const suggestion = inst.suggestions_by_side?.[this.lastSide] || inst.suggestions || {};
+        this.orderType = type;
+
+        if (type !== 'market') {
+            this.resetPendingDefaults(this.lastSide);
+        }
+
+        // Auto brackets follow the new reference (pending entry price or live market).
+        this.syncAutoProtection();
+        this.renderInstrument();
+        this.applyOrderTypeState();
+        this.updateRr();
+        this.syncOrderLines();
+    }
+
+    applyOrderTypeState() {
+        const pending = this.orderType !== 'market';
+        const stopLimit = this.orderType === 'stop_limit';
+
+        this.els.types.forEach((button) => {
+            const active = button.getAttribute('data-deck-type') === this.orderType;
+            button.classList.toggle('is-active', active);
+            button.setAttribute('aria-pressed', active ? 'true' : 'false');
+        });
+
+        if (this.els.pendingPrices) {
+            this.els.pendingPrices.hidden = !pending;
+        }
+
+        if (this.els.pendingRowStop) {
+            this.els.pendingRowStop.hidden = !stopLimit;
+        }
+
+        if (this.els.pendingRowLimit) {
+            this.els.pendingRowLimit.hidden = !pending;
+        }
+
+        const enabled = !!this.instrument && !!this.account && !this.busy;
+
+        this.els.types.forEach((button) => {
+            button.disabled = !enabled;
+        });
+
+        [this.els.limitInput, this.els.stopInput].forEach((input) => {
+            if (!input) {
+                return;
+            }
+
+            const isStop = input === this.els.stopInput;
+            input.disabled = !enabled || !pending || (isStop && !stopLimit);
+        });
+
+        this.els.pendingSteps.forEach((button) => {
+            const which = String(button.getAttribute('data-deck-pending-step') || '').split(':')[0];
+            button.disabled = !enabled || !pending || (which === 'stop' && !stopLimit);
+        });
+    }
+
+    defaultPendingPrices(side) {
+        const inst = this.instrument;
+
+        if (!inst) {
+            return { stop: null, limit: null, stopLimit: null };
+        }
+
+        const bid = Number(inst.bid);
+        const ask = Number(inst.ask);
+
+        if (!Number.isFinite(bid) || !Number.isFinite(ask) || bid <= 0 || ask <= 0) {
+            return { stop: null, limit: null, stopLimit: null };
+        }
+
+        const step = this.priceStep();
+        const buffer = Math.max(step, ask - bid);
+        const buy = side !== 'sell';
+        const stop = this.quantizePrice(buy ? ask + buffer : bid - buffer);
+        const limit = this.quantizePrice(buy ? (bid < ask ? bid : ask - step) : (ask > bid ? ask : bid + step));
+        // Stop Limit defaults keep one spread-buffer between Stop and Limit so both lines stay grabbable.
+        const stopLimit = stop !== null ? this.quantizePrice(buy ? stop + buffer : stop - buffer) : null;
+
+        return { stop, limit, stopLimit };
+    }
+
+    applyPendingSideDefaults(side) {
+        if (this.orderType === 'market' || !this.instrument) {
+            return;
+        }
+
+        const d = this.defaultPendingPrices(side);
+        const digits = this.digits();
+
+        if (this.orderType === 'stop_limit' && this.stopAuto && d.stop !== null) {
+            const next = d.stop.toFixed(digits);
+
+            if (this.els.stopInput.value !== next) {
+                this.els.stopInput.value = next;
+                this.stopValue = next;
+            }
+        }
+
+        if (!this.limitAuto) {
+            return;
+        }
+
+        let nextValue = null;
+
+        if (this.orderType === 'limit' && d.limit !== null) {
+            nextValue = d.limit;
+        } else if (this.orderType === 'stop_limit') {
+            const stop = this.stopAuto ? d.stop : this.priceValue('stop');
+            const inst = this.instrument;
+            const bid = Number(inst?.bid);
+            const ask = Number(inst?.ask);
+            const spread = Number.isFinite(bid) && Number.isFinite(ask) && ask > bid ? ask - bid : 0;
+            const buffer = Math.max(this.priceStep(), spread);
+
+            if (stop !== null) {
+                nextValue = this.quantizePrice(side === 'sell' ? stop - buffer : stop + buffer);
+            } else if (d.stopLimit !== null) {
+                nextValue = d.stopLimit;
+            }
+        }
+
+        if (nextValue !== null) {
+            const next = nextValue.toFixed(digits);
+
+            if (this.els.limitInput.value !== next) {
+                this.els.limitInput.value = next;
+                this.limitValue = next;
+            }
+        }
+    }
+
+    resetPendingDefaults(side) {
+        if (this.orderType === 'market' || !this.instrument) {
+            return;
+        }
+
+        this.stopAuto = true;
+        this.limitAuto = true;
+        this.stopValue = '';
+        this.limitValue = '';
+
+        if (this.els.stopInput) {
+            this.els.stopInput.value = '';
+        }
+
+        if (this.els.limitInput) {
+            this.els.limitInput.value = '';
+        }
+
+        this.applyPendingSideDefaults(side);
+    }
+
+    commitPendingPrice(which) {
+        if (!this.instrument) {
+            return;
+        }
+
+        const input = this.priceInput(which);
+
+        if (!input) {
+            return;
+        }
+
+        const raw = String(input.value ?? '').trim();
+        const digits = this.digits();
+
+        if (raw === '') {
+            const d = this.defaultPendingPrices(this.lastSide);
+            const fallback = which === 'limit'
+                ? (this.orderType === 'stop_limit' ? d.stopLimit : d.limit)
+                : d.stop;
+
+            if (fallback !== null) {
+                const formatted = fallback.toFixed(digits);
+                input.value = formatted;
+
+                if (which === 'limit') {
+                    this.limitValue = formatted;
+                } else {
+                    this.stopValue = formatted;
+                }
+            }
+
+            return;
+        }
+
+        const parsed = Number(raw.replace(',', '.'));
+
+        if (!Number.isFinite(parsed) || parsed <= 0) {
+            input.value = (which === 'limit' ? this.limitValue : this.stopValue) || '';
+
+            return;
+        }
+
+        const formatted = parsed.toFixed(digits);
+        input.value = formatted;
+
+        if (which === 'limit') {
+            this.limitValue = formatted;
+        } else {
+            this.stopValue = formatted;
+        }
+
+        this.syncAutoProtection();
+        this.updateRr();
+        this.syncOrderLines();
+    }
+
+    /* ---------------------------------------------------------------- price field helpers */
+
+    priceInput(which) {
+        return {
+            sl: this.els.sl,
+            tp: this.els.tp,
+            limit: this.els.limitInput,
+            stop: this.els.stopInput,
+        }[which] || null;
+    }
+
+    priceValue(which) {
+        const input = this.priceInput(which);
+
+        if (!input) {
+            return null;
+        }
+
+        const text = String(input.value ?? '').replace(',', '.').trim();
+
+        if (text === '') {
+            return null;
+        }
+
+        const n = Number(text);
+
+        return Number.isFinite(n) && n > 0 ? n : null;
+    }
+
+    quantizePrice(value) {
+        const inst = this.instrument;
+        const digits = this.digits();
+        const tick = Number(inst?.tick_size);
+        let n = Number(value);
+
+        if (!Number.isFinite(n)) {
+            return null;
+        }
+
+        if (Number.isFinite(tick) && tick > 0) {
+            n = Math.round(n / tick) * tick;
+        }
+
+        return Number(n.toFixed(digits));
+    }
+
+    midPrice() {
+        const inst = this.instrument;
+        const bid = Number(inst?.bid);
+        const ask = Number(inst?.ask);
+
+        return Number.isFinite(bid) && Number.isFinite(ask) && bid > 0 && ask > 0 ? (bid + ask) / 2 : null;
+    }
+
+    entryReference() {
+        const mid = this.midPrice();
+
+        if (this.orderType === 'market') {
+            return mid ?? (Number(this.instrument?.ask) > 0 ? Number(this.instrument.ask) : null);
+        }
+
+        const limit = this.priceValue('limit');
+
+        if (limit !== null) {
+            return limit;
+        }
+
+        if (this.orderType === 'stop_limit') {
+            const stop = this.priceValue('stop');
+
+            if (stop !== null) {
+                return stop;
+            }
+        }
+
+        return mid;
+    }
+
+    pendingBracket(side) {
+        const inst = this.instrument;
+        const entry = this.entryReference();
+        const distance = Number(inst?.default_sl_distance);
+        const rr = Number(inst?.default_tp_rr) > 0 ? Number(inst.default_tp_rr) : 2;
+
+        if (!inst || entry === null || !Number.isFinite(distance) || distance <= 0) {
+            return { sl: null, tp: null };
+        }
+
+        const sl = side === 'sell' ? entry + distance : entry - distance;
+        const tp = side === 'sell' ? entry - distance * rr : entry + distance * rr;
+
+        return { sl: this.quantizePrice(sl), tp: this.quantizePrice(tp) };
+    }
+
+    suggestionFor(side) {
+        const inst = this.instrument;
+
+        if (!inst) {
+            return { sl: null, tp: null };
+        }
+
+        if (this.orderType !== 'market') {
+            return this.pendingBracket(side);
+        }
+
+        return inst.suggestions_by_side?.[side] || inst.suggestions || { sl: null, tp: null };
+    }
+
+    applySuggestionFields(suggestion, force = false) {
         const digits = this.digits();
         let changed = false;
 
         if (this.slOn && this.slAuto && suggestion.sl !== null && suggestion.sl !== undefined) {
             const next = Number(suggestion.sl).toFixed(digits);
 
-            if (this.els.sl.value !== next) {
+            if (force || this.els.sl.value !== next) {
                 this.els.sl.value = next;
                 this.slValue = next;
                 changed = true;
@@ -937,15 +1373,34 @@ export class FastEntryDeck {
         if (this.tpOn && this.tpAuto && suggestion.tp !== null && suggestion.tp !== undefined) {
             const next = Number(suggestion.tp).toFixed(digits);
 
-            if (this.els.tp.value !== next) {
+            if (force || this.els.tp.value !== next) {
                 this.els.tp.value = next;
                 this.tpValue = next;
                 changed = true;
             }
         }
 
-        if (changed) {
+        return changed;
+    }
+
+    applyAutoProtection(side, force = false) {
+        return this.applySuggestionFields(this.suggestionFor(side), force);
+    }
+
+    /**
+     * Auto mode follows live price movements with the default SL/TP suggestion
+     * (so flipping BUY <-> SELL never fails direction checks on a stale default).
+     * For Limit / Stop Limit the suggestion is derived from the pending entry price.
+     * Once the trader edits a price manually, it stays exactly where they put it.
+     */
+    syncAutoProtection() {
+        if (!this.instrument) {
+            return;
+        }
+
+        if (this.applyAutoProtection(this.lastSide)) {
             this.updateRr();
+            this.syncOrderLines();
         }
     }
 
@@ -959,7 +1414,7 @@ export class FastEntryDeck {
         const input = which === 'sl' ? this.els.sl : this.els.tp;
         const on = which === 'sl' ? this.slOn : this.tpOn;
         const isAuto = which === 'sl' ? this.slAuto : this.tpAuto;
-        const suggestion = (this.instrument?.suggestions_by_side?.[this.lastSide] || this.instrument?.suggestions || {})[which];
+        const suggestion = this.suggestionFor(this.lastSide)[which];
 
         if (on && input && suggestion !== null && suggestion !== undefined && (isAuto || input.value.trim() === '')) {
             input.value = Number(suggestion).toFixed(this.digits());
@@ -981,6 +1436,7 @@ export class FastEntryDeck {
 
         this.applyProtectionState();
         this.updateRr();
+        this.syncOrderLines();
     }
 
     applyProtectionState() {
@@ -1056,6 +1512,7 @@ export class FastEntryDeck {
         }
 
         this.updateRr();
+        this.syncOrderLines();
     }
 
     stepPrice(which, direction) {
@@ -1063,26 +1520,51 @@ export class FastEntryDeck {
             return;
         }
 
-        const input = which === 'sl' ? this.els.sl : this.els.tp;
+        const input = this.priceInput(which);
 
         if (!input || input.disabled) {
             return;
         }
 
-        const current = Number(String(input.value).replace(',', '.'));
-        const base = Number.isFinite(current) && current > 0 ? current : Number(this.instrument.suggestions?.[which] ?? 0);
+        let base = this.priceValue(which);
+
+        if (base === null) {
+            if (which === 'limit' || which === 'stop') {
+                const d = this.defaultPendingPrices(this.lastSide);
+                base = which === 'limit'
+                    ? (this.orderType === 'stop_limit' ? d.stopLimit : d.limit)
+                    : d.stop;
+            } else {
+                base = Number(this.instrument.suggestions?.[which] ?? 0);
+            }
+        }
 
         if (!Number.isFinite(base) || base <= 0) {
             return;
         }
 
-        const next = (base + direction * this.priceStep()).toFixed(this.digits());
-        input.value = next;
+        const next = this.quantizePrice(base + direction * this.priceStep());
+
+        if (next === null || next <= 0) {
+            return;
+        }
+
+        const formatted = next.toFixed(this.digits());
+        input.value = formatted;
 
         if (which === 'sl') {
-            this.slValue = next;
+            this.slValue = formatted;
+        } else if (which === 'tp') {
+            this.tpValue = formatted;
+        } else if (which === 'limit') {
+            this.limitValue = formatted;
         } else {
-            this.tpValue = next;
+            this.stopValue = formatted;
+        }
+
+        if (which === 'limit' || which === 'stop') {
+            this.syncAutoProtection();
+            this.syncOrderLines();
         }
 
         this.updateRr();
@@ -1124,7 +1606,7 @@ export class FastEntryDeck {
             return;
         }
 
-        const reference = mid ?? (Number.isFinite(ask) && ask > 0 ? ask : sl);
+        const reference = this.entryReference() ?? mid ?? (Number.isFinite(ask) && ask > 0 ? ask : sl);
         const riskDistance = Math.abs(reference - sl);
         const hasTp = tp !== null && Math.abs(reference - tp) > 0;
         const rewardDistance = hasTp ? Math.abs(tp - reference) : null;
@@ -1193,9 +1675,12 @@ export class FastEntryDeck {
         }
 
         this.renderStats(this.snapshot);
+        this.renderPendingOrders(this.snapshot);
         this.renderPositions(this.snapshot);
         this.renderActions(this.snapshot);
         this.applyProtectionState();
+        this.applyOrderTypeState();
+        this.syncOrderLines();
     }
 
     renderStats(snapshot) {
@@ -1262,11 +1747,25 @@ export class FastEntryDeck {
         const canTrade = !!this.account && allowed && hasQuote && !this.busy;
 
         this.els.sides.forEach((button) => {
+            const side = button.getAttribute('data-deck-side') === 'buy' ? 'buy' : 'sell';
+            const word = side === 'buy' ? 'Buy' : 'Sell';
+            const label = this.orderType === 'limit'
+                ? `Place ${word} Limit order`
+                : (this.orderType === 'stop_limit' ? `Place ${word} Stop Limit order` : `One-click ${side} at market`);
+
             button.disabled = !canTrade;
+            button.setAttribute('aria-label', label);
             button.title = canTrade
-                ? `One-click ${button.getAttribute('data-deck-side') === 'buy' ? 'buy' : 'sell'} at market`
+                ? label
                 : (!inst || inst.available === false ? 'Is symbol ka price available nahi hai' : (!allowed ? 'Ye symbol is paper account me allowed nahi hai' : 'Trade abhi possible nahi'));
         });
+
+        if (this.els.types.length) {
+            const typesEnabled = !!inst && !!this.account && inst.available !== false && !this.busy;
+            this.els.types.forEach((button) => {
+                button.disabled = !typesEnabled;
+            });
+        }
 
         const qtyEnabled = !!inst && !!this.account && !this.busy;
 
@@ -1282,6 +1781,92 @@ export class FastEntryDeck {
             this.els.qtyMeta.textContent = inst
                 ? `Step ${formatQtyShort(inst.lot_step)} · Min ${formatQtyShort(inst.lot_min)} · Max ${formatQtyShort(inst.lot_max)}`
                 : 'Lot specs instrument load hone par aayenge';
+        }
+
+        this.applyOrderTypeState();
+    }
+
+    renderPendingOrders(snapshot) {
+        const wrap = this.els.ordersWrap;
+        const list = this.els.orders;
+
+        if (!wrap || !list) {
+            return;
+        }
+
+        const orders = Array.isArray(snapshot.orders) ? snapshot.orders : [];
+
+        if (this.els.pendingCount) {
+            this.els.pendingCount.textContent = `${orders.length} working`;
+        }
+
+        if (orders.length === 0) {
+            wrap.hidden = true;
+            list.innerHTML = '';
+
+            return;
+        }
+
+        wrap.hidden = false;
+
+        const current = this.symbolCode;
+        const ordered = orders.slice().sort((a, b) => {
+            const aCurrent = a.symbol === current ? 0 : 1;
+            const bCurrent = b.symbol === current ? 0 : 1;
+
+            if (aCurrent !== bCurrent) {
+                return aCurrent - bCurrent;
+            }
+
+            return Number(b.id) - Number(a.id);
+        });
+        const visible = ordered.slice(0, MAX_VISIBLE_ORDERS);
+        const hidden = ordered.length - visible.length;
+        const disabled = this.busy ? ' disabled' : '';
+
+        list.innerHTML = visible.map((order) => {
+            const side = order.side === 'sell' ? 'sell' : 'buy';
+            const typeLabel = order.type === 'stop_limit' ? 'STOP LIMIT' : 'LIMIT';
+            const triggered = order.status === 'triggered';
+            const statusLabel = triggered ? 'TRIGGERED' : 'PENDING';
+            const limitText = this.priceText(order.price, order.symbol);
+            const prices = [];
+
+            if (order.type === 'stop_limit') {
+                prices.push(`Stop ${this.priceText(order.stop_price, order.symbol)} → Limit ${limitText}`);
+            } else {
+                prices.push(`@ ${limitText}`);
+            }
+
+            const brackets = [];
+
+            if (order.sl_price !== null && order.sl_price !== undefined) {
+                brackets.push(`SL ${this.priceText(order.sl_price, order.symbol)}`);
+            }
+
+            if (order.tp_price !== null && order.tp_price !== undefined) {
+                brackets.push(`TP ${this.priceText(order.tp_price, order.symbol)}`);
+            }
+
+            if (brackets.length) {
+                prices.push(brackets.join(' · '));
+            }
+
+            const title = `${side.toUpperCase()} ${typeLabel} ${formatQtyShort(order.qty)} ${order.symbol} — ${prices.join(' · ')}`;
+
+            return `<div class="chart-deck__order-row is-${side}${triggered ? ' is-triggered' : ''}" data-order-id="${Number(order.id)}" title="${escapeHtml(title)}">
+                <span class="chart-deck__order-side">${side === 'buy' ? 'BUY' : 'SELL'}</span>
+                <span class="chart-deck__order-body">
+                    <span class="chart-deck__order-top"><span class="chart-deck__order-type">${typeLabel}</span> ${escapeHtml(formatQtyShort(order.qty))} ${escapeHtml(order.symbol || '—')}</span>
+                    <span class="chart-deck__order-prices">${escapeHtml(prices.join(' · '))}</span>
+                </span>
+                <span class="chart-deck__order-status${triggered ? ' is-triggered' : ''}">${statusLabel}</span>
+                <button type="button" class="chart-deck__order-cancel" data-deck-cancel-order="${Number(order.id)}"${disabled} aria-label="Cancel order ${Number(order.id)}" title="Cancel order #${Number(order.id)}">×</button>
+            </div>`;
+        }).join('');
+
+        if (hidden > 0) {
+            list.innerHTML += `<div class="chart-deck__more">+${hidden} older working orders hidden — Cancel Orders se sab cancel karo</div>`;
         }
     }
 
@@ -1301,11 +1886,19 @@ export class FastEntryDeck {
         }
 
         if (this.els.cancel) {
-            this.els.cancel.disabled = true;
+            const orders = Array.isArray(snapshot.orders) ? snapshot.orders : [];
+            const total = Number(snapshot.pending_orders ?? orders.length) || 0;
+            const currentWorking = this.symbolCode ? orders.filter((order) => order.symbol === this.symbolCode).length : total;
+            const scope = this.symbolCode && currentWorking > 0 ? ` ${this.symbolCode}` : '';
+
+            this.els.cancel.disabled = this.busy || total === 0;
+            this.els.cancel.title = total === 0
+                ? 'Koi working Limit / Stop Limit order nahi hai'
+                : `Cancel ${currentWorking || total}${scope} working order${(currentWorking || total) === 1 ? '' : 's'}`;
         }
 
         if (this.els.pending) {
-            this.els.pending.textContent = String(snapshot.pending_orders ?? 0);
+            this.els.pending.textContent = String(snapshot.pending_orders ?? (Array.isArray(snapshot.orders) ? snapshot.orders.length : 0));
         }
     }
 
@@ -1442,6 +2035,7 @@ export class FastEntryDeck {
 
         const inst = this.instrument;
         const qty = this.normalizeQty(this.els.qty.value);
+        const type = this.orderType;
 
         if (!qty) {
             this.flash('error', 'Qty valid honi chahiye.');
@@ -1449,10 +2043,16 @@ export class FastEntryDeck {
             return;
         }
 
-        // Auto mode: brackets follow the pressed side (long SL below / short SL above).
+        // Auto mode: pending entry prices + brackets follow the pressed side.
         // Manual mode: the trader's typed prices are sent exactly as shown.
         this.lastSide = side;
-        const sideDefaults = inst.suggestions_by_side?.[side] || null;
+
+        if (type !== 'market') {
+            this.applyPendingSideDefaults(side);
+            this.applyOrderTypeState();
+        }
+
+        const sideDefaults = this.suggestionFor(side);
         let slText = this.slOn ? String(this.els.sl.value).trim() : '';
         let tpText = this.tpOn ? String(this.els.tp.value).trim() : '';
 
@@ -1475,6 +2075,31 @@ export class FastEntryDeck {
             client_order_id: this.makeClientId(),
         };
 
+        if (type !== 'market') {
+            const limitPrice = this.priceValue('limit');
+
+            if (limitPrice === null) {
+                this.flash('error', 'Limit price valid honi chahiye.');
+
+                return;
+            }
+
+            payload.type = type;
+            payload.price = limitPrice;
+
+            if (type === 'stop_limit') {
+                const stopPrice = this.priceValue('stop');
+
+                if (stopPrice === null) {
+                    this.flash('error', 'Stop trigger price valid honi chahiye.');
+
+                    return;
+                }
+
+                payload.stop_price = stopPrice;
+            }
+        }
+
         if (this.slOn) {
             const sl = Number(slText.replace(',', '.'));
 
@@ -1492,6 +2117,7 @@ export class FastEntryDeck {
         }
 
         this.updateRr();
+        this.syncOrderLines();
 
         this.setBusy(true);
         this.clearNotice();
@@ -1508,10 +2134,27 @@ export class FastEntryDeck {
                     this.snapshot = response.json.snapshot;
                 }
 
-                const position = response.json.position || {};
                 const sideLabel = side === 'buy' ? 'BUY' : 'SELL';
-                const entryText = this.priceText(position.entry_price, inst.code);
-                this.flash('success', `${sideLabel} ${formatQtyShort(position.qty)} ${position.symbol || inst.code} filled @ ${entryText} · #${position.id}`);
+
+                if (type === 'market') {
+                    const position = response.json.position || {};
+                    const entryText = this.priceText(position.entry_price, inst.code);
+                    this.flash('success', `${sideLabel} ${formatQtyShort(position.qty)} ${position.symbol || inst.code} filled @ ${entryText} · #${position.id}`);
+                } else {
+                    const order = response.json.order || {};
+                    const typeLabel = type === 'stop_limit' ? 'STOP LIMIT' : 'LIMIT';
+
+                    if (order.status === 'filled') {
+                        this.flash('success', `${sideLabel} ${typeLabel} ${formatQtyShort(order.qty)} ${order.symbol || inst.code} filled @ ${this.priceText(order.filled_price, inst.code)} · #${order.id}`);
+                    } else if (order.status === 'triggered') {
+                        this.flash('success', `${sideLabel} ${typeLabel} ${formatQtyShort(order.qty)} ${order.symbol || inst.code} triggered → limit ${this.priceText(order.price, inst.code)} · #${order.id}`);
+                    } else {
+                        const priceLabel = type === 'stop_limit'
+                            ? `stop ${this.priceText(order.stop_price, inst.code)} → limit ${this.priceText(order.price, inst.code)}`
+                            : `@ ${this.priceText(order.price, inst.code)}`;
+                        this.flash('success', `${sideLabel} ${typeLabel} ${formatQtyShort(order.qty)} ${order.symbol || inst.code} placed ${priceLabel} · #${order.id}`);
+                    }
+                }
 
                 if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
                     navigator.vibrate(12);
@@ -1615,6 +2258,531 @@ export class FastEntryDeck {
         }
     }
 
+    async cancelOrder(orderId) {
+        if (this.busy || !this.accountNo || !Number.isFinite(orderId)) {
+            return;
+        }
+
+        this.setBusy(true);
+        this.clearNotice();
+
+        try {
+            const response = await this.request('POST', `${this.apiBase}/${encodeURIComponent(this.accountNo)}/orders/${orderId}/cancel`);
+
+            if (this.destroyed) {
+                return;
+            }
+
+            if (response.ok && response.json?.ok) {
+                if (response.json.snapshot) {
+                    this.snapshot = response.json.snapshot;
+                }
+
+                const order = response.json.order || {};
+                this.flash('info', `Order #${order.id} cancelled${order.symbol ? ' · ' + order.symbol : ''}`);
+            } else {
+                this.flash('error', firstErrorMessage(response.json, `Order cancel nahi hua (${response.status}).`));
+            }
+        } catch {
+            this.flash('error', 'Network error — order cancel nahi hua.');
+        } finally {
+            if (!this.destroyed) {
+                this.setBusy(false);
+                this.render();
+            }
+        }
+    }
+
+    async cancelAllOrders(symbol) {
+        if (this.busy || !this.accountNo) {
+            return;
+        }
+
+        const body = symbol ? { symbol } : {};
+        this.setBusy(true);
+        this.clearNotice();
+
+        try {
+            const response = await this.request('POST', `${this.apiBase}/${encodeURIComponent(this.accountNo)}/orders/cancel-all`, body);
+
+            if (this.destroyed) {
+                return;
+            }
+
+            if (response.ok && response.json?.ok) {
+                if (response.json.snapshot) {
+                    this.snapshot = response.json.snapshot;
+                }
+
+                const cancelled = Number(response.json.cancelled) || 0;
+
+                if (cancelled === 0) {
+                    this.flash('info', 'Koi working order nahi tha.');
+                } else {
+                    this.flash('info', `${cancelled} working order${cancelled === 1 ? '' : 's'} cancelled`);
+                }
+            } else {
+                this.flash('error', firstErrorMessage(response.json, `Cancel orders fail hua (${response.status}).`));
+            }
+        } catch {
+            this.flash('error', 'Network error — orders cancel nahi hue.');
+        } finally {
+            if (!this.destroyed) {
+                this.setBusy(false);
+                this.render();
+            }
+        }
+    }
+
+    /* ---------------------------------------------------------------- chart-linked order lines */
+
+    bindPriceWheel(on, element, which) {
+        if (!element) {
+            return;
+        }
+
+        on(element, 'wheel', (event) => {
+            const input = this.priceInput(which);
+
+            if (!this.instrument || !input || input.disabled) {
+                return;
+            }
+
+            event.preventDefault();
+
+            const acc = (this.priceWheels[which] || 0) + event.deltaY;
+
+            if (Math.abs(acc) < WHEEL_STEP_THRESHOLD) {
+                this.priceWheels[which] = acc;
+
+                return;
+            }
+
+            this.priceWheels[which] = 0;
+            const direction = acc < 0 ? 1 : -1;
+
+            if (which === 'sl') {
+                this.slAuto = false;
+            } else if (which === 'tp') {
+                this.tpAuto = false;
+            } else if (which === 'limit') {
+                this.limitAuto = false;
+            } else {
+                this.stopAuto = false;
+            }
+
+            this.stepPrice(which, direction);
+        }, { passive: false });
+    }
+
+    lineDefinitions() {
+        const inst = this.instrument;
+
+        if (!inst || inst.available === false || inst.allowed === false || !this.account) {
+            return [];
+        }
+
+        const defs = [];
+
+        if (this.orderType === 'stop_limit') {
+            const stop = this.priceValue('stop');
+
+            if (stop !== null) {
+                defs.push({ key: 'stop', tag: 'STOP', price: stop, cls: 'is-stop' });
+            }
+        }
+
+        if (this.orderType !== 'market') {
+            const limit = this.priceValue('limit');
+
+            if (limit !== null) {
+                defs.push({ key: 'limit', tag: 'LIMIT', price: limit, cls: 'is-limit' });
+            }
+        }
+
+        if (this.slOn) {
+            const sl = this.priceValue('sl');
+
+            if (sl !== null) {
+                defs.push({ key: 'sl', tag: 'SL', price: sl, cls: 'is-sl' });
+            }
+        }
+
+        if (this.tpOn) {
+            const tp = this.priceValue('tp');
+
+            if (tp !== null) {
+                defs.push({ key: 'tp', tag: 'TP', price: tp, cls: 'is-tp' });
+            }
+        }
+
+        return defs;
+    }
+
+    ensureLineLayer() {
+        if (this.lineLayer && this.lineLayer.isConnected) {
+            return true;
+        }
+
+        if (!this.stage || !this.el) {
+            return false;
+        }
+
+        const layer = document.createElement('div');
+        layer.className = 'chart-deck__lines';
+        layer.setAttribute('data-chart-deck-lines', '');
+        this.stage.insertBefore(layer, this.el);
+        this.lineLayer = layer;
+        this.lineEls = {};
+
+        return true;
+    }
+
+    ensureLineElement(def) {
+        if (!this.lineEls) {
+            this.lineEls = {};
+        }
+
+        let entry = this.lineEls[def.key];
+
+        if (entry && entry.el.isConnected) {
+            return entry;
+        }
+
+        const el = document.createElement('div');
+        el.className = `chart-deck__price-line ${def.cls}`;
+        el.setAttribute('data-deck-line', def.key);
+        el.setAttribute('role', 'slider');
+        el.setAttribute('tabindex', '0');
+        el.setAttribute('aria-label', `${def.tag} price line — drag, scroll or use arrow keys to adjust`);
+
+        const tag = document.createElement('span');
+        tag.className = 'chart-deck__price-line-tag';
+        el.appendChild(tag);
+
+        el.addEventListener('pointerdown', (event) => this.startLineDrag(event, def.key));
+        el.addEventListener('wheel', (event) => this.onLineWheel(event, def.key), { passive: false });
+        el.addEventListener('keydown', (event) => {
+            if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') {
+                return;
+            }
+
+            event.preventDefault();
+            const base = this.priceValue(def.key);
+
+            if (base === null) {
+                return;
+            }
+
+            const next = this.quantizePrice(base + (event.key === 'ArrowUp' ? 1 : -1) * this.priceStep());
+
+            if (next !== null && next > 0) {
+                this.applyLinePrice(def.key, next);
+            }
+        });
+
+        this.lineLayer.appendChild(el);
+        entry = { el, tag, lastY: null, lastRight: null, lastText: null, lastDisplay: null };
+        this.lineEls[def.key] = entry;
+
+        return entry;
+    }
+
+    syncOrderLines() {
+        if (this.destroyed || !this.el) {
+            return;
+        }
+
+        const defs = this.lineDefinitions();
+
+        if (defs.length === 0) {
+            if (this.lineLayer) {
+                this.lineLayer.hidden = true;
+            }
+
+            return;
+        }
+
+        if (!this.ensureLineLayer()) {
+            return;
+        }
+
+        this.lineLayer.hidden = false;
+
+        const keys = new Set(defs.map((def) => def.key));
+
+        Object.keys(this.lineEls || {}).forEach((key) => {
+            if (!keys.has(key)) {
+                const entry = this.lineEls[key];
+                entry?.el?.remove();
+                delete this.lineEls[key];
+            }
+        });
+
+        const code = this.instrument?.code;
+
+        defs.forEach((def) => {
+            const entry = this.ensureLineElement(def);
+
+            if (!entry.el.classList.contains('is-dragging')) {
+                entry.el.className = `chart-deck__price-line ${def.cls}`;
+            }
+
+            const text = `${def.tag} ${this.priceText(def.price, code)}`;
+
+            if (entry.lastText !== text) {
+                entry.tag.textContent = text;
+                entry.el.setAttribute('aria-valuetext', text);
+                entry.lastText = text;
+            }
+        });
+
+        this.updateLinePositions();
+    }
+
+    updateLinePositions() {
+        if (!this.lineLayer || this.lineLayer.hidden) {
+            return;
+        }
+
+        const series = this.host?.candleSeries;
+        const chart = this.host?.chart;
+
+        if (!series || !chart) {
+            this.lineLayer.hidden = true;
+
+            return;
+        }
+
+        let right = 0;
+
+        try {
+            right = Math.max(0, Math.round(chart.priceScale('right').width()) || 0);
+        } catch {
+            right = 0;
+        }
+
+        const stageHeight = this.stage?.clientHeight || 0;
+        const code = this.instrument?.code;
+
+        this.lineDefinitions().forEach((def) => {
+            const entry = this.lineEls?.[def.key];
+
+            if (!entry) {
+                return;
+            }
+
+            const y = series.priceToCoordinate(def.price);
+            const visible = Number.isFinite(y) && y >= -12 && y <= stageHeight + 12;
+            const display = visible ? '' : 'none';
+
+            if (entry.lastDisplay !== display) {
+                entry.el.style.display = display;
+                entry.lastDisplay = display;
+            }
+
+            if (!visible) {
+                return;
+            }
+
+            const roundedY = Math.round(y * 2) / 2;
+
+            if (entry.lastY !== roundedY) {
+                entry.el.style.top = `${roundedY}px`;
+                entry.lastY = roundedY;
+            }
+
+            if (entry.lastRight !== right) {
+                entry.el.style.right = `${right}px`;
+                entry.lastRight = right;
+            }
+
+            const text = `${def.tag} ${this.priceText(def.price, code)}`;
+
+            if (entry.lastText !== text) {
+                entry.tag.textContent = text;
+                entry.el.setAttribute('aria-valuetext', text);
+                entry.lastText = text;
+            }
+        });
+    }
+
+    startLineLoop() {
+        if (this.lineFrame || this.destroyed) {
+            return;
+        }
+
+        const step = () => {
+            this.lineFrame = null;
+
+            if (this.destroyed) {
+                return;
+            }
+
+            this.updateLinePositions();
+            this.lineFrame = window.requestAnimationFrame(step);
+        };
+
+        this.lineFrame = window.requestAnimationFrame(step);
+    }
+
+    startLineDrag(event, which) {
+        if ((event.button !== undefined && event.button !== 0) || !this.instrument) {
+            return;
+        }
+
+        const series = this.host?.candleSeries;
+        const stageRect = this.stage?.getBoundingClientRect();
+
+        if (!series || !stageRect) {
+            return;
+        }
+
+        event.preventDefault();
+        event.stopPropagation();
+
+        const el = this.lineEls?.[which]?.el || null;
+
+        this.lineDrag = { which, el, moved: false };
+        el?.classList.add('is-dragging');
+
+        try {
+            el?.setPointerCapture?.(event.pointerId);
+        } catch {
+            /* pointer capture optional */
+        }
+
+        const move = (e) => {
+            if (!this.lineDrag) {
+                return;
+            }
+
+            const y = e.clientY - stageRect.top;
+            const snapped = this.quantizePrice(series.coordinateToPrice(y));
+
+            if (snapped === null || snapped <= 0) {
+                return;
+            }
+
+            this.lineDrag.moved = true;
+            this.applyLinePrice(which, snapped);
+        };
+        const end = () => {
+            window.removeEventListener('pointermove', move);
+            window.removeEventListener('pointerup', end);
+            window.removeEventListener('pointercancel', end);
+            this.lineMoveHandler = null;
+            this.lineEndHandler = null;
+
+            const drag = this.lineDrag;
+            this.lineDrag = null;
+            drag?.el?.classList.remove('is-dragging');
+
+            if (drag?.moved) {
+                this.syncAutoProtection();
+                this.updateRr();
+                this.syncOrderLines();
+            }
+        };
+
+        this.lineMoveHandler = move;
+        this.lineEndHandler = end;
+        window.addEventListener('pointermove', move);
+        window.addEventListener('pointerup', end);
+        window.addEventListener('pointercancel', end);
+    }
+
+    /**
+     * Apply a new price to a chart line / wheel / keyboard adjustment.
+     * SL/TP entries keep manual values; moving Stop carries Limit along while Limit is still auto.
+     */
+    applyLinePrice(which, price) {
+        if (!this.instrument) {
+            return;
+        }
+
+        const input = this.priceInput(which);
+
+        if (!input) {
+            return;
+        }
+
+        const digits = this.digits();
+        const formatted = Number(price).toFixed(digits);
+
+        if (which === 'stop') {
+            // Incremental delta: Limit travels with Stop, preserving the stop→limit offset.
+            const oldStop = this.priceValue('stop');
+            const currentLimit = this.priceValue('limit');
+
+            this.stopAuto = false;
+            input.value = formatted;
+            this.stopValue = formatted;
+
+            if (this.orderType === 'stop_limit' && this.limitAuto && oldStop !== null && currentLimit !== null) {
+                const nextLimit = this.quantizePrice(currentLimit + (price - oldStop));
+
+                if (nextLimit !== null && nextLimit > 0) {
+                    const limitText = nextLimit.toFixed(digits);
+                    this.els.limitInput.value = limitText;
+                    this.limitValue = limitText;
+                }
+            }
+        } else if (which === 'limit') {
+            this.limitAuto = false;
+            input.value = formatted;
+            this.limitValue = formatted;
+        } else if (which === 'sl') {
+            this.slAuto = false;
+            input.value = formatted;
+            this.slValue = formatted;
+        } else if (which === 'tp') {
+            this.tpAuto = false;
+            input.value = formatted;
+            this.tpValue = formatted;
+        }
+
+        if (which === 'limit' || which === 'stop') {
+            this.syncAutoProtection();
+        }
+
+        this.updateRr();
+        this.syncOrderLines();
+    }
+
+    onLineWheel(event, which) {
+        if (!this.instrument || this.lineDrag) {
+            return;
+        }
+
+        event.preventDefault();
+        event.stopPropagation();
+
+        const key = `line:${which}`;
+        const acc = (this.priceWheels[key] || 0) + event.deltaY;
+
+        if (Math.abs(acc) < WHEEL_STEP_THRESHOLD) {
+            this.priceWheels[key] = acc;
+
+            return;
+        }
+
+        this.priceWheels[key] = 0;
+
+        const base = this.priceValue(which);
+
+        if (base === null) {
+            return;
+        }
+
+        const direction = acc < 0 ? 1 : -1;
+        const next = this.quantizePrice(base + direction * this.priceStep());
+
+        if (next !== null && next > 0) {
+            this.applyLinePrice(which, next);
+        }
+    }
+
     flash(type, message) {
         const notice = this.els.notice;
 
@@ -1654,6 +2822,30 @@ export class FastEntryDeck {
     destroy() {
         this.destroyed = true;
         this.clearPollTimer();
+
+        if (this.lineFrame) {
+            window.cancelAnimationFrame(this.lineFrame);
+            this.lineFrame = null;
+        }
+
+        if (this.lineMoveHandler) {
+            window.removeEventListener('pointermove', this.lineMoveHandler);
+            this.lineMoveHandler = null;
+        }
+
+        if (this.lineEndHandler) {
+            window.removeEventListener('pointerup', this.lineEndHandler);
+            window.removeEventListener('pointercancel', this.lineEndHandler);
+            this.lineEndHandler = null;
+        }
+
+        this.lineDrag = null;
+
+        if (this.lineLayer) {
+            this.lineLayer.remove();
+            this.lineLayer = null;
+            this.lineEls = null;
+        }
 
         if (this.noticeTimer) {
             window.clearTimeout(this.noticeTimer);
