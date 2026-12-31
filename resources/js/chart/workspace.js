@@ -20,6 +20,7 @@ import { InstrumentPicker } from './instrument-picker';
 import { MagicPromptBox } from './magic-prompt';
 import { QuoteLayer, QUOTE_PILL_EDGE } from './quote-layer';
 import { QuickRing } from './quick-ring';
+import { FastEntryDeck } from './fast-entry-deck';
 import { TimeframePicker } from './timeframe-picker';
 import { isDark, palette } from './theme';
 import { ChartTimezone, EXCHANGE_TIMEZONE_VALUE, isValidTimeZone, timeZoneDateParts, zoneOffsetLabel, zonedWallTimeToUtcMs } from './timezone';
@@ -593,6 +594,7 @@ export class ChartWorkspace {
         this.bindDrawingToolbar();
         this.initFavorites();
         this.quickRing = new QuickRing(this);
+        this.fastEntryDeck = new FastEntryDeck(this);
         this.initViewControls();
         this.magicPrompt = new MagicPromptBox(this);
         this.initToolbar();
@@ -11825,6 +11827,8 @@ export class ChartWorkspace {
         this.destroyed = true;
         this.quickRing?.destroy();
         this.quickRing = null;
+        this.fastEntryDeck?.destroy();
+        this.fastEntryDeck = null;
 
         if (this.futureTimelineFrame) {
             window.cancelAnimationFrame(this.futureTimelineFrame);

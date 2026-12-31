@@ -1,0 +1,145 @@
+{{-- Fast Entry Deck — floating keypad-style paper trading panel (draggable + resizable, position saved per device) --}}
+<div data-chart-fast-entry-deck class="chart-deck" hidden aria-label="Fast Entry Deck">
+    <div class="chart-deck__grip" data-deck-drag title="Drag to move · double-click to reset position & size">
+        <span class="chart-deck__grip-dots" aria-hidden="true">
+            <svg viewBox="0 0 10 16" fill="currentColor"><circle cx="2.5" cy="2.5" r="1.2"/><circle cx="7.5" cy="2.5" r="1.2"/><circle cx="2.5" cy="8" r="1.2"/><circle cx="7.5" cy="8" r="1.2"/><circle cx="2.5" cy="13.5" r="1.2"/><circle cx="7.5" cy="13.5" r="1.2"/></svg>
+        </span>
+        <span class="chart-deck__title">Fast Entry</span>
+        <span class="chart-deck__symbol-badge" data-deck-symbol-label>—</span>
+        <span class="chart-deck__live-dot" data-deck-live-dot title="Paper engine live"></span>
+    </div>
+
+    <div class="chart-deck__body">
+        {{-- Account row --}}
+        <div class="chart-deck__account">
+            <select data-deck-account class="chart-deck__account-select" aria-label="Paper account"></select>
+            <a data-deck-accounts-link href="#" class="chart-deck__account-link" title="Manage paper accounts" aria-label="Manage paper accounts">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+            </a>
+        </div>
+
+        {{-- Live account stats --}}
+        <div class="chart-deck__stats">
+            <div class="chart-deck__stat">
+                <span class="chart-deck__stat-label">Balance</span>
+                <span class="chart-deck__stat-value" data-deck-balance>—</span>
+            </div>
+            <div class="chart-deck__stat">
+                <span class="chart-deck__stat-label">Equity</span>
+                <span class="chart-deck__stat-value" data-deck-equity>—</span>
+            </div>
+            <div class="chart-deck__stat">
+                <span class="chart-deck__stat-label">Floating</span>
+                <span class="chart-deck__stat-value" data-deck-floating>—</span>
+            </div>
+            <div class="chart-deck__stat">
+                <span class="chart-deck__stat-label">Free margin</span>
+                <span class="chart-deck__stat-value" data-deck-free>—</span>
+            </div>
+        </div>
+
+        {{-- No active paper account --}}
+        <div class="chart-deck__empty" data-deck-empty hidden>
+            <p class="chart-deck__empty-title">Koi active paper account nahi hai</p>
+            <p class="chart-deck__empty-text">Trade shuru karne ke liye pehle ek paper account banao — USD ya INR (Fyers), apne instruments ke saath.</p>
+            <a data-deck-empty-link href="#" class="chart-deck__empty-btn">Create paper account</a>
+        </div>
+
+        {{-- Order ticket (hardware keypad layout) --}}
+        <div class="chart-deck__ticket" data-deck-ticket>
+            <div class="chart-deck__ticket-head">
+                <div class="chart-deck__instrument">
+                    <span class="chart-deck__instrument-code" data-deck-instrument-code>—</span>
+                    <span class="chart-deck__quote">
+                        <span class="chart-deck__quote-bid" data-deck-bid>—</span>
+                        <span class="chart-deck__quote-sep">/</span>
+                        <span class="chart-deck__quote-ask" data-deck-ask>—</span>
+                    </span>
+                </div>
+                <span class="chart-deck__allowed" data-deck-allowed hidden>Not in account</span>
+            </div>
+
+            <div class="chart-deck__types" role="group" aria-label="Order type">
+                <button type="button" class="chart-deck__type is-active" data-deck-type="market" aria-pressed="true">Market</button>
+                <button type="button" class="chart-deck__type" data-deck-type="limit" disabled aria-pressed="false" title="Limit orders jald aa rahe hain (Slice 3)">Limit <span class="chart-deck__soon">soon</span></button>
+                <button type="button" class="chart-deck__type" data-deck-type="stop_limit" disabled aria-pressed="false" title="Stop Limit orders jald aa rahe hain (Slice 3)">Stop Limit <span class="chart-deck__soon">soon</span></button>
+            </div>
+
+            {{-- Keypad: SELL | Qty rotary dial | BUY --}}
+            <div class="chart-deck__keypad">
+                <button type="button" class="chart-deck__side chart-deck__side--sell" data-deck-side="sell" aria-label="Sell market">
+                    <span class="chart-deck__side-label">SELL</span>
+                    <span class="chart-deck__side-price" data-deck-sell-price>—</span>
+                </button>
+
+                <div class="chart-deck__dial" data-deck-dial role="group" aria-label="Quantity rotary dial — scroll or drag to change, click to type">
+                    <span class="chart-deck__dial-ring" aria-hidden="true"></span>
+                    <div class="chart-deck__dial-center">
+                        <span class="chart-deck__dial-cap">Qty</span>
+                        <input type="text" inputmode="decimal" data-deck-qty class="chart-deck__dial-input" aria-label="Order quantity in lots" autocomplete="off" spellcheck="false" value="0.01" />
+                        <span class="chart-deck__dial-unit">lots</span>
+                    </div>
+                    <span class="chart-deck__dial-hint" aria-hidden="true">scroll · drag</span>
+                </div>
+
+                <button type="button" class="chart-deck__side chart-deck__side--buy" data-deck-side="buy" aria-label="Buy market">
+                    <span class="chart-deck__side-label">BUY</span>
+                    <span class="chart-deck__side-price" data-deck-buy-price>—</span>
+                </button>
+            </div>
+
+            <div class="chart-deck__qty-row">
+                <button type="button" class="chart-deck__step" data-deck-qty-step="-1" aria-label="Decrease quantity">−</button>
+                <span class="chart-deck__qty-meta" data-deck-qty-meta>Step 0.01 · Min 0.01</span>
+                <button type="button" class="chart-deck__step" data-deck-qty-step="1" aria-label="Increase quantity">+</button>
+            </div>
+
+            {{-- SL / TP brackets --}}
+            <div class="chart-deck__protection">
+                <div class="chart-deck__prot chart-deck__prot--sl" data-deck-prot="sl">
+                    <label class="chart-deck__prot-toggle" title="Attach Stop Loss (default distance automatic)">
+                        <input type="checkbox" data-deck-sl-toggle checked aria-label="Attach Stop Loss" />
+                        <span class="chart-deck__prot-pill">SL</span>
+                    </label>
+                    <button type="button" class="chart-deck__price-step" data-deck-price-step="sl:-1" aria-label="Decrease stop loss">−</button>
+                    <input type="text" inputmode="decimal" class="chart-deck__price-input" data-deck-sl-input aria-label="Stop loss price" autocomplete="off" spellcheck="false" />
+                    <button type="button" class="chart-deck__price-step" data-deck-price-step="sl:1" aria-label="Increase stop loss">+</button>
+                </div>
+                <div class="chart-deck__prot chart-deck__prot--tp" data-deck-prot="tp">
+                    <label class="chart-deck__prot-toggle" title="Attach Take Profit (default 1:2 R:R)">
+                        <input type="checkbox" data-deck-tp-toggle checked aria-label="Attach Take Profit" />
+                        <span class="chart-deck__prot-pill">TP</span>
+                    </label>
+                    <button type="button" class="chart-deck__price-step" data-deck-price-step="tp:-1" aria-label="Decrease take profit">−</button>
+                    <input type="text" inputmode="decimal" class="chart-deck__price-input" data-deck-tp-input aria-label="Take profit price" autocomplete="off" spellcheck="false" />
+                    <button type="button" class="chart-deck__price-step" data-deck-price-step="tp:1" aria-label="Increase take profit">+</button>
+                </div>
+            </div>
+
+            <div class="chart-deck__rr" data-deck-rr>
+                <span class="chart-deck__rr-chip" data-deck-rr-chip>R:R —</span>
+                <span class="chart-deck__rr-risk" data-deck-risk-value></span>
+            </div>
+
+            <div class="chart-deck__notice" data-deck-notice hidden role="status" aria-live="polite"></div>
+
+            {{-- Fast actions --}}
+            <div class="chart-deck__actions">
+                <button type="button" class="chart-deck__action chart-deck__action--muted" data-deck-cancel disabled title="Cancel pending orders — Slice 3 (Limit / Stop Limit) me aayega">Cancel Orders <span class="chart-deck__action-count" data-deck-pending>0</span></button>
+                <button type="button" class="chart-deck__action chart-deck__action--danger" data-deck-close-all disabled>Close All <span class="chart-deck__action-count" data-deck-close-all-count>0</span></button>
+            </div>
+        </div>
+
+        {{-- Open positions --}}
+        <div class="chart-deck__positions">
+            <div class="chart-deck__positions-head">
+                <span class="chart-deck__positions-title">Positions</span>
+                <span class="chart-deck__positions-count" data-deck-open-count>0 open</span>
+            </div>
+            <div class="chart-deck__positions-list" data-deck-positions></div>
+            <p class="chart-deck__positions-empty" data-deck-positions-empty>Abhi koi open position nahi hai — BUY/SELL se ek click me entry lo.</p>
+        </div>
+    </div>
+
+    <button type="button" class="chart-deck__resize" data-deck-resize aria-label="Resize Fast Entry Deck" title="Drag to resize"></button>
+</div>

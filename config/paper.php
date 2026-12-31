@@ -92,4 +92,11 @@ return [
         'ETHUSDT' => 25.0,
     ],
 
+    // Fast Entry Deck (chart floating panel).
+    'deck' => [
+        'poll_ms' => 1500,
+        // Price steppers move by tick_size × multiplier (e.g. XAUUSD 0.001 × 10 = 0.01).
+        'price_step_multiplier' => 10,
+    ],
+
 ];

@@ -682,6 +682,69 @@ class PaperOrderEngineTest extends TestCase
         $this->assertSame(3.0, $override['default_tp_rr']);
     }
 
+    public function test_snapshot_includes_instrument_spec_quote_and_sl_tp_suggestions_for_deck(): void
+    {
+        $user = $this->trader();
+        $account = $this->usdAccount($user, ['allowed_symbols' => ['XAUUSD']]);
+        $this->setQuote('XAUUSD', 2649.50, 2650.00);
+        $this->setQuote('EURUSD', 1.08420, 1.08430);
+
+        $response = $this->actingAs($user)->getJson("/trader/paper/accounts/{$account->account_no}?symbol=XAUUSD");
+        $response->assertOk()
+            ->assertJsonPath('instrument.code', 'XAUUSD')
+            ->assertJsonPath('instrument.available', true)
+            ->assertJsonPath('instrument.allowed', true)
+            ->assertJsonPath('instrument.digits', 3)
+            ->assertJsonPath('instrument.lot_min', 0.01)
+            ->assertJsonPath('instrument.lot_max', 200)
+            ->assertJsonPath('instrument.lot_step', 0.01)
+            ->assertJsonPath('instrument.max_positions', 200)
+            ->assertJsonPath('instrument.bid', 2649.5)
+            ->assertJsonPath('instrument.ask', 2650)
+            ->assertJsonPath('instrument.price_step', 0.01)
+            ->assertJsonPath('instrument.suggestions.sl', 2644.75) // mid 2649.75 - 5.00
+            ->assertJsonPath('instrument.suggestions.tp', 2659.75) // mid 2649.75 + 10.00
+            ->assertJsonPath('instrument.suggestions_by_side.buy.sl', 2644.75)
+            ->assertJsonPath('instrument.suggestions_by_side.buy.tp', 2659.75)
+            ->assertJsonPath('instrument.suggestions_by_side.sell.sl', 2654.75) // mid + 5.00
+            ->assertJsonPath('instrument.suggestions_by_side.sell.tp', 2639.75); // mid - 10.00
+
+        // Symbol outside account scope → spec still returned, allowed=false.
+        $this->actingAs($user)->getJson("/trader/paper/accounts/{$account->account_no}?symbol=EURUSD")
+            ->assertOk()
+            ->assertJsonPath('instrument.code', 'EURUSD')
+            ->assertJsonPath('instrument.allowed', false);
+
+        // Unknown symbol → available=false and trading blocked.
+        $this->actingAs($user)->getJson("/trader/paper/accounts/{$account->account_no}?symbol=UNKNOWN")
+            ->assertOk()
+            ->assertJsonPath('instrument.available', false)
+            ->assertJsonPath('instrument.allowed', false);
+    }
+
+    public function test_chart_page_bootstrap_exposes_paper_accounts_without_provider_details(): void
+    {
+        $user = $this->trader();
+        $account = $this->usdAccount($user, ['name' => 'Chart Deck Account']);
+
+        $response = $this->actingAs($user)->get(route('trader.chart'));
+        $response->assertOk()
+            ->assertSee('data-chart-fast-entry-deck', false)
+            ->assertSee('Fast Entry', false)
+            ->assertSee($account->account_no, false);
+
+        $html = $response->getContent();
+        preg_match('/data-chart-config="([^"]*)"/', $html, $matches);
+        $config = json_decode(html_entity_decode($matches[1] ?? '{}', ENT_QUOTES), true);
+
+        $this->assertArrayHasKey('paper', $config);
+        $this->assertSame(url('/trader/paper/accounts'), $config['paper']['apiBase']);
+        $this->assertSame($account->account_no, $config['paper']['accounts'][0]['account_no']);
+        $this->assertSame('Chart Deck Account', $config['paper']['accounts'][0]['name']);
+        $this->assertArrayNotHasKey('provider_account_ref', $config['paper']['accounts'][0]);
+        $this->assertArrayNotHasKey('provider_meta', $config['paper']['accounts'][0]);
+    }
+
     public function test_api_places_lists_protects_and_closes_positions_without_provider_leaks(): void
     {
         $user = $this->trader();

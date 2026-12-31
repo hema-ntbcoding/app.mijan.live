@@ -194,6 +194,8 @@
             <div class="relative min-h-0 flex-1">
                 <div data-chart-canvas class="absolute inset-0"></div>
 
+                @include('livewire.common.chart.partials.fast-entry-deck')
+
                 {{-- Replay control widget: draggable + resizable, default bottom-center near thumb --}}
                 <div data-chart-replay-bar class="chart-replay-widget hidden" role="group" aria-label="Replay controls">
                     <div data-chart-replay-drag class="chart-replay-widget__top" title="Drag to move · double-click to reset position">

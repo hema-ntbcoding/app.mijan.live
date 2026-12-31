@@ -3,8 +3,11 @@
 namespace App\Http\Controllers\Trading;
 
 use App\Http\Controllers\Controller;
+use App\Models\MarketQuote;
 use App\Models\PaperPosition;
+use App\Models\Symbol;
 use App\Models\TradingAccount;
+use App\Services\Trading\InstrumentSpecService;
 use App\Services\Trading\PaperAccountSnapshot;
 use App\Services\Trading\PaperMatchingEngine;
 use App\Services\Trading\PaperOrderService;
@@ -17,12 +20,92 @@ use Illuminate\Http\Request;
  */
 class PaperTradingController extends Controller
 {
-    public function snapshot(Request $request, string $accountNo, PaperMatchingEngine $engine, PaperAccountSnapshot $snapshot): JsonResponse
+    public function snapshot(Request $request, string $accountNo, PaperMatchingEngine $engine, PaperAccountSnapshot $snapshot, InstrumentSpecService $specs): JsonResponse
     {
         $account = $this->resolveAccount($request, $accountNo);
         $engine->markAccount($account);
 
-        return response()->json($snapshot->for($account->fresh()));
+        $payload = $snapshot->for($account->fresh());
+        $symbolCode = trim((string) $request->query('symbol', ''));
+
+        if ($symbolCode !== '') {
+            $payload['instrument'] = $this->instrumentPayload($account, $symbolCode, $specs);
+        }
+
+        return response()->json($payload);
+    }
+
+    /**
+     * Instrument spec + live bid/ask + deck SL/TP suggestions for the chart symbol.
+     *
+     * @return array<string, mixed>
+     */
+    protected function instrumentPayload(TradingAccount $account, string $code, InstrumentSpecService $specs): array
+    {
+        $symbol = Symbol::query()->where('code', $code)->where('is_active', true)->first();
+
+        if (! $symbol) {
+            return ['code' => $code, 'available' => false, 'allowed' => false];
+        }
+
+        $spec = $specs->for($symbol);
+        $quote = MarketQuote::query()->where('symbol_id', $symbol->id)->first();
+        $bid = $quote && (float) $quote->bid > 0 ? (float) $quote->bid : null;
+        $ask = $quote && (float) $quote->ask > 0 ? (float) $quote->ask : null;
+        $mid = ($bid !== null && $ask !== null) ? ($bid + $ask) / 2 : null;
+        $stepMultiplier = max(1, (int) config('paper.deck.price_step_multiplier', 10));
+
+        $suggestions = ['sl' => null, 'tp' => null];
+        $suggestionsBySide = [
+            'buy' => ['sl' => null, 'tp' => null],
+            'sell' => ['sl' => null, 'tp' => null],
+        ];
+
+        if ($mid !== null) {
+            $distance = $spec['default_sl_distance'];
+
+            if ($distance !== null && $distance > 0) {
+                $rr = $spec['default_tp_rr'] > 0 ? $spec['default_tp_rr'] : 2.0;
+                $reward = $distance * $rr;
+
+                $suggestions = [
+                    'sl' => $specs->quantizePrice($mid - $distance, $spec),
+                    'tp' => $specs->quantizePrice($mid + $reward, $spec),
+                ];
+                // Direction-aware defaults: long brackets sit below/above, short brackets mirror them.
+                $suggestionsBySide = [
+                    'buy' => [
+                        'sl' => $specs->quantizePrice($mid - $distance, $spec),
+                        'tp' => $specs->quantizePrice($mid + $reward, $spec),
+                    ],
+                    'sell' => [
+                        'sl' => $specs->quantizePrice($mid + $distance, $spec),
+                        'tp' => $specs->quantizePrice($mid - $reward, $spec),
+                    ],
+                ];
+            }
+        }
+
+        return [
+            'code' => $symbol->code,
+            'name' => (string) $symbol->name,
+            'available' => true,
+            'allowed' => $account->canTradeSymbol($symbol),
+            'digits' => $spec['digits'],
+            'tick_size' => $spec['tick_size'],
+            'price_step' => $spec['tick_size'] * $stepMultiplier,
+            'contract_size' => $spec['contract_size'],
+            'lot_min' => $spec['lot_min'],
+            'lot_max' => $spec['lot_max'],
+            'lot_step' => $spec['lot_step'],
+            'max_positions' => $spec['max_positions'],
+            'default_sl_distance' => $spec['default_sl_distance'],
+            'default_tp_rr' => $spec['default_tp_rr'],
+            'bid' => $bid,
+            'ask' => $ask,
+            'suggestions' => $suggestions,
+            'suggestions_by_side' => $suggestionsBySide,
+        ];
     }
 
     public function placeOrder(Request $request, string $accountNo, PaperOrderService $orders, PaperAccountSnapshot $snapshot): JsonResponse
