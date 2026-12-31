@@ -1615,3 +1615,214 @@
 .chart-deck__price-line:focus-visible .chart-deck__price-line-tag {
     box-shadow: 0 0 0 2px #fff, 0 0 0 4px var(--line-color);
 }
+
+/* ---------- SL / TP thumbwheel bank ---------- */
+.chart-deck__wheels {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+    flex: 0 0 auto;
+}
+
+.chart-deck__wheel-slot {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 3px;
+    padding: 7px 6px 5px;
+    border-radius: 12px;
+    background: var(--deck-surface);
+    border: 1px solid var(--deck-line);
+}
+
+.chart-deck__wheel {
+    --wheel-accent: #f43f5e;
+    --wheel-accent-soft: rgb(244 63 94 / 0.18);
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 68px;
+    height: 68px;
+    border-radius: 50%;
+    cursor: ns-resize;
+    touch-action: none;
+    user-select: none;
+    -webkit-user-select: none;
+    background: radial-gradient(circle at 50% 36%, #ffffff, rgb(226 232 240) 62%, rgb(203 213 225) 100%);
+    box-shadow:
+        0 7px 16px -7px rgb(15 23 42 / 0.5),
+        inset 0 1px 0 rgb(255 255 255 / 0.95),
+        0 0 0 1px rgb(148 163 184 / 0.4);
+    transition: box-shadow 0.15s ease, opacity 0.15s ease, transform 0.1s ease;
+}
+
+.dark .chart-deck__wheel {
+    background: radial-gradient(circle at 50% 36%, #334155, #1e293b 62%, #0f172a 100%);
+    box-shadow:
+        0 8px 18px -8px rgb(0 0 0 / 0.75),
+        inset 0 1px 0 rgb(255 255 255 / 0.08),
+        0 0 0 1px rgb(148 163 184 / 0.24);
+}
+
+.chart-deck__wheel--sl {
+    --wheel-accent: #f43f5e;
+    --wheel-accent-soft: rgb(244 63 94 / 0.2);
+}
+
+.chart-deck__wheel--tp {
+    --wheel-accent: #10b981;
+    --wheel-accent-soft: rgb(16 185 129 / 0.2);
+}
+
+.dark .chart-deck__wheel--sl {
+    --wheel-accent: #fb7185;
+    --wheel-accent-soft: rgb(251 113 133 / 0.22);
+}
+
+.dark .chart-deck__wheel--tp {
+    --wheel-accent: #34d399;
+    --wheel-accent-soft: rgb(52 211 153 / 0.22);
+}
+
+.chart-deck__wheel-ring {
+    position: absolute;
+    inset: 2px;
+    border-radius: 50%;
+    background:
+        conic-gradient(from 0deg, transparent 0deg 312deg, var(--wheel-accent) 312deg 360deg),
+        repeating-conic-gradient(from 0deg, rgb(100 116 139 / 0.62) 0deg 3.6deg, transparent 3.6deg 9deg);
+    -webkit-mask: radial-gradient(circle, transparent 0 50%, #000 51% 97%, transparent 98%);
+    mask: radial-gradient(circle, transparent 0 50%, #000 51% 97%, transparent 98%);
+    transform: rotate(var(--wheel-angle, 0deg));
+    transition: transform 0.16s cubic-bezier(0.22, 0.9, 0.32, 1.2), opacity 0.15s ease;
+    opacity: 0.95;
+    pointer-events: none;
+}
+
+.dark .chart-deck__wheel-ring {
+    background:
+        conic-gradient(from 0deg, transparent 0deg 312deg, var(--wheel-accent) 312deg 360deg),
+        repeating-conic-gradient(from 0deg, rgb(148 163 184 / 0.5) 0deg 3.6deg, transparent 3.6deg 9deg);
+}
+
+.chart-deck__wheel-center {
+    position: relative;
+    z-index: 1;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 1px;
+    width: 48px;
+    height: 48px;
+    border-radius: 50%;
+    background: linear-gradient(160deg, #ffffff, rgb(241 245 249));
+    border: 1px solid rgb(148 163 184 / 0.38);
+    box-shadow: inset 0 1px 2px rgb(15 23 42 / 0.14), 0 2px 4px rgb(15 23 42 / 0.14);
+    pointer-events: none;
+}
+
+.dark .chart-deck__wheel-center {
+    background: linear-gradient(160deg, #1e293b, #0f172a);
+    border-color: rgb(148 163 184 / 0.28);
+    box-shadow: inset 0 1px 2px rgb(0 0 0 / 0.5), 0 2px 4px rgb(0 0 0 / 0.4);
+}
+
+.chart-deck__wheel-label {
+    font-size: 6.5px;
+    font-weight: 900;
+    letter-spacing: 0.12em;
+    line-height: 1;
+    color: var(--wheel-accent);
+}
+
+.chart-deck__wheel-value {
+    max-width: 44px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 8px;
+    font-weight: 900;
+    letter-spacing: -0.01em;
+    line-height: 1.1;
+    font-variant-numeric: tabular-nums;
+    color: var(--deck-text);
+}
+
+.chart-deck__wheel-hint {
+    font-size: 6.5px;
+    font-weight: 800;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--deck-faint);
+    white-space: nowrap;
+}
+
+.chart-deck__wheel:hover {
+    box-shadow:
+        0 7px 16px -7px rgb(15 23 42 / 0.5),
+        inset 0 1px 0 rgb(255 255 255 / 0.95),
+        0 0 0 2px var(--wheel-accent-soft),
+        0 0 0 1px var(--wheel-accent);
+}
+
+.chart-deck__wheel.is-turning {
+    transform: scale(0.96);
+    box-shadow:
+        0 4px 10px -6px rgb(15 23 42 / 0.5),
+        inset 0 2px 4px rgb(15 23 42 / 0.18),
+        0 0 0 3px var(--wheel-accent-soft);
+}
+
+.chart-deck__wheel:focus-visible {
+    outline: none;
+    box-shadow:
+        0 0 0 2px #ffffff,
+        0 0 0 4px var(--wheel-accent),
+        0 7px 16px -7px rgb(15 23 42 / 0.5);
+}
+
+.dark .chart-deck__wheel:focus-visible {
+    box-shadow:
+        0 0 0 2px #0f172a,
+        0 0 0 4px var(--wheel-accent),
+        0 7px 16px -7px rgb(0 0 0 / 0.7);
+}
+
+.chart-deck__wheel.is-off,
+.chart-deck__wheel.is-empty {
+    opacity: 0.42;
+    cursor: not-allowed;
+    filter: grayscale(0.45);
+}
+
+.chart-deck__wheel.is-off .chart-deck__wheel-ring,
+.chart-deck__wheel.is-empty .chart-deck__wheel-ring {
+    opacity: 0.45;
+}
+
+.chart-deck__wheel.is-off:hover,
+.chart-deck__wheel.is-empty:hover {
+    box-shadow:
+        0 7px 16px -7px rgb(15 23 42 / 0.5),
+        inset 0 1px 0 rgb(255 255 255 / 0.95),
+        0 0 0 1px rgb(148 163 184 / 0.4);
+}
+
+@media (max-width: 420px) {
+    .chart-deck__wheel {
+        width: 62px;
+        height: 62px;
+    }
+
+    .chart-deck__wheel-center {
+        width: 44px;
+        height: 44px;
+    }
+
+    .chart-deck__wheel-value {
+        max-width: 40px;
+        font-size: 7.5px;
+    }
+}

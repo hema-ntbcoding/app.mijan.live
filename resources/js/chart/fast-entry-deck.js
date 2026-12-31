@@ -168,6 +168,10 @@ export class FastEntryDeck {
         this.limitAuto = true;
         this.stopAuto = true;
         this.priceWheels = {};
+        this.wheelAngles = { sl: 0, tp: 0 };
+        this.wheelDrag = null;
+        this.wheelMoveHandler = null;
+        this.wheelEndHandler = null;
         this.lineLayer = null;
         this.lineEls = null;
         this.lineDrag = null;
@@ -215,6 +219,18 @@ export class FastEntryDeck {
             tpToggle: this.el.querySelector('[data-deck-tp-toggle]'),
             slInput: this.el.querySelector('[data-deck-sl-input]'),
             tpInput: this.el.querySelector('[data-deck-tp-input]'),
+            wheels: {
+                sl: this.el.querySelector('[data-deck-wheel="sl"]'),
+                tp: this.el.querySelector('[data-deck-wheel="tp"]'),
+            },
+            wheelRings: {
+                sl: this.el.querySelector('[data-deck-wheel-ring="sl"]'),
+                tp: this.el.querySelector('[data-deck-wheel-ring="tp"]'),
+            },
+            wheelValues: {
+                sl: this.el.querySelector('[data-deck-wheel-value="sl"]'),
+                tp: this.el.querySelector('[data-deck-wheel-value="tp"]'),
+            },
             priceSteps: Array.from(this.el.querySelectorAll('[data-deck-price-step]')),
             rrChip: this.el.querySelector('[data-deck-rr-chip]'),
             riskValue: this.el.querySelector('[data-deck-risk-value]'),
@@ -476,6 +492,7 @@ export class FastEntryDeck {
         this.bindPriceWheel(on, this.els.tpRow, 'tp');
         this.bindPriceWheel(on, this.els.pendingRowLimit, 'limit');
         this.bindPriceWheel(on, this.els.pendingRowStop, 'stop');
+        this.initWheels(on);
 
         on(this.els.slToggle, 'change', () => this.onToggle('sl'));
         on(this.els.tpToggle, 'change', () => this.onToggle('tp'));
@@ -1015,6 +1032,7 @@ export class FastEntryDeck {
         this.lastSide = 'buy';
         this.slAuto = true;
         this.tpAuto = true;
+        this.wheelAngles = { sl: 0, tp: 0 };
         this.setQty(inst.lot_min ?? inst.lot_step ?? 0.01);
 
         if (this.orderType === 'market') {
@@ -1564,13 +1582,16 @@ export class FastEntryDeck {
 
         if (which === 'limit' || which === 'stop') {
             this.syncAutoProtection();
-            this.syncOrderLines();
         }
 
         this.updateRr();
+        this.syncOrderLines();
+        this.renderPriceWheels();
     }
 
     updateRr() {
+        this.renderPriceWheels();
+
         if (!this.els.rrChip || !this.els.riskValue) {
             return;
         }
@@ -2334,6 +2355,186 @@ export class FastEntryDeck {
         }
     }
 
+    /* ---------------------------------------------------------------- SL / TP thumbwheels */
+
+    initWheels(on) {
+        ['sl', 'tp'].forEach((which) => {
+            const wheel = this.els.wheels?.[which];
+
+            if (!wheel) {
+                return;
+            }
+
+            on(wheel, 'wheel', (event) => this.onPriceWheelEvent(event, which), { passive: false });
+            on(wheel, 'pointerdown', (event) => this.startWheelDrag(event, which));
+            on(wheel, 'keydown', (event) => this.onWheelKeydown(event, which));
+        });
+    }
+
+    wheelEnabled(which) {
+        if (!this.instrument || !this.account) {
+            return false;
+        }
+
+        return which === 'sl' ? this.slOn : this.tpOn;
+    }
+
+    onPriceWheelEvent(event, which) {
+        if (!this.wheelEnabled(which)) {
+            return;
+        }
+
+        event.preventDefault();
+        event.stopPropagation();
+
+        const key = `wheel:${which}`;
+        const acc = (this.priceWheels[key] || 0) + event.deltaY;
+
+        if (Math.abs(acc) < WHEEL_STEP_THRESHOLD) {
+            this.priceWheels[key] = acc;
+
+            return;
+        }
+
+        this.priceWheels[key] = 0;
+        this.turnWheel(which, acc < 0 ? 1 : -1);
+    }
+
+    startWheelDrag(event, which) {
+        if ((event.button !== undefined && event.button !== 0) || !this.wheelEnabled(which)) {
+            return;
+        }
+
+        event.preventDefault();
+        event.stopPropagation();
+
+        const wheel = this.els.wheels?.[which];
+
+        if (!wheel) {
+            return;
+        }
+
+        wheel.classList.add('is-turning');
+
+        try {
+            wheel.setPointerCapture?.(event.pointerId);
+        } catch {
+            /* pointer capture optional */
+        }
+
+        const startY = event.clientY;
+        let lastStep = 0;
+
+        const move = (e) => {
+            if (!this.wheelDrag || this.wheelDrag.which !== which) {
+                return;
+            }
+
+            const step = Math.round((startY - e.clientY) / 12);
+            const delta = step - lastStep;
+
+            if (delta === 0) {
+                return;
+            }
+
+            lastStep = step;
+            this.turnWheel(which, delta);
+        };
+        const end = () => {
+            window.removeEventListener('pointermove', move);
+            window.removeEventListener('pointerup', end);
+            window.removeEventListener('pointercancel', end);
+            this.wheelDrag = null;
+            this.wheelMoveHandler = null;
+            this.wheelEndHandler = null;
+            wheel.classList.remove('is-turning');
+            this.syncAutoProtection();
+            this.updateRr();
+            this.syncOrderLines();
+        };
+
+        this.wheelDrag = { which, wheel };
+        this.wheelMoveHandler = move;
+        this.wheelEndHandler = end;
+        window.addEventListener('pointermove', move);
+        window.addEventListener('pointerup', end);
+        window.addEventListener('pointercancel', end);
+    }
+
+    onWheelKeydown(event, which) {
+        if ((event.key !== 'ArrowUp' && event.key !== 'ArrowDown') || !this.wheelEnabled(which)) {
+            return;
+        }
+
+        event.preventDefault();
+        const steps = event.shiftKey ? 5 : 1;
+        this.turnWheel(which, event.key === 'ArrowUp' ? steps : -steps);
+    }
+
+    /**
+     * One turn = one priceStep per notch. Direction follows the wheel convention:
+     * turning up (wheel up / drag up / ArrowUp) increases the price, down decreases it.
+     */
+    turnWheel(which, steps) {
+        if (!steps || !this.wheelEnabled(which)) {
+            return;
+        }
+
+        if (which === 'sl') {
+            this.slAuto = false;
+        } else {
+            this.tpAuto = false;
+        }
+
+        const direction = steps > 0 ? 1 : -1;
+
+        for (let i = 0; i < Math.abs(steps); i++) {
+            this.stepPrice(which, direction);
+        }
+
+        this.wheelAngles[which] = (this.wheelAngles[which] || 0) + steps * 15;
+        this.renderPriceWheels();
+
+        if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+            navigator.vibrate(Math.min(12, Math.abs(steps) * 4));
+        }
+    }
+
+    renderPriceWheels() {
+        const hasInstrument = !!this.instrument;
+
+        ['sl', 'tp'].forEach((which) => {
+            const wheel = this.els.wheels?.[which];
+
+            if (!wheel) {
+                return;
+            }
+
+            const enabled = this.wheelEnabled(which);
+            const value = this.priceValue(which);
+            const text = value !== null ? this.priceText(value, this.instrument?.code) : '—';
+
+            wheel.classList.toggle('is-off', hasInstrument && !enabled);
+            wheel.classList.toggle('is-empty', !hasInstrument || value === null);
+            wheel.setAttribute('aria-disabled', enabled ? 'false' : 'true');
+            wheel.setAttribute('tabindex', enabled ? '0' : '-1');
+            wheel.setAttribute('aria-valuenow', value !== null ? String(value) : '');
+            wheel.setAttribute('aria-valuetext', `${which === 'sl' ? 'Stop loss' : 'Take profit'} ${text}`);
+
+            const valueEl = this.els.wheelValues?.[which];
+
+            if (valueEl && valueEl.textContent !== text) {
+                valueEl.textContent = text;
+            }
+
+            const ring = this.els.wheelRings?.[which];
+
+            if (ring) {
+                ring.style.setProperty('--wheel-angle', `${this.wheelAngles[which] || 0}deg`);
+            }
+        });
+    }
+
     /* ---------------------------------------------------------------- chart-linked order lines */
 
     bindPriceWheel(on, element, which) {
@@ -2839,6 +3040,18 @@ export class FastEntryDeck {
             this.lineEndHandler = null;
         }
 
+        if (this.wheelMoveHandler) {
+            window.removeEventListener('pointermove', this.wheelMoveHandler);
+            this.wheelMoveHandler = null;
+        }
+
+        if (this.wheelEndHandler) {
+            window.removeEventListener('pointerup', this.wheelEndHandler);
+            window.removeEventListener('pointercancel', this.wheelEndHandler);
+            this.wheelEndHandler = null;
+        }
+
+        this.wheelDrag = null;
         this.lineDrag = null;
 
         if (this.lineLayer) {

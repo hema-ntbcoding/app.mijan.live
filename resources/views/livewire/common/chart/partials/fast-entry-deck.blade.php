@@ -132,6 +132,30 @@
                 </div>
             </div>
 
+            {{-- SL / TP thumbwheel bank: scroll, drag up/down or use arrow keys --}}
+            <div class="chart-deck__wheels" role="group" aria-label="SL and TP adjustment wheels">
+                <div class="chart-deck__wheel-slot">
+                    <div class="chart-deck__wheel chart-deck__wheel--sl" data-deck-wheel="sl" role="slider" tabindex="0" aria-label="Stop loss wheel" aria-valuemin="0">
+                        <span class="chart-deck__wheel-ring" data-deck-wheel-ring="sl" aria-hidden="true"></span>
+                        <span class="chart-deck__wheel-center">
+                            <span class="chart-deck__wheel-label">SL</span>
+                            <span class="chart-deck__wheel-value" data-deck-wheel-value="sl">—</span>
+                        </span>
+                    </div>
+                    <span class="chart-deck__wheel-hint" aria-hidden="true">SL • scroll / drag</span>
+                </div>
+                <div class="chart-deck__wheel-slot">
+                    <div class="chart-deck__wheel chart-deck__wheel--tp" data-deck-wheel="tp" role="slider" tabindex="0" aria-label="Take profit wheel" aria-valuemin="0">
+                        <span class="chart-deck__wheel-ring" data-deck-wheel-ring="tp" aria-hidden="true"></span>
+                        <span class="chart-deck__wheel-center">
+                            <span class="chart-deck__wheel-label">TP</span>
+                            <span class="chart-deck__wheel-value" data-deck-wheel-value="tp">—</span>
+                        </span>
+                    </div>
+                    <span class="chart-deck__wheel-hint" aria-hidden="true">TP • scroll / drag</span>
+                </div>
+            </div>
+
             <div class="chart-deck__rr" data-deck-rr>
                 <span class="chart-deck__rr-chip" data-deck-rr-chip>R:R —</span>
                 <span class="chart-deck__rr-risk" data-deck-risk-value></span>
