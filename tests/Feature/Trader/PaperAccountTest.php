@@ -129,6 +129,63 @@ class PaperAccountTest extends TestCase
         $this->assertSame(0, AccountProviderBinding::count());
     }
 
+    public function test_default_presets_cover_requested_amounts_and_leverage_up_to_2000(): void
+    {
+        $this->assertSame([100, 200, 500, 1000, 5000, 10000, 50000, 100000], config('paper.balance_presets'));
+        $this->assertSame([10, 20, 30, 50, 100, 200, 500, 2000], config('paper.leverage_presets'));
+        $this->assertSame(2000, (int) config('paper.leverage_max'));
+
+        $trader = User::factory()->create(['role' => 'trader']);
+
+        $this->actingAs($trader)
+            ->get(route('trader.paper-accounts'))
+            ->assertOk()
+            ->assertSee('$100')
+            ->assertSee('$200')
+            ->assertSee('$500')
+            ->assertSee('$1,000')
+            ->assertSee('$5,000')
+            ->assertSee('$10,000')
+            ->assertSee('$50,000')
+            ->assertSee('$100,000')
+            ->assertSee('1:10')
+            ->assertSee('1:20')
+            ->assertSee('1:30')
+            ->assertSee('1:50')
+            ->assertSee('1:100')
+            ->assertSee('1:200')
+            ->assertSee('1:500')
+            ->assertSee('1:2,000')
+            ->assertSee('1:2,000 tak');
+
+        // Custom balance + custom leverage up to 1:2000 accepted.
+        Livewire::actingAs($trader)
+            ->test(PaperAccountsPage::class)
+            ->call('openCreate')
+            ->set('name', 'Max leverage test')
+            ->set('starting_balance', '200')
+            ->set('leverage', '2000')
+            ->call('save')
+            ->assertHasNoErrors();
+
+        $account = TradingAccount::where('user_id', $trader->id)->first();
+        $this->assertNotNull($account);
+        $this->assertSame('200.00', $account->balance);
+        $this->assertSame(2000, $account->leverage);
+
+        // Above 1:2000 must be rejected.
+        Livewire::actingAs($trader)
+            ->test(PaperAccountsPage::class)
+            ->call('openCreate')
+            ->set('name', 'Too high leverage')
+            ->set('starting_balance', '100')
+            ->set('leverage', '2001')
+            ->call('save')
+            ->assertHasErrors('leverage');
+
+        $this->assertSame(1, TradingAccount::where('user_id', $trader->id)->count());
+    }
+
     public function test_active_account_cap_is_enforced_and_archiving_frees_a_slot(): void
     {
         config()->set('paper.max_accounts_per_trader', 2);

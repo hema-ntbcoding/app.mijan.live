@@ -21,12 +21,12 @@ return [
 
     'balance_min' => 100,
     'balance_max' => 10_000_000,
-    'balance_presets' => [1_000, 10_000, 50_000, 100_000],
+    'balance_presets' => [100, 200, 500, 1_000, 5_000, 10_000, 50_000, 100_000],
     'default_balance' => 10_000,
 
     'leverage_min' => 1,
-    'leverage_max' => 500,
-    'leverage_presets' => [10, 25, 50, 100, 200, 300, 500],
+    'leverage_max' => 2_000,
+    'leverage_presets' => [10, 20, 30, 50, 100, 200, 500, 2_000],
     'default_leverage' => 100,
 
 ];

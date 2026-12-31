@@ -6,6 +6,7 @@
     $labelCls = 'mb-1.5 flex items-center gap-1 text-[10px] font-bold uppercase tracking-[0.08em] text-slate-500 dark:text-slate-400';
     $errorCls = 'mt-1.5 flex items-start gap-1.5 text-[11px] font-semibold text-rose-600 dark:text-rose-400';
     $money = fn ($value) => $currencySymbol.number_format((float) $value, 2);
+    $presetMoney = fn ($value) => $currencySymbol.number_format((float) $value, 0);
 @endphp
 
 <x-page-container>
@@ -221,7 +222,7 @@
                         @foreach ($balancePresets as $preset)
                             <button type="button" wire:click="$set('starting_balance', '{{ (int) $preset }}')"
                                     class="inline-flex cursor-pointer items-center rounded-lg border px-2.5 py-1 text-[11px] font-black transition {{ (string) $starting_balance === (string) (int) $preset ? 'border-emerald-500 bg-emerald-50 text-emerald-700 dark:border-emerald-400/60 dark:bg-emerald-500/15 dark:text-emerald-300' : 'border-slate-200 bg-white text-slate-600 hover:border-emerald-300 hover:bg-emerald-50/60 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300' }}">
-                                {{ $money($preset) }}
+                                {{ $presetMoney($preset) }}
                             </button>
                         @endforeach
                     </div>
@@ -241,7 +242,7 @@
                     @foreach ($leveragePresets as $preset)
                         <button type="button" wire:click="$set('leverage', '{{ (int) $preset }}')"
                                 class="inline-flex cursor-pointer items-center rounded-lg border px-2.5 py-1 text-[11px] font-black transition {{ (string) $leverage === (string) (int) $preset ? 'border-emerald-500 bg-emerald-50 text-emerald-700 dark:border-emerald-400/60 dark:bg-emerald-500/15 dark:text-emerald-300' : 'border-slate-200 bg-white text-slate-600 hover:border-emerald-300 hover:bg-emerald-50/60 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300' }}">
-                            1:{{ (int) $preset }}
+                            1:{{ number_format((int) $preset) }}
                         </button>
                     @endforeach
                 </div>
@@ -251,7 +252,7 @@
                            min="{{ $leverageMin }}" max="{{ $leverageMax }}" class="{{ $inputCls }} pl-8" />
                 </div>
                 <p class="mt-1.5 text-[10px] font-medium text-slate-400">
-                    1:{{ $leverageMin }} se 1:{{ $leverageMax }} tak. Flat account par hi change ho sakta hai.
+                    1:{{ number_format($leverageMin) }} se 1:{{ number_format($leverageMax) }} tak. Flat account par hi change ho sakta hai.
                 </p>
                 @error('leverage') <p class="{{ $errorCls }}">{{ $message }}</p> @enderror
             </div>
