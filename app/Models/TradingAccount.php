@@ -12,6 +12,14 @@ class TradingAccount extends Model
 
     public const STATUS_ARCHIVED = 'archived';
 
+    public const CURRENCY_USD = 'USD';
+
+    public const CURRENCY_INR = 'INR';
+
+    public const VENUE_GLOBAL = 'global';
+
+    public const VENUE_FYERS = 'fyers';
+
     protected $fillable = [
         'account_no',
         'user_id',
@@ -22,6 +30,8 @@ class TradingAccount extends Model
         'balance',
         'equity',
         'leverage',
+        'allowed_symbols',
+        'allowed_markets',
         'status',
     ];
 
@@ -32,6 +42,8 @@ class TradingAccount extends Model
             'balance' => 'decimal:2',
             'equity' => 'decimal:2',
             'leverage' => 'integer',
+            'allowed_symbols' => 'array',
+            'allowed_markets' => 'array',
         ];
     }
 
@@ -81,6 +93,63 @@ class TradingAccount extends Model
         return $this->status === self::STATUS_ARCHIVED;
     }
 
+    public function isInr(): bool
+    {
+        return $this->currency === self::CURRENCY_INR;
+    }
+
+    /**
+     * INR accounts route to Fyers (NSE/BSE/MCX); USD accounts use the global Exness/Binance feed.
+     */
+    public function venue(): string
+    {
+        return $this->isInr() ? self::VENUE_FYERS : self::VENUE_GLOBAL;
+    }
+
+    public function currencySymbol(): string
+    {
+        return (string) (config('paper.currency_symbols.'.$this->currency) ?? ($this->isInr() ? '₹' : '$'));
+    }
+
+    /**
+     * Whether this account is allowed to trade the given symbol.
+     * USD accounts only trade their selected symbols; INR (Fyers) accounts only trade their selected segments.
+     */
+    public function canTradeSymbol(?Symbol $symbol): bool
+    {
+        if (! $symbol || $symbol->is_active !== true) {
+            return false;
+        }
+
+        $market = $symbol->market_type instanceof \App\Enums\MarketType
+            ? $symbol->market_type->value
+            : (string) $symbol->market_type;
+
+        if ($this->isInr()) {
+            $fyersSourceId = (int) DataSource::query()->where('code', 'fyers')->value('id');
+
+            if ($fyersSourceId === 0 || (int) $symbol->data_source_id !== $fyersSourceId) {
+                return false;
+            }
+
+            $allowed = $this->allowed_markets ?: [];
+
+            return in_array('all', $allowed, true) || in_array($market, $allowed, true);
+        }
+
+        $sourceIds = DataSource::query()
+            ->whereIn('code', (array) config('paper.usd_symbol_sources', ['exness', 'binance']))
+            ->pluck('id')
+            ->map(fn ($id) => (int) $id)
+            ->all();
+
+        if (! in_array((int) $symbol->data_source_id, $sourceIds, true)) {
+            return false;
+        }
+
+        return in_array($symbol->code, $this->allowed_symbols ?: [], true);
+    }
+
     /**
      * A paper account is flat while it has no open positions or pending orders.
      * Position/order tables arrive with the paper order engine — until then every account is flat.
@@ -108,6 +177,8 @@ class TradingAccount extends Model
             'balance' => (float) $this->balance,
             'equity' => (float) $this->equity,
             'leverage' => (int) $this->leverage,
+            'allowed_symbols' => $this->allowed_symbols ?: [],
+            'allowed_markets' => $this->allowed_markets ?: [],
             'status' => $this->status,
             'created_at' => $this->created_at?->toIso8601String(),
         ];

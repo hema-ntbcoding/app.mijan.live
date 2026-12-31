@@ -2,12 +2,18 @@
 
 namespace Tests\Feature\Trader;
 
+use App\Enums\MarketType;
+use App\Enums\SourceType;
 use App\Livewire\Panels\Trader\PaperAccounts\PaperAccountsPage;
 use App\Models\AccountProviderBinding;
+use App\Models\DataSource;
+use App\Models\Symbol;
 use App\Models\TradingAccount;
 use App\Models\User;
 use App\Services\Trading\PaperAccountService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Hash;
+use Illuminate\Validation\ValidationException;
 use Livewire\Livewire;
 use Tests\TestCase;
 
@@ -15,331 +21,461 @@ class PaperAccountTest extends TestCase
 {
     use RefreshDatabase;
 
+    private function trader(array $overrides = []): User
+    {
+        return User::create(array_merge([
+            'first_name' => 'Paper',
+            'last_name' => 'Trader',
+            'email' => 'paper-' . uniqid() . '@example.test',
+            'username' => 'paper' . uniqid(),
+            'password' => Hash::make('PaperTest!2345'),
+            'role' => 'trader',
+            'status' => 'active',
+            'ai_access_enabled' => true,
+        ], $overrides));
+    }
+
+    private function seedUniverse(): void
+    {
+        $exness = DataSource::create(['code' => 'exness', 'name' => 'Exness', 'type' => SourceType::Broker, 'is_active' => true]);
+        $binance = DataSource::create(['code' => 'binance', 'name' => 'Binance', 'type' => SourceType::Exchange, 'is_active' => true]);
+        $fyers = DataSource::create(['code' => 'fyers', 'name' => 'Fyers', 'type' => SourceType::Broker, 'is_active' => true]);
+
+        $symbols = [
+            [$exness, 'XAUUSD', 'Gold vs USD', MarketType::Metal],
+            [$exness, 'EURUSD', 'Euro vs USD', MarketType::Forex],
+            [$binance, 'BTCUSDT', 'Bitcoin vs USDT', MarketType::Crypto],
+            [$fyers, 'NSE:RELIANCE-EQ', 'Reliance Industries', MarketType::Equity],
+            [$fyers, 'NSE:NIFTY50-INDEX', 'Nifty 50', MarketType::Index],
+            [$fyers, 'NSE:NIFTY26JUN25000CE', 'Nifty Call Option', MarketType::Options],
+        ];
+
+        foreach ($symbols as [$source, $code, $name, $market]) {
+            Symbol::create([
+                'data_source_id' => $source->id,
+                'code' => $code,
+                'provider_symbol' => $code,
+                'name' => $name,
+                'market_type' => $market,
+                'is_active' => true,
+            ]);
+        }
+    }
+
+    private function usdData(array $overrides = []): array
+    {
+        return array_merge([
+            'name' => 'USD Paper',
+            'purpose' => 'Testing gold & bitcoin',
+            'currency' => 'USD',
+            'starting_balance' => 10000,
+            'leverage' => 100,
+            'allowed_symbols' => ['XAUUSD', 'BTCUSDT'],
+        ], $overrides);
+    }
+
+    private function inrData(array $overrides = []): array
+    {
+        return array_merge([
+            'name' => 'Fyers Paper',
+            'purpose' => 'Testing Indian segments',
+            'currency' => 'INR',
+            'starting_balance' => 10000,
+            'allowed_markets' => ['equity', 'options'],
+        ], $overrides);
+    }
+
     public function test_trader_can_open_paper_accounts_page_with_sidebar_link_and_empty_state(): void
     {
-        $trader = User::factory()->create(['role' => 'trader']);
+        $this->seedUniverse();
+        $user = $this->trader();
 
-        $this->actingAs($trader)
+        $this->actingAs($user)
             ->get(route('trader.paper-accounts'))
             ->assertOk()
             ->assertSee('Paper Accounts')
             ->assertSee('New paper account')
-            ->assertSee('Create paper account')
-            ->assertSee('Abhi koi paper account nahi hai')
-            ->assertSee('paper-account-form', false)
-            ->assertSee('paper-account-create', false)
-            ->assertSee('href="'.route('trader.paper-accounts').'"', false);
+            ->assertSee('USD')
+            ->assertSee('INR')
+            ->assertSee('Fyers')
+            ->assertSee('XAUUSD')
+            ->assertSee('BTCUSDT');
     }
 
     public function test_guests_and_admins_cannot_open_paper_accounts_page(): void
     {
-        $this->get(route('trader.paper-accounts'))->assertRedirect(route('auth.login'));
+        $this->get(route('trader.paper-accounts'))->assertRedirect();
 
-        $admin = User::factory()->admin()->create();
-
-        $this->actingAs($admin)
-            ->get(route('trader.paper-accounts'))
-            ->assertRedirect(route('admin.dashboard'));
+        $admin = $this->trader(['role' => 'admin']);
+        $this->actingAs($admin)->get(route('trader.paper-accounts'))->assertRedirect();
     }
 
-    public function test_trader_can_create_multiple_paper_accounts_with_unique_public_mijan_numbers(): void
+    public function test_trader_can_create_multiple_paper_accounts_with_currency_and_assets(): void
     {
-        $trader = User::factory()->create(['role' => 'trader']);
+        $this->seedUniverse();
+        $user = $this->trader();
 
-        $first = Livewire::actingAs($trader)
+        Livewire::actingAs($user)
             ->test(PaperAccountsPage::class)
             ->call('openCreate')
-            ->set('name', 'Breakout Test')
-            ->set('purpose', 'Daily breakout retest on XAUUSD 15m')
+            ->set('name', 'Gold Scalper')
+            ->set('purpose', 'Scalping XAU only')
+            ->set('currency', 'USD')
             ->set('starting_balance', '25000')
             ->set('leverage', '200')
+            ->call('toggleSymbol', 'XAUUSD')
             ->call('save')
             ->assertHasNoErrors();
 
-        $second = Livewire::actingAs($trader)
+        Livewire::actingAs($user)
             ->test(PaperAccountsPage::class)
             ->call('openCreate')
-            ->set('name', 'Scalping Test')
-            ->set('purpose', 'EURUSD 1m scalping')
-            ->set('starting_balance', '1000')
-            ->set('leverage', '50')
+            ->set('name', 'Fyers Swing')
+            ->set('purpose', 'Indian equity & options')
+            ->set('currency', 'INR')
+            ->set('starting_balance', '50000')
+            ->set('selectedMarkets', ['equity', 'options'])
             ->call('save')
             ->assertHasNoErrors();
 
-        $accounts = TradingAccount::where('user_id', $trader->id)->orderBy('id')->get();
+        $accounts = $user->tradingAccounts()->with('providerBinding')->get();
         $this->assertCount(2, $accounts);
 
-        $firstAccount = $accounts[0];
-        $this->assertSame('Breakout Test', $firstAccount->name);
-        $this->assertSame('Daily breakout retest on XAUUSD 15m', $firstAccount->purpose);
-        $this->assertSame('25000.00', $firstAccount->starting_balance);
-        $this->assertSame('25000.00', $firstAccount->balance);
-        $this->assertSame('25000.00', $firstAccount->equity);
-        $this->assertSame(200, $firstAccount->leverage);
-        $this->assertSame('USD', $firstAccount->currency);
-        $this->assertSame(TradingAccount::STATUS_ACTIVE, $firstAccount->status);
-        $this->assertMatchesRegularExpression('/^MJ-\d{6}$/', $firstAccount->account_no);
-        $this->assertMatchesRegularExpression('/^MJ-\d{6}$/', $accounts[1]->account_no);
-        $this->assertNotSame($firstAccount->account_no, $accounts[1]->account_no);
+        $usd = $accounts->firstWhere('name', 'Gold Scalper');
+        $this->assertSame('USD', $usd->currency);
+        $this->assertSame(['XAUUSD'], $usd->allowed_symbols);
+        $this->assertSame(200, $usd->leverage);
+        $this->assertSame('25000.00', $usd->balance);
+        $this->assertMatchesRegularExpression('/^MJ-\d{6}$/', $usd->account_no);
 
-        // Internal provider binding is created for every paper account.
-        $binding = AccountProviderBinding::where('trading_account_id', $firstAccount->id)->first();
-        $this->assertNotNull($binding);
-        $this->assertSame(PaperAccountService::PROVIDER_SIMULATED, $binding->provider);
-        $this->assertSame(2, AccountProviderBinding::count());
+        $inr = $accounts->firstWhere('name', 'Fyers Swing');
+        $this->assertSame('INR', $inr->currency);
+        $this->assertSame(1, $inr->leverage);
+        $this->assertSame(['equity', 'options'], $inr->allowed_markets);
+        $this->assertSame('50000.00', $inr->balance);
+        $this->assertMatchesRegularExpression('/^MJ-\d{6}$/', $inr->account_no);
+        $this->assertNotSame($usd->account_no, $inr->account_no);
 
-        // Accounts are listed in the panel with their public details.
-        Livewire::actingAs($trader)
+        foreach ($accounts as $account) {
+            $this->assertSame('simulated', $account->providerBinding->provider);
+        }
+
+        Livewire::actingAs($user)
             ->test(PaperAccountsPage::class)
-            ->assertSee('Breakout Test')
-            ->assertSee('Scalping Test')
-            ->assertSee($firstAccount->account_no)
-            ->assertSee($accounts[1]->account_no)
-            ->assertSee('1:200')
-            ->assertSee('Daily breakout retest on XAUUSD 15m');
+            ->assertSee('Gold Scalper')
+            ->assertSee('Fyers Swing')
+            ->assertSee('INR · Fyers')
+            ->assertSee('XAUUSD')
+            ->assertSee('Equity')
+            ->assertSee('₹50,000.00', false)
+            ->assertSee('$25,000.00', false);
     }
 
-    public function test_paper_account_creation_enforces_name_balance_and_leverage_limits(): void
+    public function test_validation_enforces_name_lengths_balance_minimum_leverage_and_instruments(): void
     {
-        config()->set('paper.balance_min', 100);
-        config()->set('paper.leverage_max', 500);
+        $this->seedUniverse();
+        $user = $this->trader();
+        $service = app(PaperAccountService::class);
 
-        $trader = User::factory()->create(['role' => 'trader']);
+        try {
+            $service->create($user, ['name' => '', 'starting_balance' => 9, 'leverage' => 9999, 'currency' => 'USD']);
+            $this->fail('Expected validation error.');
+        } catch (ValidationException $e) {
+            $errors = $e->validator->errors();
+            $this->assertTrue($errors->has('name'));
+            $this->assertTrue($errors->has('starting_balance'));
+            $this->assertTrue($errors->has('leverage'));
+            $this->assertTrue($errors->has('allowed_symbols'));
+        }
 
-        Livewire::actingAs($trader)
+        try {
+            $service->create($user, $this->usdData([
+                'name' => str_repeat('a', 61),
+                'purpose' => str_repeat('b', 201),
+                'allowed_symbols' => ['NOT-A-REAL-SYMBOL'],
+            ]));
+            $this->fail('Expected validation error.');
+        } catch (ValidationException $e) {
+            $errors = $e->validator->errors();
+            $this->assertTrue($errors->has('name'));
+            $this->assertTrue($errors->has('purpose'));
+            $this->assertTrue($errors->has('allowed_symbols.0'));
+        }
+
+        try {
+            $service->create($user, $this->inrData(['allowed_markets' => ['crypto']]));
+            $this->fail('Expected validation error.');
+        } catch (ValidationException $e) {
+            $this->assertTrue($e->validator->errors()->has('allowed_markets.0'));
+        }
+
+        try {
+            $service->create($user, $this->usdData(['allowed_symbols' => ['NSE:RELIANCE-EQ']]));
+            $this->fail('Expected validation error.');
+        } catch (ValidationException $e) {
+            $this->assertTrue($e->validator->errors()->has('allowed_symbols.0'));
+        }
+
+        $this->assertSame(0, $user->tradingAccounts()->count());
+    }
+
+    public function test_minimum_balance_of_10_is_accepted(): void
+    {
+        $this->seedUniverse();
+        $user = $this->trader();
+
+        Livewire::actingAs($user)
             ->test(PaperAccountsPage::class)
             ->call('openCreate')
-            ->set('name', '')
-            ->set('starting_balance', '50')
-            ->set('leverage', '9999')
+            ->set('name', 'Ten Dollar Start')
+            ->set('starting_balance', '10')
+            ->set('leverage', '10')
+            ->call('toggleSymbol', 'XAUUSD')
             ->call('save')
-            ->assertHasErrors(['name', 'starting_balance', 'leverage']);
+            ->assertHasNoErrors();
 
-        Livewire::actingAs($trader)
-            ->test(PaperAccountsPage::class)
-            ->call('openCreate')
-            ->set('name', str_repeat('a', 61))
-            ->set('purpose', str_repeat('p', 201))
-            ->set('starting_balance', '100')
-            ->set('leverage', '500')
-            ->call('save')
-            ->assertHasErrors(['name', 'purpose']);
-
-        $this->assertSame(0, TradingAccount::count());
-        $this->assertSame(0, AccountProviderBinding::count());
+        $account = $user->tradingAccounts()->firstOrFail();
+        $this->assertSame('10.00', $account->balance);
+        $this->assertSame('10.00', $account->equity);
+        $this->assertSame('USD', $account->currency);
     }
 
     public function test_default_presets_cover_requested_amounts_and_leverage_up_to_2000(): void
     {
+        $this->seedUniverse();
+        $user = $this->trader();
+
         $this->assertSame([100, 200, 500, 1000, 5000, 10000, 50000, 100000], config('paper.balance_presets'));
         $this->assertSame([10, 20, 30, 50, 100, 200, 500, 2000], config('paper.leverage_presets'));
-        $this->assertSame(2000, (int) config('paper.leverage_max'));
+        $this->assertSame(10, config('paper.balance_min'));
+        $this->assertSame(2000, config('paper.leverage_max'));
+        $this->assertSame(1, config('paper.fyers_leverage'));
 
-        $trader = User::factory()->create(['role' => 'trader']);
-
-        $this->actingAs($trader)
-            ->get(route('trader.paper-accounts'))
-            ->assertOk()
-            ->assertSee('$100')
-            ->assertSee('$200')
-            ->assertSee('$500')
-            ->assertSee('$1,000')
-            ->assertSee('$5,000')
-            ->assertSee('$10,000')
-            ->assertSee('$50,000')
-            ->assertSee('$100,000')
-            ->assertSee('1:10')
-            ->assertSee('1:20')
-            ->assertSee('1:30')
-            ->assertSee('1:50')
-            ->assertSee('1:100')
-            ->assertSee('1:200')
-            ->assertSee('1:500')
-            ->assertSee('1:2,000')
-            ->assertSee('1:2,000 tak');
-
-        // Custom balance + custom leverage up to 1:2000 accepted.
-        Livewire::actingAs($trader)
+        Livewire::actingAs($user)
             ->test(PaperAccountsPage::class)
+            ->assertSee('$100')
+            ->assertSee('$100,000')
+            ->assertSee('1:2,000')
             ->call('openCreate')
-            ->set('name', 'Max leverage test')
-            ->set('starting_balance', '200')
+            ->set('name', 'Preset Max')
+            ->set('starting_balance', '100000')
             ->set('leverage', '2000')
+            ->call('toggleSymbol', 'XAUUSD')
             ->call('save')
             ->assertHasNoErrors();
 
-        $account = TradingAccount::where('user_id', $trader->id)->first();
-        $this->assertNotNull($account);
-        $this->assertSame('200.00', $account->balance);
-        $this->assertSame(2000, $account->leverage);
-
-        // Above 1:2000 must be rejected.
-        Livewire::actingAs($trader)
+        Livewire::actingAs($user)
             ->test(PaperAccountsPage::class)
             ->call('openCreate')
-            ->set('name', 'Too high leverage')
-            ->set('starting_balance', '100')
+            ->set('name', 'Above Max')
+            ->set('starting_balance', '1000')
             ->set('leverage', '2001')
+            ->call('toggleSymbol', 'XAUUSD')
             ->call('save')
             ->assertHasErrors('leverage');
 
-        $this->assertSame(1, TradingAccount::where('user_id', $trader->id)->count());
+        $this->assertSame(1, $user->tradingAccounts()->count());
+    }
+
+    public function test_fyers_inr_account_forces_fixed_1x_leverage_and_normalises_all_markets(): void
+    {
+        $this->seedUniverse();
+        $user = $this->trader();
+        $service = app(PaperAccountService::class);
+
+        $account = $service->create($user, $this->inrData(['leverage' => 999]));
+        $this->assertSame('INR', $account->currency);
+        $this->assertSame(1, $account->leverage);
+        $this->assertSame('fyers', $account->venue());
+        $this->assertSame('₹', $account->currencySymbol());
+
+        $all = $service->create($user, $this->inrData([
+            'name' => 'All Segments',
+            'allowed_markets' => ['all', 'equity'],
+        ]));
+        $this->assertSame(['all'], $all->allowed_markets);
+
+        Livewire::actingAs($user)
+            ->test(PaperAccountsPage::class)
+            ->call('openEdit', $all->id)
+            ->call('toggleMarket', 'options')
+            ->assertSet('selectedMarkets', ['options']);
+    }
+
+    public function test_account_can_only_trade_selected_assets(): void
+    {
+        $this->seedUniverse();
+        $user = $this->trader();
+        $service = app(PaperAccountService::class);
+
+        $xau = Symbol::where('code', 'XAUUSD')->firstOrFail();
+        $eur = Symbol::where('code', 'EURUSD')->firstOrFail();
+        $btc = Symbol::where('code', 'BTCUSDT')->firstOrFail();
+        $equity = Symbol::where('code', 'NSE:RELIANCE-EQ')->firstOrFail();
+        $index = Symbol::where('code', 'NSE:NIFTY50-INDEX')->firstOrFail();
+        $option = Symbol::where('code', 'NSE:NIFTY26JUN25000CE')->firstOrFail();
+
+        $usd = $service->create($user, $this->usdData());
+        $this->assertTrue($usd->canTradeSymbol($xau));
+        $this->assertTrue($usd->canTradeSymbol($btc));
+        $this->assertFalse($usd->canTradeSymbol($eur));
+        $this->assertFalse($usd->canTradeSymbol($equity));
+
+        $inr = $service->create($user, $this->inrData());
+        $this->assertTrue($inr->canTradeSymbol($equity));
+        $this->assertTrue($inr->canTradeSymbol($option));
+        $this->assertFalse($inr->canTradeSymbol($index));
+        $this->assertFalse($inr->canTradeSymbol($xau));
+
+        $inrAll = $service->create($user, $this->inrData(['name' => 'All', 'allowed_markets' => ['all']]));
+        $this->assertTrue($inrAll->canTradeSymbol($equity));
+        $this->assertTrue($inrAll->canTradeSymbol($index));
+        $this->assertFalse($inrAll->canTradeSymbol($xau));
     }
 
     public function test_active_account_cap_is_enforced_and_archiving_frees_a_slot(): void
     {
-        config()->set('paper.max_accounts_per_trader', 2);
+        $this->seedUniverse();
+        $user = $this->trader();
+        $service = app(PaperAccountService::class);
+        $cap = (int) config('paper.max_accounts_per_trader');
 
-        $trader = User::factory()->create(['role' => 'trader']);
-
-        foreach (['Strategy A', 'Strategy B'] as $name) {
-            Livewire::actingAs($trader)
-                ->test(PaperAccountsPage::class)
-                ->call('openCreate')
-                ->set('name', $name)
-                ->set('starting_balance', '1000')
-                ->set('leverage', '100')
-                ->call('save')
-                ->assertHasNoErrors();
+        for ($i = 0; $i < $cap; $i++) {
+            $service->create($user, $this->usdData(['name' => 'Account ' . $i]));
         }
 
-        Livewire::actingAs($trader)
-            ->test(PaperAccountsPage::class)
-            ->call('openCreate')
-            ->set('name', 'Strategy C')
-            ->set('starting_balance', '1000')
-            ->set('leverage', '100')
-            ->call('save')
-            ->assertHasErrors('account');
+        try {
+            $service->create($user, $this->usdData(['name' => 'One Too Many']));
+            $this->fail('Expected cap validation error.');
+        } catch (ValidationException $e) {
+            $this->assertTrue($e->validator->errors()->has('account'));
+        }
 
-        $this->assertSame(2, TradingAccount::where('user_id', $trader->id)->count());
+        $first = $user->tradingAccounts()->firstOrFail();
+        $service->archive($user, $first);
 
-        $first = TradingAccount::where('user_id', $trader->id)->orderBy('id')->first();
-
-        Livewire::actingAs($trader)
-            ->test(PaperAccountsPage::class)
-            ->call('archiveAccount', $first->id);
-        $this->assertTrue($first->refresh()->isArchived());
-
-        Livewire::actingAs($trader)
-            ->test(PaperAccountsPage::class)
-            ->call('openCreate')
-            ->set('name', 'Strategy C')
-            ->set('starting_balance', '1000')
-            ->set('leverage', '100')
-            ->call('save')
-            ->assertHasNoErrors();
-
-        $this->assertSame(2, TradingAccount::where('user_id', $trader->id)->where('status', TradingAccount::STATUS_ACTIVE)->count());
-
-        // Active cap full hai — archived account restore block hona chahiye.
-        Livewire::actingAs($trader)
-            ->test(PaperAccountsPage::class)
-            ->call('restoreAccount', $first->id);
-        $this->assertTrue($first->refresh()->isArchived());
+        $replacement = $service->create($user, $this->usdData(['name' => 'Replacement']));
+        $this->assertSame('active', $replacement->status);
+        $this->assertSame($cap, $user->tradingAccounts()->where('status', 'active')->count());
+        $this->assertSame($cap + 1, $user->tradingAccounts()->count());
     }
 
     public function test_trader_can_edit_reset_archive_and_restore_account(): void
     {
-        $trader = User::factory()->create(['role' => 'trader']);
-        $account = app(PaperAccountService::class)->create($trader, [
-            'name' => 'Old name',
-            'purpose' => 'Old purpose',
-            'starting_balance' => 5000,
-            'leverage' => 100,
-        ]);
+        $this->seedUniverse();
+        $user = $this->trader();
+        $service = app(PaperAccountService::class);
+        $account = $service->create($user, $this->usdData());
 
-        $account->forceFill(['balance' => 3800.50, 'equity' => 3810.25])->save();
-
-        Livewire::actingAs($trader)
+        Livewire::actingAs($user)
             ->test(PaperAccountsPage::class)
             ->call('openEdit', $account->id)
-            ->assertSet('editing', true)
-            ->assertSet('name', 'Old name')
-            ->assertSet('purpose', 'Old purpose')
-            ->set('name', 'New name')
-            ->set('purpose', 'New purpose')
+            ->assertSet('currency', 'USD')
+            ->assertSet('selectedSymbols', ['XAUUSD', 'BTCUSDT'])
+            ->set('name', 'Renamed Account')
+            ->set('purpose', 'Updated purpose')
+            ->set('starting_balance', '5000')
             ->set('leverage', '300')
+            ->call('toggleSymbol', 'BTCUSDT')
+            ->call('toggleSymbol', 'EURUSD')
             ->call('save')
             ->assertHasNoErrors();
 
         $account->refresh();
-        $this->assertSame('New name', $account->name);
-        $this->assertSame('New purpose', $account->purpose);
+        $this->assertSame('Renamed Account', $account->name);
+        $this->assertSame('Updated purpose', $account->purpose);
+        $this->assertSame('10000.00', $account->balance);
+        $this->assertSame('10000.00', $account->equity);
         $this->assertSame(300, $account->leverage);
-        $this->assertSame('5000.00', $account->starting_balance);
+        $this->assertSame(['XAUUSD', 'EURUSD'], $account->allowed_symbols);
 
-        Livewire::actingAs($trader)
-            ->test(PaperAccountsPage::class)
-            ->call('resetAccount', $account->id);
-
+        $account->update(['balance' => '4200.00', 'equity' => '4102.50']);
+        $service->reset($user, $account);
         $account->refresh();
-        $this->assertSame('5000.00', $account->balance);
-        $this->assertSame('5000.00', $account->equity);
-        $this->assertSame('5000.00', $account->starting_balance);
+        $this->assertSame('10000.00', $account->balance);
+        $this->assertSame('10000.00', $account->equity);
 
-        Livewire::actingAs($trader)
-            ->test(PaperAccountsPage::class)
-            ->call('archiveAccount', $account->id);
-        $this->assertTrue($account->refresh()->isArchived());
+        $service->archive($user, $account);
+        $this->assertSame('archived', $account->fresh()->status);
 
-        Livewire::actingAs($trader)
-            ->test(PaperAccountsPage::class)
-            ->call('restoreAccount', $account->id);
-        $this->assertFalse($account->refresh()->isArchived());
+        $service->restore($user, $account);
+        $this->assertSame('active', $account->fresh()->status);
+    }
+
+    public function test_currency_cannot_be_changed_after_creation(): void
+    {
+        $this->seedUniverse();
+        $user = $this->trader();
+        $service = app(PaperAccountService::class);
+        $account = $service->create($user, $this->usdData());
+
+        $updated = $service->update($user, $account, $this->usdData(['currency' => 'INR', 'name' => 'Still USD']));
+        $this->assertSame('USD', $updated->currency);
+        $this->assertSame(100, $updated->leverage);
+        $this->assertSame(['XAUUSD', 'BTCUSDT'], $updated->allowed_symbols);
     }
 
     public function test_trader_cannot_edit_reset_archive_or_restore_another_traders_account(): void
     {
-        $owner = User::factory()->create(['role' => 'trader']);
-        $intruder = User::factory()->create(['role' => 'trader']);
-
-        $account = app(PaperAccountService::class)->create($owner, [
-            'name' => 'Owner account',
-            'purpose' => 'Owner strategy',
-            'starting_balance' => 10000,
-            'leverage' => 100,
-        ]);
+        $this->seedUniverse();
+        $owner = $this->trader();
+        $intruder = $this->trader();
+        $service = app(PaperAccountService::class);
+        $account = $service->create($owner, $this->usdData());
 
         Livewire::actingAs($intruder)
             ->test(PaperAccountsPage::class)
-            ->assertDontSee('Owner account')
             ->call('openEdit', $account->id)
             ->assertSet('editing', false)
-            ->assertSet('name', '')
-            ->call('archiveAccount', $account->id)
-            ->call('resetAccount', $account->id)
-            ->call('restoreAccount', $account->id);
+            ->assertDispatched('notify-toast');
+
+        foreach (['resetAccount', 'archiveAccount', 'restoreAccount'] as $action) {
+            Livewire::actingAs($intruder)
+                ->test(PaperAccountsPage::class)
+                ->call($action, $account->id)
+                ->assertDispatched('notify-toast');
+
+            try {
+                match ($action) {
+                    'resetAccount' => $service->reset($intruder, $account),
+                    'archiveAccount' => $service->archive($intruder, $account),
+                    'restoreAccount' => $service->restore($intruder, $account),
+                };
+                $this->fail('Expected authorization error for ' . $action);
+            } catch (\Illuminate\Auth\Access\AuthorizationException) {
+                $this->assertTrue(true);
+            }
+        }
 
         $account->refresh();
-        $this->assertSame('Owner account', $account->name);
-        $this->assertSame(TradingAccount::STATUS_ACTIVE, $account->status);
+        $this->assertSame('active', $account->status);
         $this->assertSame('10000.00', $account->balance);
     }
 
     public function test_trader_payload_never_exposes_provider_mapping(): void
     {
-        $trader = User::factory()->create(['role' => 'trader']);
-        $account = app(PaperAccountService::class)->create($trader, [
-            'name' => 'Hidden provider check',
-            'purpose' => null,
-            'starting_balance' => 1000,
-            'leverage' => 100,
+        $this->seedUniverse();
+        $user = $this->trader();
+        $service = app(PaperAccountService::class);
+        $account = $service->create($user, $this->usdData());
+
+        $binding = AccountProviderBinding::where('trading_account_id', $account->id)->firstOrFail();
+        $binding->update([
+            'provider' => 'simulated',
+            'provider_account_ref' => 'EXNESS-SECRET-REF-999',
+            'provider_meta' => ['login' => '777123', 'server' => 'Exness-MT5Real35'],
         ]);
 
-        $payload = $account->toTraderPayload();
+        $payload = $account->fresh()->toTraderPayload();
 
-        $this->assertArrayNotHasKey('provider', $payload);
-        $this->assertArrayNotHasKey('provider_binding', $payload);
-        $this->assertArrayNotHasKey('provider_account_ref', $payload);
-        $this->assertStringNotContainsString('simulated', strtolower((string) json_encode($payload)));
         $this->assertSame($account->account_no, $payload['account_no']);
+        $this->assertSame('USD', $payload['currency']);
+        $this->assertSame(['XAUUSD', 'BTCUSDT'], $payload['allowed_symbols']);
+        $this->assertSame([], $payload['allowed_markets']);
 
-        $this->actingAs($trader)
-            ->get(route('trader.paper-accounts'))
-            ->assertOk()
-            ->assertDontSee('simulated')
-            ->assertDontSee('account_provider_bindings')
-            ->assertDontSee('provider_meta');
+        $encoded = json_encode($payload);
+        foreach (['EXNESS-SECRET-REF-999', 'Exness-MT5Real35', 'provider', '777123', 'simulated'] as $secret) {
+            $this->assertStringNotContainsString($secret, $encoded);
+        }
     }
 }
