@@ -54,6 +54,12 @@
                 'icon' => 'chart',
                 'accent' => 'emerald',
             ],
+            [
+                'label' => 'Paper Accounts',
+                'route_suffix' => 'paper-accounts',
+                'icon' => 'banknotes',
+                'accent' => 'amethyst',
+            ],
         ],
     ];
 @endphp
@@ -84,6 +90,9 @@
                                     @break
                                 @case('chart')
                                     <x-heroicon-o-chart-bar class="h-4.5 w-4.5 shrink-0 transition-colors {{ $isParentActive ? $accent['icon_active'] : $accent['icon_inactive'] }}" />
+                                    @break
+                                @case('banknotes')
+                                    <x-heroicon-o-banknotes class="h-4.5 w-4.5 shrink-0 transition-colors {{ $isParentActive ? $accent['icon_active'] : $accent['icon_inactive'] }}" />
                                     @break
                                 @case('users')
                                     <x-heroicon-o-users class="h-4.5 w-4.5 shrink-0 transition-colors {{ $isParentActive ? $accent['icon_active'] : $accent['icon_inactive'] }}" />

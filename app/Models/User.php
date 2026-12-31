@@ -211,6 +211,11 @@ class User extends Authenticatable
         return $this->hasMany(ChartDrawing::class);
     }
 
+    public function tradingAccounts(): HasMany
+    {
+        return $this->hasMany(TradingAccount::class);
+    }
+
     public function aiConversations(): HasMany
     {
         return $this->hasMany(AiConversation::class);
