@@ -140,6 +140,7 @@ export class FastEntryDeck {
         this.account = this.accounts.find((item) => item.account_no === this.accountNo) || null;
 
         this.snapshot = null;
+        this.policy = {};
         this.instrument = null;
         this.symbolCode = null;
         this.lastChartCode = undefined;
@@ -213,6 +214,7 @@ export class FastEntryDeck {
             qty: this.el.querySelector('[data-deck-qty]'),
             qtySteps: Array.from(this.el.querySelectorAll('[data-deck-qty-step]')),
             qtyMeta: this.el.querySelector('[data-deck-qty-meta]'),
+            policyLine: this.el.querySelector('[data-deck-policy]'),
             slRow: this.el.querySelector('[data-deck-prot="sl"]'),
             tpRow: this.el.querySelector('[data-deck-prot="tp"]'),
             slToggle: this.el.querySelector('[data-deck-sl-toggle]'),
@@ -788,6 +790,7 @@ export class FastEntryDeck {
         this.accountNo = next.account_no;
         this.account = next;
         this.snapshot = null;
+        this.policy = {};
         this.saveStorage({ account: this.accountNo });
         this.clearNotice();
         this.poll();
@@ -955,6 +958,13 @@ export class FastEntryDeck {
         return Number.isFinite(tick) && tick > 0 ? tick * 10 : 0.01;
     }
 
+    effectiveLotMax() {
+        const instMax = Number(this.instrument?.lot_max) || 200;
+        const cap = Number(this.policy?.max_lot_per_order);
+
+        return Number.isFinite(cap) && cap > 0 ? Math.min(instMax, cap) : instMax;
+    }
+
     normalizeQty(value) {
         const inst = this.instrument;
 
@@ -964,7 +974,7 @@ export class FastEntryDeck {
 
         const step = Number(inst.lot_step) || 0.01;
         const min = Number(inst.lot_min) || step;
-        const max = Number(inst.lot_max) || 200;
+        const max = this.effectiveLotMax();
         let n = Number(String(value ?? '').replace(',', '.'));
 
         if (!Number.isFinite(n) || n <= 0) {
@@ -1458,8 +1468,16 @@ export class FastEntryDeck {
     }
 
     applyProtectionState() {
+        const requireSl = !!(this.policy?.require_stop_loss && this.instrument);
+
+        if (requireSl && !this.slOn) {
+            this.slOn = true;
+        }
+
         if (this.els.slToggle) {
             this.els.slToggle.checked = this.slOn;
+            this.els.slToggle.disabled = requireSl;
+            this.els.slToggle.title = requireSl ? 'Risk policy: Stop Loss mandatory hai' : '';
         }
 
         if (this.els.tpToggle) {
@@ -1623,6 +1641,7 @@ export class FastEntryDeck {
             this.els.rrChip.className = 'chart-deck__rr-chip is-warn';
             this.els.rrChip.dataset.state = 'no-sl';
             this.els.riskValue.textContent = qty ? `Qty ${formatQtyShort(qty)} lots` : '';
+            this.els.riskValue.classList.remove('is-policy-warn');
 
             return;
         }
@@ -1650,11 +1669,27 @@ export class FastEntryDeck {
         this.els.rrChip.className = `chart-deck__rr-chip ${tone}`.trim();
 
         if (qty) {
-            this.els.riskValue.textContent = rewardAmount !== null
+            let riskText = rewardAmount !== null
                 ? `Risk ≈ ${formatMoney(riskAmount, symbol)} · Reward ≈ ${formatMoney(rewardAmount, symbol)}`
                 : `Risk ≈ ${formatMoney(riskAmount, symbol)}`;
+            const riskCapPct = Number(this.policy?.max_risk_per_trade_pct);
+            const balance = Number(this.snapshot?.balance || 0);
+            let policyOver = false;
+
+            if (Number.isFinite(riskCapPct) && riskCapPct > 0 && balance > 0) {
+                const riskPct = riskAmount / balance * 100;
+
+                if (riskPct > riskCapPct + 1e-9) {
+                    policyOver = true;
+                    riskText = `⚠ Risk ${riskPct.toFixed(2)}% > cap ${formatQtyShort(riskCapPct)}% · ${riskText}`;
+                }
+            }
+
+            this.els.riskValue.textContent = riskText;
+            this.els.riskValue.classList.toggle('is-policy-warn', policyOver);
         } else {
             this.els.riskValue.textContent = '';
+            this.els.riskValue.classList.remove('is-policy-warn');
         }
     }
 
@@ -1696,6 +1731,7 @@ export class FastEntryDeck {
         }
 
         this.renderStats(this.snapshot);
+        this.renderPolicy(this.snapshot);
         this.renderPendingOrders(this.snapshot);
         this.renderPositions(this.snapshot);
         this.renderActions(this.snapshot);
@@ -1799,12 +1835,64 @@ export class FastEntryDeck {
         });
 
         if (this.els.qtyMeta) {
-            this.els.qtyMeta.textContent = inst
-                ? `Step ${formatQtyShort(inst.lot_step)} · Min ${formatQtyShort(inst.lot_min)} · Max ${formatQtyShort(inst.lot_max)}`
-                : 'Lot specs instrument load hone par aayenge';
+            if (inst) {
+                const cap = Number(this.policy?.max_lot_per_order);
+                const capActive = Number.isFinite(cap) && cap > 0 && cap < (Number(inst.lot_max) || 200);
+                this.els.qtyMeta.textContent = `Step ${formatQtyShort(inst.lot_step)} · Min ${formatQtyShort(inst.lot_min)} · Max ${formatQtyShort(this.effectiveLotMax())}${capActive ? ' (policy)' : ''}`;
+            } else {
+                this.els.qtyMeta.textContent = 'Lot specs instrument load hone par aayenge';
+            }
         }
 
         this.applyOrderTypeState();
+    }
+
+    renderPolicy(snapshot) {
+        const policy = snapshot?.policy && typeof snapshot.policy === 'object' ? snapshot.policy : {};
+        this.policy = policy;
+
+        // Mandatory SL policy cannot be switched off from the deck.
+        if (policy.require_stop_loss && !this.slOn) {
+            this.slOn = true;
+        }
+
+        const line = this.els.policyLine;
+
+        if (line) {
+            const parts = [];
+
+            if (policy.require_stop_loss) {
+                parts.push('SL required');
+            }
+
+            if (Number(policy.max_lot_per_order) > 0) {
+                parts.push(`Lot ≤ ${formatQtyShort(policy.max_lot_per_order)}`);
+            }
+
+            if (Number(policy.max_risk_per_trade_pct) > 0) {
+                parts.push(`Risk ≤ ${formatQtyShort(policy.max_risk_per_trade_pct)}%`);
+            }
+
+            if (Number(policy.max_margin_usage_pct) > 0) {
+                parts.push(`Margin ≤ ${formatQtyShort(policy.max_margin_usage_pct)}%`);
+            }
+
+            const open = Number(snapshot?.open_positions ?? 0);
+            const pending = Number(snapshot?.pending_orders ?? 0);
+            const maxOpen = Number(policy.max_positions_per_account);
+            const maxPending = Number(policy.max_pending_orders_per_account);
+
+            parts.push(`Open ${open}/${Number.isFinite(maxOpen) && maxOpen > 0 ? maxOpen : '—'}`);
+            parts.push(`Pending ${pending}/${Number.isFinite(maxPending) && maxPending > 0 ? maxPending : '—'}`);
+
+            const text = `Policy · ${parts.join(' · ')}`;
+            line.textContent = text;
+            line.title = text;
+            line.hidden = false;
+        }
+
+        this.applyProtectionState();
+        this.updateRr();
     }
 
     renderPendingOrders(snapshot) {

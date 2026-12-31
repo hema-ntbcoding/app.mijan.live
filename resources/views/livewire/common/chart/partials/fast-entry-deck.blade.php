@@ -110,6 +110,9 @@
                 <button type="button" class="chart-deck__step" data-deck-qty-step="1" aria-label="Increase quantity">+</button>
             </div>
 
+            {{-- Effective risk policy + remaining capacity (admin-authoritative, read-only for trader) --}}
+            <div class="chart-deck__policy" data-deck-policy hidden></div>
+
             {{-- SL / TP brackets --}}
             <div class="chart-deck__protection">
                 <div class="chart-deck__prot chart-deck__prot--sl" data-deck-prot="sl">

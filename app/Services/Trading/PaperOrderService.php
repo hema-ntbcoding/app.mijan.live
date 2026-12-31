@@ -26,6 +26,7 @@ class PaperOrderService
         private InstrumentSpecService $specs,
         private PaperTradingMath $math,
         private PaperAccountSnapshot $snapshot,
+        private RiskPolicyService $risk,
     ) {}
 
     /**
@@ -85,6 +86,8 @@ class PaperOrderService
         if ($qty < $spec['lot_min'] - 1e-9 || $qty > $spec['lot_max'] + 1e-9) {
             $this->reject($account, $symbol, 'qty', 'Qty '.$this->trimNumber($spec['lot_min']).' se '.$this->trimNumber($spec['lot_max']).' ke beech honi chahiye.', $user, ['qty' => $qty]);
         }
+
+        $this->enforceLotPolicy($account, $symbol, $qty, $user);
 
         $clientOrderId = trim((string) ($data['client_order_id'] ?? ''));
 
@@ -161,15 +164,8 @@ class PaperOrderService
             }
         }
 
-        $openCount = PaperPosition::query()
-            ->where('trading_account_id', $account->id)
-            ->where('symbol_id', $symbol->id)
-            ->where('status', PaperPosition::STATUS_OPEN)
-            ->count();
-
-        if ($openCount >= $spec['max_positions']) {
-            $this->reject($account, $symbol, 'symbol', "Is symbol par maximum {$spec['max_positions']} open positions allowed hain — pehle kuch close karo.", $user, ['open_positions' => $openCount]);
-        }
+        $policy = $this->policyFor($account);
+        $this->enforceEntryPolicy($account, $symbol, $qty, $entry, $sl, $spec, $policy, $user);
 
         $rate = $this->math->quoteToAccountRate($symbol, $account, $entry);
         $margin = $this->math->marginFor($qty, $spec['contract_size'], $entry, (int) $account->leverage, $rate);
@@ -180,6 +176,8 @@ class PaperOrderService
         if ($margin > $free + 0.00001) {
             $this->reject($account, $symbol, 'margin', 'Free margin kam hai — is order ke liye '.number_format($margin, 2).' '.$account->currency.' chahiye, available '.number_format(max($free, 0), 2).' '.$account->currency.'.', $user, ['required' => $margin, 'free' => $free]);
         }
+
+        $this->enforceMarginPolicy($account, $symbol, $margin, $snapshot, $policy, $user);
 
         $spread = round($ask - $bid, 8);
 
@@ -331,6 +329,8 @@ class PaperOrderService
             $this->reject($account, $symbol, 'qty', 'Qty '.$this->trimNumber($spec['lot_min']).' se '.$this->trimNumber($spec['lot_max']).' ke beech honi chahiye.', $user, ['qty' => $qty]);
         }
 
+        $this->enforceLotPolicy($account, $symbol, $qty, $user);
+
         $clientOrderId = trim((string) ($data['client_order_id'] ?? ''));
 
         if ($clientOrderId !== '') {
@@ -445,6 +445,9 @@ class PaperOrderService
             }
         }
 
+        $policy = $this->policyFor($account);
+        $this->enforceEntryPolicy($account, $symbol, $qty, $entry, $sl, $spec, $policy, $user);
+
         $openCount = PaperPosition::query()
             ->where('trading_account_id', $account->id)
             ->where('symbol_id', $symbol->id)
@@ -457,11 +460,13 @@ class PaperOrderService
             ->whereIn('status', [PaperOrder::STATUS_PENDING, PaperOrder::STATUS_TRIGGERED])
             ->count();
 
-        if ($openCount + $pendingSymbolCount >= $spec['max_positions']) {
-            $this->reject($account, $symbol, 'symbol', "Is symbol par open + pending limit ({$spec['max_positions']}) full hai — pehle kuch close ya cancel karo.", $user, ['open_positions' => $openCount, 'pending_orders' => $pendingSymbolCount]);
+        $maxPositions = $this->risk->maxPositionsForSymbol($spec, $policy);
+
+        if ($openCount + $pendingSymbolCount >= $maxPositions) {
+            $this->reject($account, $symbol, 'symbol', "Is symbol par open + pending limit ({$maxPositions}) full hai — pehle kuch close ya cancel karo.", $user, ['open_positions' => $openCount, 'pending_orders' => $pendingSymbolCount]);
         }
 
-        $maxPendingSymbol = max(1, (int) config('paper.max_pending_orders_per_symbol', 50));
+        $maxPendingSymbol = max(1, (int) ($policy['max_pending_orders_per_symbol'] ?? 50));
 
         if ($pendingSymbolCount >= $maxPendingSymbol) {
             $this->reject($account, $symbol, 'symbol', "Is symbol par maximum {$maxPendingSymbol} pending orders allowed hain.", $user, ['pending_orders' => $pendingSymbolCount]);
@@ -472,20 +477,34 @@ class PaperOrderService
             ->whereIn('status', [PaperOrder::STATUS_PENDING, PaperOrder::STATUS_TRIGGERED])
             ->count();
 
-        $maxPendingAccount = max(1, (int) config('paper.max_pending_orders_per_account', 200));
+        $maxPendingAccount = max(1, (int) ($policy['max_pending_orders_per_account'] ?? 200));
 
         if ($pendingAccountCount >= $maxPendingAccount) {
             $this->reject($account, null, 'account', "Account par maximum {$maxPendingAccount} pending orders allowed hain.", $user, ['pending_orders' => $pendingAccountCount]);
         }
 
+        $openAccountCount = PaperPosition::query()
+            ->where('trading_account_id', $account->id)
+            ->where('status', PaperPosition::STATUS_OPEN)
+            ->count();
+
+        $maxPositionsAccount = max(1, (int) ($policy['max_positions_per_account'] ?? 2000));
+
+        if ($openAccountCount >= $maxPositionsAccount) {
+            $this->reject($account, null, 'account', "Account par maximum {$maxPositionsAccount} open positions allowed hain (risk policy).", $user, ['open_positions' => $openAccountCount]);
+        }
+
         // Pending orders don't reserve margin yet; capacity is checked here and again at fill time.
         $rate = $this->math->quoteToAccountRate($symbol, $account, $entry);
         $margin = $this->math->marginFor($qty, $spec['contract_size'], $entry, (int) $account->leverage, $rate);
-        $free = (float) $this->snapshot->for($account)['free_margin'];
+        $snapshot = $this->snapshot->for($account);
+        $free = (float) $snapshot['free_margin'];
 
         if ($margin > $free + 0.00001) {
             $this->reject($account, $symbol, 'margin', 'Free margin kam hai — is order ke liye '.number_format($margin, 2).' '.$account->currency.' chahiye, available '.number_format(max($free, 0), 2).' '.$account->currency.'.', $user, ['required' => $margin, 'free' => $free]);
         }
+
+        $this->enforceMarginPolicy($account, $symbol, $margin, $snapshot, $policy, $user);
 
         $spread = round($ask - $bid, 8);
 
@@ -652,18 +671,6 @@ class PaperOrderService
                 return 'cancelled';
             }
 
-            $openCount = PaperPosition::query()
-                ->where('trading_account_id', $account->id)
-                ->where('symbol_id', $symbol->id)
-                ->where('status', PaperPosition::STATUS_OPEN)
-                ->count();
-
-            if ($openCount >= $spec['max_positions']) {
-                $this->cancelWorkingOrder($fresh, null, 'max_positions', ['symbol' => $symbol->code, 'open_positions' => $openCount]);
-
-                return 'cancelled';
-            }
-
             $entry = $this->specs->quantizePrice($fillPrice ?? (float) $fresh->price, $spec);
             $qty = (float) $fresh->qty;
             $sl = $fresh->sl_price !== null ? (float) $fresh->sl_price : null;
@@ -675,9 +682,22 @@ class PaperOrderService
                 return 'cancelled';
             }
 
+            // Re-check the effective risk policy at trigger time — admin caps may have changed
+            // or the account state (open positions / margin usage) may have moved since placement.
+            $policy = $this->policyFor($account);
+
+            $reason = $this->policyBlockReason($account, $symbol, $qty, $entry, $sl, $spec, $policy);
+
+            if ($reason !== null) {
+                $this->cancelWorkingOrder($fresh, null, $reason, ['symbol' => $symbol->code]);
+
+                return 'cancelled';
+            }
+
             $rate = $this->math->quoteToAccountRate($symbol, $account, $entry);
             $margin = $this->math->marginFor($qty, $spec['contract_size'], $entry, (int) $account->leverage, $rate);
-            $free = (float) $this->snapshot->for($account)['free_margin'];
+            $snapshot = $this->snapshot->for($account);
+            $free = (float) $snapshot['free_margin'];
 
             if ($margin > $free + 0.00001) {
                 $this->cancelWorkingOrder($fresh, null, 'insufficient_margin', [
@@ -685,6 +705,16 @@ class PaperOrderService
                     'required' => $margin,
                     'free' => $free,
                 ]);
+
+                return 'cancelled';
+            }
+
+            $marginCap = $policy['max_margin_usage_pct'] ?? null;
+            $equity = (float) ($snapshot['equity'] ?? 0);
+            $usedMargin = (float) ($snapshot['margin_used'] ?? 0);
+
+            if ($marginCap !== null && (float) $marginCap > 0 && $equity > 0 && (($usedMargin + $margin) / $equity * 100) > (float) $marginCap + 1e-9) {
+                $this->cancelWorkingOrder($fresh, null, 'risk_margin_usage', ['symbol' => $symbol->code, 'margin_cap_pct' => (float) $marginCap]);
 
                 return 'cancelled';
             }
@@ -964,6 +994,17 @@ class PaperOrderService
             }
         }
 
+        $policy = $this->policyFor($account);
+        $slTouched = array_key_exists('sl_price', $data);
+
+        if (($policy['require_stop_loss'] ?? false) && $slTouched && $newSl === null) {
+            $this->reject($account, $symbol, 'sl_price', 'Risk policy: is account par Stop Loss mandatory hai — SL remove nahi kar sakte.', $user);
+        }
+
+        if ($slTouched && $newSl !== null) {
+            $this->enforceRiskPolicy($account, $symbol, (float) $position->qty, $current, $newSl, $spec, $policy, $user, 'sl_price');
+        }
+
         $oldSl = $position->sl_price !== null ? (float) $position->sl_price : null;
         $oldTp = $position->tp_price !== null ? (float) $position->tp_price : null;
 
@@ -1109,6 +1150,201 @@ class PaperOrderService
 
             return $position->fresh(['symbol', 'account']);
         });
+    }
+
+    /**
+     * @return array<string, int|float|bool|null>
+     */
+    protected function policyFor(TradingAccount $account): array
+    {
+        $user = $account->relationLoaded('user') ? $account->user : User::query()->find($account->user_id);
+
+        return $user ? $this->risk->effectiveFor($user) : $this->risk->defaults();
+    }
+
+    /**
+     * @throws ValidationException
+     */
+    protected function enforceLotPolicy(TradingAccount $account, Symbol $symbol, float $qty, User $user): void
+    {
+        $cap = $this->policyFor($account)['max_lot_per_order'] ?? null;
+
+        if ($cap !== null && (float) $cap > 0 && $qty > (float) $cap + 1e-9) {
+            $this->reject($account, $symbol, 'qty', 'Risk policy: ek order me maximum '.$this->trimNumber((float) $cap).' lots allowed hain.', $user, ['qty' => $qty, 'max_lot_per_order' => (float) $cap]);
+        }
+    }
+
+    /**
+     * Policy checks shared by market and pending entries: mandatory SL, max risk %,
+     * per-symbol and per-account open position caps.
+     *
+     * @param  array<string, mixed>  $spec
+     * @param  array<string, mixed>  $policy
+     *
+     * @throws ValidationException
+     */
+    protected function enforceEntryPolicy(TradingAccount $account, Symbol $symbol, float $qty, float $entry, ?float $sl, array $spec, array $policy, User $user): void
+    {
+        if (($policy['require_stop_loss'] ?? false) && $sl === null) {
+            $this->reject($account, $symbol, 'sl_price', 'Risk policy: is account par Stop Loss mandatory hai — SL attach karke order bhejo.', $user);
+        }
+
+        $this->enforceRiskPolicy($account, $symbol, $qty, $entry, $sl, $spec, $policy, $user, 'risk');
+
+        $openCount = PaperPosition::query()
+            ->where('trading_account_id', $account->id)
+            ->where('symbol_id', $symbol->id)
+            ->where('status', PaperPosition::STATUS_OPEN)
+            ->count();
+
+        $maxPositions = $this->risk->maxPositionsForSymbol($spec, $policy);
+
+        if ($openCount >= $maxPositions) {
+            $this->reject($account, $symbol, 'symbol', "Is symbol par maximum {$maxPositions} open positions allowed hain — pehle kuch close karo.", $user, ['open_positions' => $openCount]);
+        }
+
+        $openAccountCount = PaperPosition::query()
+            ->where('trading_account_id', $account->id)
+            ->where('status', PaperPosition::STATUS_OPEN)
+            ->count();
+
+        $maxAccount = max(1, (int) ($policy['max_positions_per_account'] ?? 2000));
+
+        if ($openAccountCount >= $maxAccount) {
+            $this->reject($account, null, 'account', "Account par maximum {$maxAccount} open positions allowed hain (risk policy) — pehle kuch close karo.", $user, ['open_positions' => $openAccountCount]);
+        }
+    }
+
+    /**
+     * Max risk per trade = |entry - SL| × qty × contract size × quote→account rate, as % of balance.
+     *
+     * @param  array<string, mixed>  $spec
+     * @param  array<string, mixed>  $policy
+     *
+     * @throws ValidationException
+     */
+    protected function enforceRiskPolicy(TradingAccount $account, Symbol $symbol, float $qty, float $entry, ?float $sl, array $spec, array $policy, User $user, string $field): void
+    {
+        $cap = $policy['max_risk_per_trade_pct'] ?? null;
+
+        if ($cap === null || (float) $cap <= 0 || $sl === null) {
+            return;
+        }
+
+        $distance = abs($entry - $sl);
+
+        if ($distance <= 0) {
+            return;
+        }
+
+        $rate = $this->math->quoteToAccountRate($symbol, $account, $entry);
+        $risk = $distance * $qty * (float) $spec['contract_size'] * $rate;
+        $balance = (float) $account->balance;
+
+        if ($balance <= 0) {
+            return;
+        }
+
+        $pct = $risk / $balance * 100;
+
+        if ($pct > (float) $cap + 1e-9) {
+            $this->reject(
+                $account,
+                $symbol,
+                $field,
+                'Risk policy: is order ka risk '.number_format($risk, 2).' '.$account->currency.' ('.number_format($pct, 2).'% of balance) hai — max allowed '.$this->trimNumber((float) $cap).'% — qty kam karo ya SL paas rakho.',
+                $user,
+                ['risk_amount' => round($risk, 2), 'risk_pct' => round($pct, 3), 'cap_pct' => (float) $cap]
+            );
+        }
+    }
+
+    /**
+     * @param  array<string, mixed>  $snapshot
+     * @param  array<string, mixed>  $policy
+     *
+     * @throws ValidationException
+     */
+    protected function enforceMarginPolicy(TradingAccount $account, Symbol $symbol, float $margin, array $snapshot, array $policy, User $user): void
+    {
+        $cap = $policy['max_margin_usage_pct'] ?? null;
+
+        if ($cap === null || (float) $cap <= 0) {
+            return;
+        }
+
+        $equity = (float) ($snapshot['equity'] ?? 0);
+        $used = (float) ($snapshot['margin_used'] ?? 0);
+
+        if ($equity <= 0) {
+            return;
+        }
+
+        $projected = ($used + $margin) / $equity * 100;
+
+        if ($projected > (float) $cap + 1e-9) {
+            $this->reject(
+                $account,
+                $symbol,
+                'margin',
+                'Risk policy: margin usage '.number_format($projected, 2).'% ho jayegi — max allowed '.$this->trimNumber((float) $cap).'% — qty kam karo.',
+                $user,
+                ['projected_margin_pct' => round($projected, 2), 'cap_pct' => (float) $cap]
+            );
+        }
+    }
+
+    /**
+     * Non-validation policy check used at pending trigger time (returns cancel reason or null).
+     *
+     * @param  array<string, mixed>  $spec
+     * @param  array<string, mixed>  $policy
+     */
+    protected function policyBlockReason(TradingAccount $account, Symbol $symbol, float $qty, float $entry, ?float $sl, array $spec, array $policy): ?string
+    {
+        if (($policy['require_stop_loss'] ?? false) && $sl === null) {
+            return 'risk_stop_loss_required';
+        }
+
+        $lotCap = $policy['max_lot_per_order'] ?? null;
+
+        if ($lotCap !== null && (float) $lotCap > 0 && $qty > (float) $lotCap + 1e-9) {
+            return 'risk_max_lot';
+        }
+
+        $riskCap = $policy['max_risk_per_trade_pct'] ?? null;
+
+        if ($riskCap !== null && (float) $riskCap > 0 && $sl !== null) {
+            $distance = abs($entry - $sl);
+            $rate = $this->math->quoteToAccountRate($symbol, $account, $entry);
+            $risk = $distance * $qty * (float) $spec['contract_size'] * $rate;
+            $balance = (float) $account->balance;
+
+            if ($balance > 0 && ($risk / $balance * 100) > (float) $riskCap + 1e-9) {
+                return 'risk_max_risk';
+            }
+        }
+
+        $openCount = PaperPosition::query()
+            ->where('trading_account_id', $account->id)
+            ->where('symbol_id', $symbol->id)
+            ->where('status', PaperPosition::STATUS_OPEN)
+            ->count();
+
+        if ($openCount >= $this->risk->maxPositionsForSymbol($spec, $policy)) {
+            return 'max_positions';
+        }
+
+        $openAccountCount = PaperPosition::query()
+            ->where('trading_account_id', $account->id)
+            ->where('status', PaperPosition::STATUS_OPEN)
+            ->count();
+
+        if ($openAccountCount >= max(1, (int) ($policy['max_positions_per_account'] ?? 2000))) {
+            return 'max_positions_account';
+        }
+
+        return null;
     }
 
     /**

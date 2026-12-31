@@ -77,6 +77,15 @@ return [
     'max_pending_orders_per_symbol' => 50,
     'max_pending_orders_per_account' => 200,
 
+    // Platform-wide default risk policy (admin overrides live in risk_policies; traders can only tighten).
+    'risk' => [
+        'max_positions_per_account' => 2000,
+        'max_lot_per_order' => null,        // null = instrument lot_max only
+        'max_risk_per_trade_pct' => null,   // null = disabled, e.g. 2.0 = max 2% of balance risk per entry
+        'max_margin_usage_pct' => null,     // null = disabled, e.g. 80 = max 80% equity as margin
+        'require_stop_loss' => false,
+    ],
+
     // Stop-out: equity / margin_used ratio (0.5 = 50% margin level) triggers auto-close.
     'stop_out_margin_level' => 0.5,
 

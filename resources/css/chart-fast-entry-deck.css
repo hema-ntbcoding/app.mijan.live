@@ -1616,6 +1616,36 @@
     box-shadow: 0 0 0 2px #fff, 0 0 0 4px var(--line-color);
 }
 
+/* ---------- Risk policy strip + policy warning ---------- */
+.chart-deck__policy {
+    flex: 0 0 auto;
+    padding: 3px 7px;
+    border-radius: 7px;
+    border: 1px dashed var(--deck-line);
+    background: var(--deck-surface);
+    color: var(--deck-text-soft);
+    font-size: 7.5px;
+    font-weight: 800;
+    letter-spacing: 0.02em;
+    font-variant-numeric: tabular-nums;
+    line-height: 1.4;
+    text-align: center;
+    white-space: normal;
+}
+
+.chart-deck__policy[hidden] {
+    display: none !important;
+}
+
+.chart-deck__rr-risk.is-policy-warn {
+    color: var(--deck-bad);
+    font-weight: 900;
+}
+
+.chart-deck__prot-toggle input:disabled + .chart-deck__prot-pill {
+    cursor: not-allowed;
+}
+
 /* ---------- SL / TP thumbwheel bank ---------- */
 .chart-deck__wheels {
     display: grid;

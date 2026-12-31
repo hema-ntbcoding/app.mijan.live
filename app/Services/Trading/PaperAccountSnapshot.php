@@ -14,7 +14,10 @@ use Illuminate\Support\Collection;
  */
 class PaperAccountSnapshot
 {
-    public function __construct(private PaperTradingMath $math) {}
+    public function __construct(
+        private PaperTradingMath $math,
+        private RiskPolicyService $risk,
+    ) {}
 
     /**
      * @return array<string, mixed>
@@ -82,7 +85,18 @@ class PaperAccountSnapshot
             'pending_orders' => $pendingOrders->count(),
             'positions' => $rows,
             'orders' => $pendingOrders->map(fn (PaperOrder $order) => $this->pendingOrderRow($order))->all(),
+            'policy' => $this->risk->forDisplay($this->effectivePolicy($account)),
         ];
+    }
+
+    /**
+     * @return array<string, int|float|bool|null>
+     */
+    protected function effectivePolicy(TradingAccount $account): array
+    {
+        $user = $account->relationLoaded('user') ? $account->user : $account->user()->first();
+
+        return $user ? $this->risk->effectiveFor($user) : $this->risk->defaults();
     }
 
     /**
