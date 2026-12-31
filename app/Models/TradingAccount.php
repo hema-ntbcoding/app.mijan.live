@@ -4,6 +4,7 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
 
 class TradingAccount extends Model
@@ -152,11 +153,36 @@ class TradingAccount extends Model
 
     /**
      * A paper account is flat while it has no open positions or pending orders.
-     * Position/order tables arrive with the paper order engine — until then every account is flat.
      */
     public function isFlat(): bool
     {
-        return true;
+        return ! $this->positions()->where('status', PaperPosition::STATUS_OPEN)->exists()
+            && ! $this->orders()->whereIn('status', [PaperOrder::STATUS_PENDING, PaperOrder::STATUS_TRIGGERED])->exists();
+    }
+
+    public function orders(): HasMany
+    {
+        return $this->hasMany(PaperOrder::class);
+    }
+
+    public function positions(): HasMany
+    {
+        return $this->hasMany(PaperPosition::class);
+    }
+
+    public function fills(): HasMany
+    {
+        return $this->hasMany(PaperFill::class);
+    }
+
+    public function ledgerEntries(): HasMany
+    {
+        return $this->hasMany(PaperLedgerEntry::class);
+    }
+
+    public function tradeEvents(): HasMany
+    {
+        return $this->hasMany(TradeEvent::class);
     }
 
     /**
