@@ -31,7 +31,7 @@
             try {
                 var saved = localStorage.getItem('mijan:chart:draw-dock');
                 var compact = window.matchMedia && window.matchMedia('(max-width: 900px)').matches;
-                if (saved === '0' || (saved === null && compact)) {
+                if (compact && (saved === '0' || saved === null)) {
                     document.documentElement.setAttribute('data-draw-dock-collapsed', '1');
                 } else {
                     document.documentElement.removeAttribute('data-draw-dock-collapsed');

@@ -65,6 +65,23 @@ class ChartPageTest extends TestCase
         $this->assertStringContainsString("toggleAttribute('data-draw-dock-collapsed', !open)", $js);
     }
 
+    public function test_desktop_drawing_dock_is_fixed_full_height_while_mobile_keeps_minimize(): void
+    {
+        $css = str_replace("\r\n", "\n", file_get_contents(resource_path('css/chart.css')));
+        $this->assertStringContainsString('@media (min-width: 901px)', $css);
+        $this->assertStringContainsString("html[data-draw-dock-collapsed] .chart-workspace .chart-draw-dock", $css);
+        $this->assertStringContainsString("height: 100%;\n        max-height: none;\n        transform: none !important;", $css);
+        $this->assertStringContainsString(".chart-workspace .chart-draw-dock .chart-dock-toggle {\n        display: none !important;", $css);
+
+        $js = file_get_contents(resource_path('js/chart/workspace.js'));
+        $this->assertStringContainsString('handleDrawDockViewportChange(compact)', $js);
+        $this->assertStringContainsString("this.drawDockCompactQuery?.addEventListener?.('change', this.onDrawDockViewportChange);", $js);
+        $this->assertStringContainsString("if (!this.drawDockCompact) {\n            this.drawDockOpen = true;\n            this.applyDrawDock();", $js);
+
+        $engine = file_get_contents(resource_path('views/layouts/engine.blade.php'));
+        $this->assertStringContainsString("compact && (saved === '0' || saved === null)", $engine);
+    }
+
     public function test_replay_availability_status_and_non_time_switch_are_wired(): void
     {
         $workspace = file_get_contents(resource_path('js/chart/workspace.js'));
@@ -896,8 +913,8 @@ class ChartPageTest extends TestCase
         $this->assertStringContainsString('positionTimezoneMenu()', $workspace);
         $this->assertStringContainsString('updateMascotAvoidance()', $workspace);
         $this->assertStringContainsString('this.timezone.chipLabel({ compact: this.isCompactToolbar() })', $workspace);
-        $this->assertStringContainsString("window.matchMedia?.('(max-width: 900px)').matches", $workspace);
-        $this->assertStringContainsString("saved === '0' || (saved === null && compact)", $engine);
+        $this->assertStringContainsString("window.matchMedia('(max-width: 900px)')", $workspace);
+        $this->assertStringContainsString("compact && (saved === '0' || saved === null)", $engine);
         $this->assertStringContainsString("matchMedia('(max-width: 900px)')", $engine);
         $this->assertStringContainsString('selectionShortLabel()', $timeframePicker);
         $this->assertStringContainsString('[data-chart-timeframe-short]', $timeframePicker);

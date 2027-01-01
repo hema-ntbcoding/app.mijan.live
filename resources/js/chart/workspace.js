@@ -411,6 +411,9 @@ export class ChartWorkspace {
         this.drawDockExpandIcon = root.querySelector('[data-chart-dock-expand-icon]');
         this.drawDockHintEl = root.querySelector('[data-chart-dock-scrollhint]');
         this.dockResizeObserver = null;
+        this.drawDockCompactQuery = window.matchMedia ? window.matchMedia('(max-width: 900px)') : null;
+        this.drawDockCompact = this.drawDockCompactQuery ? this.drawDockCompactQuery.matches : false;
+        this.onDrawDockViewportChange = null;
         this.drawDockOpen = true;
         this.drawToastTimer = null;
         this.engine = null;
@@ -435,17 +438,14 @@ export class ChartWorkspace {
         this.onDrawingsPopupClosed = null;
         this.onDrawingsListClick = null;
 
-        try {
-            const saved = window.localStorage.getItem(DRAW_DOCK_STORAGE_KEY);
-
-            if (saved === '0' || saved === '1') {
-                this.drawDockOpen = saved === '1';
-            } else if (window.matchMedia?.('(max-width: 900px)').matches) {
-                // Phones / tablets: an open vertical dock covers almost the whole plot height — start collapsed.
+        // Desktop: the draw dock is a fixed full-height rail and is always open.
+        // Phones / tablets: it stays a minimizable floating dock (saved state, default collapsed).
+        if (this.drawDockCompact) {
+            try {
+                this.drawDockOpen = window.localStorage.getItem(DRAW_DOCK_STORAGE_KEY) === '1';
+            } catch (error) {
                 this.drawDockOpen = false;
             }
-        } catch (error) {
-            // Storage unavailable — keep the desktop dock open by default.
         }
 
         try {
@@ -7864,6 +7864,8 @@ export class ChartWorkspace {
         this.quickEditDeleteBtn?.addEventListener('click', () => this.engine?.deleteSelected());
         this.scopeBtn?.addEventListener('click', () => this.engine.toggleScope());
         this.drawToggleBtn?.addEventListener('click', () => this.toggleDrawDock());
+        this.onDrawDockViewportChange = (event) => this.handleDrawDockViewportChange(event.matches);
+        this.drawDockCompactQuery?.addEventListener?.('change', this.onDrawDockViewportChange);
         this.drawDockScrollEl?.addEventListener('scroll', () => this.updateDrawDockScrollHint(), { passive: true });
         this.drawingsToggleBtn?.addEventListener('click', () => this.toggleDrawingsPopup());
 
@@ -7957,7 +7959,34 @@ export class ChartWorkspace {
         }
     }
 
+    handleDrawDockViewportChange(compact) {
+        this.drawDockCompact = !!compact;
+
+        if (this.drawDockCompact) {
+            try {
+                this.drawDockOpen = window.localStorage.getItem(DRAW_DOCK_STORAGE_KEY) === '1';
+            } catch (error) {
+                this.drawDockOpen = false;
+            }
+        } else {
+            this.drawDockOpen = true;
+        }
+
+        this.applyDrawDock();
+        window.requestAnimationFrame(() => {
+            this.updateDrawDockScrollHint();
+            this.clampFavoritesPosition();
+        });
+    }
+
     toggleDrawDock() {
+        if (!this.drawDockCompact) {
+            this.drawDockOpen = true;
+            this.applyDrawDock();
+
+            return;
+        }
+
         this.drawDockOpen = !this.drawDockOpen;
         this.applyDrawDock();
 
@@ -11971,6 +12000,10 @@ export class ChartWorkspace {
 
         this.dockResizeObserver?.disconnect();
         this.dockResizeObserver = null;
+        if (this.onDrawDockViewportChange) {
+            this.drawDockCompactQuery?.removeEventListener?.('change', this.onDrawDockViewportChange);
+            this.onDrawDockViewportChange = null;
+        }
         this.canvasResizeObserver?.disconnect();
         this.canvasResizeObserver = null;
         if (this.onTimezoneOutsideClick) {
