@@ -1,5 +1,5 @@
 {{-- Fast Entry Deck — floating keypad-style paper trading panel (draggable + resizable, position saved per device) --}}
-<div data-chart-fast-entry-deck class="chart-deck" hidden aria-label="Fast Entry Deck">
+<div data-chart-fast-entry-deck id="chart-fast-entry-deck" class="chart-deck" hidden aria-label="Fast Entry Deck">
     <div class="chart-deck__grip" data-deck-drag title="Drag to move · double-click to reset position & size">
         <span class="chart-deck__grip-dots" aria-hidden="true">
             <svg viewBox="0 0 10 16" fill="currentColor"><circle cx="2.5" cy="2.5" r="1.2"/><circle cx="7.5" cy="2.5" r="1.2"/><circle cx="2.5" cy="8" r="1.2"/><circle cx="7.5" cy="8" r="1.2"/><circle cx="2.5" cy="13.5" r="1.2"/><circle cx="7.5" cy="13.5" r="1.2"/></svg>

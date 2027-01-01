@@ -136,6 +136,7 @@ export class FastEntryDeck {
         this.pollMs = Math.max(700, Number(this.paper.pollMs || 1500));
 
         this.storage = this.loadStorage();
+        this.open = this.storage.open !== false;
         this.accountNo = this.pickAccount();
         this.account = this.accounts.find((item) => item.account_no === this.accountNo) || null;
 
@@ -187,6 +188,7 @@ export class FastEntryDeck {
         this.lineResizeObserver = null;
 
         this.els = {
+            toggle: this.root.querySelector('[data-chart-fast-entry-toggle]'),
             drag: this.el.querySelector('[data-deck-drag]'),
             resize: this.el.querySelector('[data-deck-resize]'),
             account: this.el.querySelector('[data-deck-account]'),
@@ -260,7 +262,8 @@ export class FastEntryDeck {
         this.els.sl = this.els.slInput;
         this.els.tp = this.els.tpInput;
 
-        this.el.hidden = false;
+        this.el.hidden = !this.open;
+        this.syncDeckToggle();
         this.applyAccountVisibility();
         this.renderAccounts();
         this.bindEvents();
@@ -300,6 +303,48 @@ export class FastEntryDeck {
         } catch {
             /* storage may be unavailable (private mode) — bounds stay session-only */
         }
+    }
+
+    toggleDeck() {
+        this.setDeckOpen(!this.open, true);
+    }
+
+    setDeckOpen(open, persist = true) {
+        const next = !!open;
+
+        if (next === this.open) {
+            return;
+        }
+
+        this.open = next;
+        this.el.hidden = !this.open;
+
+        if (this.open) {
+            this.applyBounds(this.bounds || this.storage);
+            this.el.classList.remove('is-revealing');
+            void this.el.offsetWidth;
+            this.el.classList.add('is-revealing');
+        }
+
+        if (persist) {
+            this.saveStorage({ open: this.open });
+        }
+
+        this.syncDeckToggle();
+    }
+
+    syncDeckToggle() {
+        const toggle = this.els.toggle;
+
+        if (!toggle) {
+            return;
+        }
+
+        const label = this.open ? 'Hide Fast Entry deck' : 'Show Fast Entry deck';
+        toggle.setAttribute('aria-pressed', this.open ? 'true' : 'false');
+        toggle.setAttribute('aria-label', label);
+        toggle.title = label;
+        toggle.classList.toggle('is-active', this.open);
     }
 
     pickAccount() {
@@ -369,6 +414,8 @@ export class FastEntryDeck {
             target.addEventListener(type, handler, options);
             this.listeners.push([target, type, handler, options]);
         };
+
+        on(this.els.toggle, 'click', () => this.toggleDeck());
 
         on(this.els.drag, 'pointerdown', (event) => this.startDrag(event));
         on(this.els.drag, 'dblclick', () => {
