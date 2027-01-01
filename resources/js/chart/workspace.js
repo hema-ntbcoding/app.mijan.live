@@ -2166,7 +2166,6 @@ export class ChartWorkspace {
 
         this.pauseReplay();
         this.stopReplayTimers();
-        this.setViewMode('auto');
         this.replayState.active = true;
         this.replayState.playing = false;
         this.replayState.atEnd = false;
@@ -3874,6 +3873,69 @@ export class ChartWorkspace {
 
         const to = this.candles.length - 1 + required;
         this.applyFollowRange({ from: to - span, to });
+    }
+
+    /**
+     * Replay step follow: Auto mode only. Shifts the current zoom window right by the exact
+     * number of newly revealed candles (1 bar per candle, same span/gap). Free mode or a
+     * scrolled-back view is left untouched — the new candle simply appears at its next slot.
+     */
+    followReplayAppend(previousLength) {
+        if (!this.chart || !this.autoScroll || this.scrolledBack) {
+            return;
+        }
+
+        const added = this.candles.length - previousLength;
+
+        if (added <= 0) {
+            return;
+        }
+
+        const timeScale = this.chart.timeScale();
+        const range = timeScale.getVisibleLogicalRange();
+
+        if (!range || !(range.to - range.from > 0)) {
+            this.focusRecent();
+
+            return;
+        }
+
+        const next = { from: range.from + added, to: range.to + added };
+        this.followRightBars = Math.max(0, next.to - (this.candles.length - 1));
+        this.applyFollowRange(next);
+    }
+
+    /**
+     * Free mode keeps the manual price scale, but a replay snapshot can sit at a very different
+     * historical price than the live chart. Fit the manual scale once to the loaded snapshot
+     * (visible candles), then lock it again so the user's Free-mode dragging still works.
+     */
+    fitFreePriceScaleToReplay() {
+        if (!this.chart || this.viewMode !== 'free') {
+            return;
+        }
+
+        const priceScale = this.chart.priceScale('right');
+
+        if (!priceScale || priceScale.options().autoScale !== false) {
+            return;
+        }
+
+        priceScale.applyOptions({ autoScale: true });
+        window.requestAnimationFrame(() => {
+            window.requestAnimationFrame(() => {
+                if (this.destroyed || !this.chart || this.viewMode !== 'free') {
+                    return;
+                }
+
+                const range = priceScale.getVisibleRange?.();
+                priceScale.applyOptions({ autoScale: false });
+
+                if (range && Number.isFinite(range.from) && Number.isFinite(range.to) && range.to > range.from) {
+                    priceScale.setVisibleRange({ from: range.from, to: range.to });
+                }
+            });
+        });
     }
 
     focusRecent() {
@@ -5898,6 +5960,7 @@ export class ChartWorkspace {
             this.refreshBlockZones();
             this.focusRecent();
             this.setScrolledBack(false);
+            this.fitFreePriceScaleToReplay();
             this.renderLastLegend();
             this.syncToolbar();
             this.engine?.onTimeframeChange();
@@ -6009,6 +6072,7 @@ export class ChartWorkspace {
             partial: this.replayState.partial,
         };
         const lastBefore = this.candles.length ? this.candles[this.candles.length - 1] : null;
+        const previousLength = this.candles.length;
         const baseStep = this.replayBaseStep();
         let nextCursor = Number(this.replayState.cursor) + baseStep;
 
@@ -6129,10 +6193,7 @@ export class ChartWorkspace {
             this.refreshFvgZones();
             this.refreshBlockZones();
             this.renderLastLegend();
-
-            if (this.autoScroll && !this.scrolledBack) {
-                this.focusRecent();
-            }
+            this.followReplayAppend(previousLength);
 
             this.syncReplayUi();
         } catch (error) {
@@ -6160,6 +6221,7 @@ export class ChartWorkspace {
             mode: this.replayState.mode,
         };
         const lastBefore = this.candles.length ? this.candles[this.candles.length - 1] : null;
+        const previousLength = this.candles.length;
         const lastCloseMs = lastBefore && lastBefore.close_msc !== undefined && lastBefore.close_msc !== null
             ? Number(lastBefore.close_msc)
             : (lastBefore ? Number(lastBefore.time) * 1000 : -1);
@@ -6309,10 +6371,7 @@ export class ChartWorkspace {
             this.refreshFvgZones();
             this.refreshBlockZones();
             this.renderLastLegend();
-
-            if (this.autoScroll && !this.scrolledBack) {
-                this.focusRecent();
-            }
+            this.followReplayAppend(previousLength);
 
             this.engine?.onCandlesChanged?.();
             this.syncReplayUi();

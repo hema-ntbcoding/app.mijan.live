@@ -440,6 +440,31 @@ class ChartPageTest extends TestCase
         $this->assertStringContainsString('before: oldest', $older);
     }
 
+    public function test_replay_respects_free_mode_and_steps_without_pinning_to_right_edge(): void
+    {
+        $js = file_get_contents(resource_path('js/chart/workspace.js'));
+
+        $startStart = strpos($js, 'async performReplayStart(');
+        $startEnd = strpos($js, 'async controlReplayForAi(', $startStart);
+        $this->assertNotFalse($startStart);
+        $this->assertNotFalse($startEnd);
+        $start = substr($js, $startStart, $startEnd - $startStart);
+        $this->assertStringNotContainsString("setViewMode('auto')", $start);
+
+        $stepStart = strpos($js, 'async stepReplay()');
+        $stepEnd = strpos($js, 'startReplayUiTimer()', $stepStart);
+        $this->assertNotFalse($stepStart);
+        $this->assertNotFalse($stepEnd);
+        $steps = substr($js, $stepStart, $stepEnd - $stepStart);
+        $this->assertStringNotContainsString('this.focusRecent();', $steps);
+        $this->assertSame(2, substr_count($steps, 'this.followReplayAppend(previousLength);'));
+
+        $this->assertStringContainsString("if (!this.chart || !this.autoScroll || this.scrolledBack)", $js);
+        $this->assertStringContainsString('const next = { from: range.from + added, to: range.to + added };', $js);
+        $this->assertStringContainsString('this.fitFreePriceScaleToReplay();', $js);
+        $this->assertStringContainsString('priceScale.applyOptions({ autoScale: false });', $js);
+    }
+
     public function test_replay_widget_is_compact_fit_content_and_clears_bottom_overlays(): void
     {
         $css = str_replace("\r\n", "\n", file_get_contents(resource_path('css/chart.css')));
