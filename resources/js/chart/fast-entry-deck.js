@@ -136,7 +136,7 @@ export class FastEntryDeck {
         this.pollMs = Math.max(700, Number(this.paper.pollMs || 1500));
 
         this.storage = this.loadStorage();
-        this.open = this.storage.open !== false;
+        this.open = false;
         this.accountNo = this.pickAccount();
         this.account = this.accounts.find((item) => item.account_no === this.accountNo) || null;
 
@@ -306,10 +306,10 @@ export class FastEntryDeck {
     }
 
     toggleDeck() {
-        this.setDeckOpen(!this.open, true);
+        this.setDeckOpen(!this.open);
     }
 
-    setDeckOpen(open, persist = true) {
+    setDeckOpen(open) {
         const next = !!open;
 
         if (next === this.open) {
@@ -324,10 +324,6 @@ export class FastEntryDeck {
             this.el.classList.remove('is-revealing');
             void this.el.offsetWidth;
             this.el.classList.add('is-revealing');
-        }
-
-        if (persist) {
-            this.saveStorage({ open: this.open });
         }
 
         this.syncDeckToggle();

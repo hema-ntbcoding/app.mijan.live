@@ -94,8 +94,8 @@
                     </button>
                 </div>
 
-                <button type="button" data-chart-fast-entry-toggle data-chart-toolbar-item aria-controls="chart-fast-entry-deck" aria-pressed="true" aria-label="Hide Fast Entry deck" title="Hide Fast Entry deck"
-                        class="chart-toolbar-icon-btn chart-fast-entry-toggle is-active">
+                <button type="button" data-chart-fast-entry-toggle data-chart-toolbar-item aria-controls="chart-fast-entry-deck" aria-pressed="false" aria-label="Show Fast Entry deck" title="Show Fast Entry deck"
+                        class="chart-toolbar-icon-btn chart-fast-entry-toggle">
                     <span class="chart-fast-entry-toggle__icon" aria-hidden="true">
                         <svg viewBox="0 0 24 24" fill="currentColor"><path d="M13.4 2.2 4.8 13.1c-.3.4 0 .9.5.9h5.1l-1 7.1c-.1.7.8 1 1.2.5l8.6-10.9c.3-.4 0-.9-.5-.9h-5.1l1-7.1c.1-.7-.8-1-1.2-.5Z" /></svg>
                     </span>
