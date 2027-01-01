@@ -15,6 +15,7 @@ import { distanceFromValue, formatMoney, formatPositionPct, formatPositionRatio,
 import { COLOR_PALETTE, DEFAULT_FONT_SIZE, FIB_LEVEL_LIMIT, FIB_MAX_LEVELS, FIB_MIN_LEVELS, clamp, coordinateRows, fibLevelsFor, isPositionTool, styleCapabilities, toolDef } from './drawings/tools';
 import { DEFAULT_BLOCK_SETTINGS, BLOCK_TYPES, computeBlockZones, normalizeBlockSettings, summarizeBlockZones } from './indicators/block-zones';
 import { DEFAULT_FVG_SETTINGS, FVG_TYPES, computeFvgZones, normalizeFvgSettings, summarizeFvgZones } from './indicators/fvg-zones';
+import { MA_COLOR_PALETTE, MA_LINE_STYLES, MA_LINE_WIDTHS, MA_SOURCES, MA_TYPES, MAX_MOVING_AVERAGES, computeMovingAverage, movingAverageLabel, normalizeMovingAveragesSettings, summarizeMovingAverages } from './indicators/moving-averages';
 import { DEFAULT_SWING_LEVEL_SETTINGS, SWING_LEVEL_TYPES, computeSwingLevels, normalizeSwingLevelSettings, summarizeSwingLevels } from './indicators/swing-levels';
 import { InstrumentPicker } from './instrument-picker';
 import { MagicPromptBox } from './magic-prompt';
@@ -63,6 +64,8 @@ const BLOCKS_STORAGE_KEY = 'mijan:chart:blocks';
 const BLOCKS_STORAGE_VERSION_KEY = 'mijan:chart:blocks:version';
 const BLOCKS_STORAGE_VERSION = '2';
 const BLOCKS_POPUP = 'chart-blocks';
+const MA_STORAGE_KEY = 'mijan:chart:moving-averages';
+const MA_POPUP = 'chart-ma';
 const DRAWINGS_POPUP = 'chart-drawings-list';
 const MOBILE_INDICATORS_POPUP = 'chart-indicators';
 const MOBILE_MORE_POPUP = 'chart-more-tools';
@@ -258,6 +261,17 @@ export class ChartWorkspace {
         this.blocksResetBtn = root.querySelector('[data-chart-blocks-reset]');
         this.blocksState = normalizeBlockSettings(null);
         this.blockZones = [];
+        this.maToggleBtn = root.querySelector('[data-chart-ma-toggle]');
+        this.maEnabledEl = root.querySelector('[data-chart-ma-enabled]');
+        this.maSummaryEl = root.querySelector('[data-chart-ma-summary]');
+        this.maListEl = root.querySelector('[data-chart-ma-list]');
+        this.maEmptyEl = root.querySelector('[data-chart-ma-empty]');
+        this.maAddBtn = root.querySelector('[data-chart-ma-add]');
+        this.maResetBtn = root.querySelector('[data-chart-ma-reset]');
+        this.maState = normalizeMovingAveragesSettings(null);
+        this.maSeries = new Map();
+        this.maValues = new Map();
+        this.maRenderKey = '';
         this.replayToggleBtn = root.querySelector('[data-chart-replay-toggle]');
         this.replayBarEl = root.querySelector('[data-chart-replay-bar]');
         this.replayDragHandle = root.querySelector('[data-chart-replay-drag]');
@@ -582,6 +596,7 @@ export class ChartWorkspace {
         this.initLevels();
         this.initFvg();
         this.initBlocks();
+        this.initMovingAverages();
         this.initReplay();
         this.applySpecialFeatureAccess();
         this.initDrawingProperties();
@@ -1112,7 +1127,7 @@ export class ChartWorkspace {
         this.indicatorsSheetEl?.querySelectorAll('[data-chart-indicators-open]').forEach((button) => {
             button.addEventListener('click', () => {
                 const feature = button.dataset.chartIndicatorsOpen;
-                const targets = { levels: this.levelsToggleBtn, fvg: this.fvgToggleBtn, blocks: this.blocksToggleBtn };
+                const targets = { levels: this.levelsToggleBtn, fvg: this.fvgToggleBtn, blocks: this.blocksToggleBtn, ma: this.maToggleBtn };
 
                 window.Alpine?.store?.('popup')?.close?.(MOBILE_INDICATORS_POPUP);
                 this.mobileIndicatorsBtn?.setAttribute('aria-expanded', 'false');
@@ -1189,13 +1204,14 @@ export class ChartWorkspace {
             return;
         }
 
-        const map = { levels: this.levelsToggleBtn, fvg: this.fvgToggleBtn, blocks: this.blocksToggleBtn };
+        const map = { levels: this.levelsToggleBtn, fvg: this.fvgToggleBtn, blocks: this.blocksToggleBtn, ma: this.maToggleBtn };
         let activeCount = 0;
+        const isAllowed = (feature) => (feature === 'ma' ? true : this.isFeatureAllowed(feature));
 
         Object.entries(map).forEach(([feature, source]) => {
             const row = this.indicatorsSheetEl.querySelector(`[data-chart-indicators-open="${feature}"]`);
             const state = this.indicatorsSheetEl.querySelector(`[data-chart-indicator-state="${feature}"]`);
-            const allowed = this.isFeatureAllowed(feature);
+            const allowed = isAllowed(feature);
             const on = allowed && source?.getAttribute('aria-pressed') === 'true';
 
             if (on) {
@@ -1219,7 +1235,7 @@ export class ChartWorkspace {
         }
 
         if (this.mobileIndicatorsBtn) {
-            const anyAllowed = Object.keys(map).some((feature) => this.isFeatureAllowed(feature));
+            const anyAllowed = Object.keys(map).some((feature) => isAllowed(feature));
             this.mobileIndicatorsBtn.style.display = anyAllowed ? '' : 'none';
         }
     }
@@ -4520,6 +4536,7 @@ export class ChartWorkspace {
         this.refreshSwingLevels();
         this.refreshFvgZones();
         this.refreshBlockZones();
+        this.refreshMovingAverages();
         this.engine?.onCandlesChanged();
     }
 
@@ -4686,6 +4703,7 @@ export class ChartWorkspace {
             this.candleSeries.setData(this.candles.map((candle) => this.toCandlePoint(candle)));
             this.volumeSeries.setData(this.volumeData());
         });
+        this.refreshMovingAverages();
         this.scheduleFutureTimelineRefresh();
         window.requestAnimationFrame(() => {
             this.updateTimezonePosition();
@@ -6192,6 +6210,7 @@ export class ChartWorkspace {
             this.refreshSwingLevels();
             this.refreshFvgZones();
             this.refreshBlockZones();
+            this.refreshMovingAverages();
             this.renderLastLegend();
             this.followReplayAppend(previousLength);
 
@@ -6370,6 +6389,7 @@ export class ChartWorkspace {
             this.refreshSwingLevels();
             this.refreshFvgZones();
             this.refreshBlockZones();
+            this.refreshMovingAverages();
             this.renderLastLegend();
             this.followReplayAppend(previousLength);
 
@@ -7019,8 +7039,14 @@ export class ChartWorkspace {
             button.setAttribute('aria-hidden', allowed ? 'false' : 'true');
         });
 
+        if (this.maToggleBtn) {
+            // Moving averages are a baseline chart indicator (not part of the special-feature gates).
+            this.maToggleBtn.style.display = '';
+            this.maToggleBtn.setAttribute('aria-hidden', 'false');
+        }
+
         if (this.toolbarIndicatorsEl) {
-            this.toolbarIndicatorsEl.style.display = ['levels', 'fvg', 'blocks'].some((feature) => this.isFeatureAllowed(feature))
+            this.toolbarIndicatorsEl.style.display = ['levels', 'fvg', 'blocks'].some((feature) => this.isFeatureAllowed(feature)) || !!this.maToggleBtn
                 ? ''
                 : 'none';
         }
@@ -7843,6 +7869,470 @@ export class ChartWorkspace {
             ? computeBlockZones(this.candles, 1000)
             : [];
         this.applyBlocksToChart();
+    }
+
+    // ---------------------------------------------------------------- moving averages
+
+    loadMovingAverageSettings() {
+        try {
+            const raw = JSON.parse(window.localStorage.getItem(MA_STORAGE_KEY) || 'null');
+
+            return normalizeMovingAveragesSettings(raw);
+        } catch {
+            return normalizeMovingAveragesSettings(null);
+        }
+    }
+
+    saveMovingAverageSettings() {
+        try {
+            window.localStorage.setItem(MA_STORAGE_KEY, JSON.stringify(this.maState));
+        } catch {
+            // Storage unavailable — moving averages stay for this session.
+        }
+    }
+
+    initMovingAverages() {
+        this.maState = this.loadMovingAverageSettings();
+        this.maToggleBtn?.addEventListener('click', () => this.openMovingAveragesPopup());
+        this.maEnabledEl?.addEventListener('change', () => {
+            this.commitMovingAveragesState({ ...this.maState, enabled: !!this.maEnabledEl.checked }, { renderList: true });
+        });
+        this.maAddBtn?.addEventListener('click', () => this.addMovingAverage());
+        this.maResetBtn?.addEventListener('click', () => {
+            this.commitMovingAveragesState(normalizeMovingAveragesSettings(null), { renderList: true });
+        });
+
+        this.maListEl?.addEventListener('click', (event) => {
+            const removeBtn = event.target.closest?.('[data-ma-remove]');
+
+            if (!removeBtn) {
+                return;
+            }
+
+            const card = removeBtn.closest('[data-ma-card]');
+            const id = card?.dataset.maCard;
+
+            if (id) {
+                this.removeMovingAverage(id);
+            }
+        });
+
+        this.maListEl?.addEventListener('input', (event) => {
+            const field = event.target?.dataset?.maField;
+            const id = event.target?.closest?.('[data-ma-card]')?.dataset.maCard;
+
+            if (!field || !id) {
+                return;
+            }
+
+            if (field === 'color') {
+                this.updateMovingAverageItem(id, { color: event.target.value }, { renderList: false });
+            } else if (field === 'period') {
+                const period = Number(event.target.value);
+
+                if (Number.isFinite(period) && period >= 1 && period <= 1000) {
+                    this.updateMovingAverageItem(id, { period: Math.round(period) }, { renderList: false });
+                }
+            }
+        });
+
+        this.maListEl?.addEventListener('change', (event) => {
+            const field = event.target?.dataset?.maField;
+            const id = event.target?.closest?.('[data-ma-card]')?.dataset.maCard;
+
+            if (!field || !id) {
+                return;
+            }
+
+            if (field === 'period' && String(event.target.value).trim() === '') {
+                this.renderMovingAveragesList();
+
+                return;
+            }
+
+            const patch = {
+                type: { type: event.target.value },
+                period: { period: Number(event.target.value) },
+                source: { source: event.target.value },
+                width: { width: Number(event.target.value) },
+                style: { style: Number(event.target.value) },
+                lastValue: { lastValue: !!event.target.checked },
+                priceLine: { priceLine: !!event.target.checked },
+            }[field];
+
+            if (patch) {
+                this.updateMovingAverageItem(id, patch, { renderList: true });
+            }
+        });
+
+        this.onMaPopupClosed = (event) => {
+            if (event.detail === MA_POPUP) {
+                this.maToggleBtn?.setAttribute('aria-expanded', 'false');
+            }
+        };
+        window.addEventListener('popup-closed', this.onMaPopupClosed);
+
+        this.syncMovingAveragesPanel();
+        this.refreshMovingAverages();
+    }
+
+    openMovingAveragesPopup() {
+        const store = window.Alpine?.store?.('popup');
+
+        if (!store) {
+            return;
+        }
+
+        this.syncMovingAveragesPanel();
+        this.refreshMovingAverages();
+        this.maToggleBtn?.setAttribute('aria-expanded', 'true');
+        store.open(MA_POPUP);
+    }
+
+    commitMovingAveragesState(next, { renderList = true } = {}) {
+        this.maState = normalizeMovingAveragesSettings(next);
+        this.saveMovingAverageSettings();
+
+        if (renderList) {
+            this.renderMovingAveragesList();
+        }
+
+        this.syncMovingAveragesChrome();
+        this.refreshMovingAverages();
+    }
+
+    updateMovingAverageItem(id, patch, { renderList = true } = {}) {
+        const next = normalizeMovingAveragesSettings(this.maState);
+        const item = next.items.find((entry) => entry.id === id);
+
+        if (!item) {
+            return;
+        }
+
+        Object.assign(item, patch);
+        this.commitMovingAveragesState(next, { renderList });
+
+        if (!renderList) {
+            this.updateMovingAverageCard(id);
+        }
+    }
+
+    nextMovingAverageColor() {
+        const used = new Set(this.maState.items.map((item) => item.color));
+        const free = MA_COLOR_PALETTE.find((color) => !used.has(color));
+
+        return free || MA_COLOR_PALETTE[this.maState.items.length % MA_COLOR_PALETTE.length];
+    }
+
+    nextMovingAverageId() {
+        const used = new Set(this.maState.items.map((item) => item.id));
+        let n = 1;
+
+        while (used.has(`ma-${n}`)) {
+            n += 1;
+        }
+
+        return `ma-${n}`;
+    }
+
+    addMovingAverage() {
+        if (this.maState.items.length >= MAX_MOVING_AVERAGES) {
+            return;
+        }
+
+        const items = this.maState.items;
+        const hasEma = items.some((item) => item.type === 'ema');
+        const type = items.length === 0 ? 'sma' : (hasEma ? 'sma' : 'ema');
+        const usedPeriods = new Set(items.filter((item) => item.type === type).map((item) => item.period));
+        const preferredPeriods = type === 'ema' ? [50, 200, 100, 9, 21, 55, 20] : [20, 50, 100, 200, 9, 21, 55];
+        const period = preferredPeriods.find((candidate) => !usedPeriods.has(candidate)) || 20;
+        const nextItem = {
+            id: this.nextMovingAverageId(),
+            type,
+            period,
+            source: 'close',
+            color: this.nextMovingAverageColor(),
+            width: 2,
+            style: 0,
+            lastValue: true,
+            priceLine: false,
+        };
+
+        this.commitMovingAveragesState({ enabled: true, items: [...items, nextItem] }, { renderList: true });
+    }
+
+    removeMovingAverage(id) {
+        const items = this.maState.items.filter((item) => item.id !== id);
+
+        this.commitMovingAveragesState({
+            enabled: items.length > 0 ? this.maState.enabled === true : false,
+            items,
+        }, { renderList: true });
+    }
+
+    movingAverageOptionsHtml(options, selected) {
+        return options.map((option) => `<option value="${option.value}"${String(option.value) === String(selected) ? ' selected' : ''}>${option.label}</option>`).join('');
+    }
+
+    movingAverageAxisTitle(item) {
+        const type = String(item.type || 'sma').toUpperCase();
+        const period = Math.max(1, Math.min(1000, Math.round(Number(item.period) || 20)));
+
+        return `${type}${period}`;
+    }
+
+    movingAverageValueLabel(id) {
+        const value = this.maValues.get(id);
+
+        if (!Number.isFinite(value)) {
+            return '—';
+        }
+
+        const digits = Math.max(0, Math.min(10, Number(this.digits) || 2));
+
+        return value.toFixed(digits);
+    }
+
+    movingAverageCardHtml(item, index) {
+        const label = movingAverageLabel(item);
+        const safeLabel = label.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+
+        return `
+            <div class="chart-ma-card" data-ma-card="${item.id}">
+                <div class="chart-ma-card-head">
+                    <span class="chart-ma-swatch" data-ma-swatch style="background-color: ${item.color}"></span>
+                    <span class="chart-ma-card-title">MA ${index + 1}</span>
+                    <span class="chart-ma-card-badge" data-ma-badge>${safeLabel}</span>
+                    <span class="chart-ma-card-value" data-ma-value>${this.movingAverageValueLabel(item.id)}</span>
+                    <button type="button" class="chart-ma-remove" data-ma-remove aria-label="Remove ${safeLabel}" title="Remove ${safeLabel}">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+                    </button>
+                </div>
+                <div class="chart-ma-grid">
+                    <label class="chart-ma-field">
+                        <span>Type</span>
+                        <select class="chart-ma-select" data-ma-field="type" aria-label="Moving average ${index + 1} type">${this.movingAverageOptionsHtml(MA_TYPES, item.type)}</select>
+                    </label>
+                    <label class="chart-ma-field">
+                        <span>Period</span>
+                        <input type="number" class="chart-ma-input" data-ma-field="period" min="1" max="1000" step="1" value="${item.period}" inputmode="numeric" aria-label="Moving average ${index + 1} period" />
+                    </label>
+                    <label class="chart-ma-field">
+                        <span>Source</span>
+                        <select class="chart-ma-select" data-ma-field="source" aria-label="Moving average ${index + 1} source">${this.movingAverageOptionsHtml(MA_SOURCES, item.source)}</select>
+                    </label>
+                    <label class="chart-ma-field">
+                        <span>Line width</span>
+                        <select class="chart-ma-select" data-ma-field="width" aria-label="Moving average ${index + 1} line width">${this.movingAverageOptionsHtml(MA_LINE_WIDTHS, item.width)}</select>
+                    </label>
+                    <label class="chart-ma-field">
+                        <span>Line style</span>
+                        <select class="chart-ma-select" data-ma-field="style" aria-label="Moving average ${index + 1} line style">${this.movingAverageOptionsHtml(MA_LINE_STYLES, item.style)}</select>
+                    </label>
+                    <label class="chart-ma-field">
+                        <span>Color</span>
+                        <span class="chart-ma-color-field">
+                            <input type="color" class="chart-ma-color-input" data-ma-field="color" value="${item.color.toLowerCase()}" aria-label="Moving average ${index + 1} color" />
+                            <span class="chart-ma-color-hex" data-ma-color-hex>${item.color}</span>
+                        </span>
+                    </label>
+                </div>
+                <div class="chart-ma-card-foot">
+                    <label class="chart-ma-mini-toggle">
+                        <input type="checkbox" data-ma-field="lastValue"${item.lastValue ? ' checked' : ''} />
+                        <span>Last value label</span>
+                    </label>
+                    <label class="chart-ma-mini-toggle">
+                        <input type="checkbox" data-ma-field="priceLine"${item.priceLine ? ' checked' : ''} />
+                        <span>Price line</span>
+                    </label>
+                </div>
+            </div>`;
+    }
+
+    renderMovingAveragesList() {
+        if (!this.maListEl) {
+            return;
+        }
+
+        const items = this.maState.items;
+
+        this.maListEl.innerHTML = items.map((item, index) => this.movingAverageCardHtml(item, index)).join('');
+        this.maListEl.hidden = items.length === 0;
+
+        if (this.maEmptyEl) {
+            this.maEmptyEl.hidden = items.length > 0;
+        }
+    }
+
+    updateMovingAverageCard(id) {
+        const item = this.maState.items.find((entry) => entry.id === id);
+
+        if (!item || !this.maListEl) {
+            return;
+        }
+
+        const card = Array.from(this.maListEl.querySelectorAll('[data-ma-card]')).find((el) => el.dataset.maCard === id);
+
+        if (!card) {
+            return;
+        }
+
+        const swatch = card.querySelector('[data-ma-swatch]');
+        const badge = card.querySelector('[data-ma-badge]');
+        const hex = card.querySelector('[data-ma-color-hex]');
+        const colorInput = card.querySelector('[data-ma-field="color"]');
+        const valueEl = card.querySelector('[data-ma-value]');
+
+        if (swatch) {
+            swatch.style.backgroundColor = item.color;
+        }
+
+        if (badge) {
+            badge.textContent = movingAverageLabel(item);
+        }
+
+        if (hex) {
+            hex.textContent = item.color;
+        }
+
+        if (colorInput && colorInput.value.toUpperCase() !== item.color.toUpperCase()) {
+            colorInput.value = item.color.toLowerCase();
+        }
+
+        if (valueEl) {
+            valueEl.textContent = this.movingAverageValueLabel(id);
+        }
+    }
+
+    syncMovingAverageValues() {
+        if (!this.maListEl) {
+            return;
+        }
+
+        for (const card of this.maListEl.querySelectorAll('[data-ma-card]')) {
+            const valueEl = card.querySelector('[data-ma-value]');
+
+            if (valueEl) {
+                valueEl.textContent = this.movingAverageValueLabel(card.dataset.maCard);
+            }
+        }
+    }
+
+    syncMovingAveragesChrome() {
+        const enabled = this.maState.enabled === true;
+        const active = enabled && this.maState.items.length > 0;
+
+        this.maToggleBtn?.classList.toggle('is-active', active);
+        this.maToggleBtn?.setAttribute('aria-pressed', active ? 'true' : 'false');
+
+        if (this.maEnabledEl) {
+            this.maEnabledEl.checked = enabled;
+        }
+
+        if (this.maSummaryEl) {
+            this.maSummaryEl.textContent = summarizeMovingAverages(this.maState, this.candles.length).label;
+        }
+
+        if (this.maAddBtn) {
+            const atLimit = this.maState.items.length >= MAX_MOVING_AVERAGES;
+
+            this.maAddBtn.disabled = atLimit;
+            this.maAddBtn.title = atLimit ? `Maximum ${MAX_MOVING_AVERAGES} moving averages` : 'Add another moving average';
+        }
+
+        this.syncMobileIndicatorsSheet();
+    }
+
+    syncMovingAveragesPanel() {
+        this.renderMovingAveragesList();
+        this.syncMovingAveragesChrome();
+        this.syncMovingAverageValues();
+    }
+
+    refreshMovingAverages() {
+        const chart = this.chart;
+        const items = this.maState?.enabled === true ? this.maState.items : [];
+        const desiredIds = new Set(items.map((item) => item.id));
+
+        this.maValues.clear();
+
+        if (chart) {
+            for (const [id, entry] of Array.from(this.maSeries.entries())) {
+                if (!desiredIds.has(id)) {
+                    try {
+                        chart.removeSeries(entry.series);
+                    } catch {
+                        // Series already detached from the chart.
+                    }
+
+                    this.maSeries.delete(id);
+                }
+            }
+        } else {
+            this.maSeries.clear();
+        }
+
+        if (chart) {
+            for (const item of items) {
+                const points = computeMovingAverage(this.candles, item);
+
+                if (points.length > 0) {
+                    this.maValues.set(item.id, points[points.length - 1].value);
+                }
+
+                let entry = this.maSeries.get(item.id);
+
+                if (!entry) {
+                    try {
+                        const series = chart.addSeries(LineSeries, {
+                            color: item.color,
+                            lineWidth: item.width,
+                            lineStyle: item.style,
+                            title: this.movingAverageAxisTitle(item),
+                            priceScaleId: 'right',
+                            priceFormat: this.priceFormat(),
+                            lastValueVisible: item.lastValue,
+                            priceLineVisible: item.priceLine,
+                            priceLineColor: item.color,
+                            priceLineWidth: item.width,
+                            priceLineStyle: item.style,
+                            crosshairMarkerVisible: true,
+                            crosshairMarkerRadius: 3.5,
+                            crosshairMarkerBorderColor: item.color,
+                            crosshairMarkerBackgroundColor: item.color,
+                        });
+
+                        entry = { series };
+                        this.maSeries.set(item.id, entry);
+                    } catch {
+                        continue;
+                    }
+                }
+
+                entry.series.applyOptions({
+                    color: item.color,
+                    lineWidth: item.width,
+                    lineStyle: item.style,
+                    title: this.movingAverageAxisTitle(item),
+                    priceFormat: this.priceFormat(),
+                    lastValueVisible: item.lastValue,
+                    priceLineVisible: item.priceLine,
+                    priceLineColor: item.color,
+                    priceLineWidth: item.width,
+                    priceLineStyle: item.style,
+                    crosshairMarkerBorderColor: item.color,
+                    crosshairMarkerBackgroundColor: item.color,
+                });
+                entry.series.setData(points);
+            }
+        }
+
+        this.syncMovingAverageValues();
+
+        if (this.maSummaryEl) {
+            this.maSummaryEl.textContent = summarizeMovingAverages(this.maState, this.candles.length).label;
+        }
     }
 
     bindDrawingToolbar() {

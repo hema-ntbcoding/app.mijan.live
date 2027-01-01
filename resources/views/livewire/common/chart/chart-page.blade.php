@@ -171,6 +171,12 @@
                     <svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="4" width="17" height="5" rx="1.3" /><rect x="3.5" y="10" width="11" height="5" rx="1.3" /><rect x="3.5" y="16" width="14" height="5" rx="1.3" /></svg>
                     <span>Blocks</span>
                 </button>
+
+                <button type="button" data-chart-ma-toggle data-chart-toolbar-item aria-haspopup="dialog" aria-expanded="false" aria-controls="chart-ma-popup" aria-pressed="false" aria-label="Moving averages indicator" title="Moving Averages — SMA / EMA, multiple overlays, periods, sources, colours & line styles"
+                        class="chart-ma-toggle flex h-7 shrink-0 cursor-pointer items-center justify-center gap-1 rounded-lg border border-slate-200 px-1.5 text-[10px] leading-none font-black tracking-wide text-slate-500 transition hover:bg-slate-100 hover:text-slate-800 dark:border-slate-700 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-100">
+                    <svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 16.5c2.3 0 3.4-1.6 4.6-4.1 1.3-2.8 2.7-6.9 5.1-6.9s3.8 4.1 5.1 6.9c1.2 2.5 2.3 4.1 4.6 4.1" /><path d="M3 7.5h4.5M16.5 7.5H21" opacity=".45" /></svg>
+                    <span>MA</span>
+                </button>
                 </div>
             </div>
 
@@ -1392,6 +1398,85 @@
                 </x-popup>
             </div>
 
+            {{-- Moving averages: multiple SMA / EMA overlays with full per-line customization --}}
+            <div data-chart-ma-panel>
+                <x-popup name="chart-ma" :drawer="true" :mobile-sheet="true" size="sm" :title="false" :closable="false">
+                    <x-slot:header>
+                        <div class="flex items-center gap-2.5 border-b border-slate-100 bg-white px-3.5 pb-2.5 pt-7 sm:pt-2.5 dark:border-slate-800 dark:bg-slate-900">
+                            <span class="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-rose-500 to-pink-600 text-white shadow-md shadow-rose-500/25">
+                                <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 16.5c2.3 0 3.4-1.6 4.6-4.1 1.3-2.8 2.7-6.9 5.1-6.9s3.8 4.1 5.1 6.9c1.2 2.5 2.3 4.1 4.6 4.1" /><path d="M3 7.5h4.5M16.5 7.5H21" opacity=".45" /></svg>
+                            </span>
+                            <div class="min-w-0 flex-1">
+                                <h3 id="chart-ma-title" class="truncate text-sm font-black tracking-tight text-slate-800 dark:text-white">Moving averages</h3>
+                                <p class="mt-0.5 truncate text-[10px] font-bold tracking-wide text-slate-400 uppercase dark:text-slate-500">SMA · EMA · multiple overlays</p>
+                            </div>
+                            <button type="button" @click="$store.popup.close('chart-ma')" aria-label="Close moving averages settings"
+                                    class="flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-full text-slate-400 transition hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200">
+                                <x-heroicon-o-x-mark class="h-4 w-4" />
+                            </button>
+                        </div>
+                    </x-slot:header>
+
+                    <div class="chart-props chart-ma-panel space-y-3">
+                        <div class="flex items-start gap-2.5 rounded-2xl border border-rose-500/15 bg-rose-50/70 px-3 py-2.5 dark:border-rose-500/20 dark:bg-rose-500/10">
+                            <span class="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-white text-rose-600 shadow-sm ring-1 ring-rose-500/15 dark:bg-slate-900 dark:text-rose-400 dark:ring-rose-500/20">
+                                <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 16.5c2.3 0 3.4-1.6 4.6-4.1 1.3-2.8 2.7-6.9 5.1-6.9s3.8 4.1 5.1 6.9c1.2 2.5 2.3 4.1 4.6 4.1" /></svg>
+                            </span>
+                            <div class="min-w-0 flex-1">
+                                <p data-chart-ma-summary class="text-[11px] font-bold text-slate-700 dark:text-slate-200">Moving averages hidden · 0 loaded candles</p>
+                                <p class="mt-0.5 text-[10px] font-medium text-slate-400 dark:text-slate-500">Har loaded candle par calculate hota hai aur live updates + replay steps ke saath auto-refresh. Settings is device par save rehti hain.</p>
+                            </div>
+                        </div>
+
+                        <label class="chart-canvas-toggle">
+                            <span class="chart-canvas-toggle-icon bg-rose-500/10 text-rose-600 dark:bg-rose-500/15 dark:text-rose-400">
+                                <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 16.5c2.3 0 3.4-1.6 4.6-4.1 1.3-2.8 2.7-6.9 5.1-6.9s3.8 4.1 5.1 6.9c1.2 2.5 2.3 4.1 4.6 4.1" /></svg>
+                            </span>
+                            <span class="min-w-0 flex-1">
+                                <span class="block text-[11px] font-bold text-slate-700 dark:text-slate-200">Show moving averages on chart</span>
+                                <span class="block text-[10px] font-medium text-slate-400 dark:text-slate-500">Master switch — sabhi configured MA lines ek saath hide / show</span>
+                            </span>
+                            <input type="checkbox" data-chart-ma-enabled class="chart-prop-switch" aria-label="Show moving averages on chart" />
+                        </label>
+
+                        <div class="chart-ma-toolbar">
+                            <div class="min-w-0">
+                                <span class="chart-prop-label">Overlays</span>
+                                <p class="mt-0.5 text-[10px] font-medium text-slate-400 dark:text-slate-500">Ek se zyada averages — har line ka apna type, period, source aur style.</p>
+                            </div>
+                            <button type="button" data-chart-ma-add class="chart-ma-add" aria-label="Add moving average" title="Add another moving average">
+                                <svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
+                                <span>Add MA</span>
+                            </button>
+                        </div>
+
+                        <div data-chart-ma-empty hidden class="chart-ma-empty">
+                            <span class="chart-ma-empty-icon">
+                                <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 16.5c2.3 0 3.4-1.6 4.6-4.1 1.3-2.8 2.7-6.9 5.1-6.9s3.8 4.1 5.1 6.9c1.2 2.5 2.3 4.1 4.6 4.1" /></svg>
+                            </span>
+                            <span>Koi moving average add nahi hai — <strong>Add MA</strong> par click karke SMA ya EMA overlay banayein.</span>
+                        </div>
+
+                        <div data-chart-ma-list class="chart-ma-list"></div>
+                    </div>
+
+                    <x-slot:footer>
+                        <div class="flex w-full items-center gap-2">
+                            <button type="button" data-chart-ma-reset
+                                    class="flex h-8 flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white text-[11px] font-bold text-slate-600 transition hover:bg-slate-50 hover:text-slate-800 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-white">
+                                <x-heroicon-o-arrow-path class="h-3.5 w-3.5" />
+                                Reset defaults
+                            </button>
+                            <button type="button" @click="$store.popup.close('chart-ma')"
+                                    class="flex h-8 flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-xl bg-gradient-to-r from-rose-500 to-pink-600 text-[11px] font-black text-white shadow-md shadow-rose-500/20 transition hover:brightness-105">
+                                <x-heroicon-o-check class="h-4 w-4" />
+                                Done
+                            </button>
+                        </div>
+                    </x-slot:footer>
+                </x-popup>
+            </div>
+
             {{-- Chart Replay: date jump + bar-close replay with synchronized multi-timeframe forming candle --}}
             <div data-chart-replay-panel>
                 <x-popup name="chart-replay" :drawer="true" :mobile-sheet="true" size="sm" :title="false" :closable="false">
@@ -1686,7 +1771,7 @@
                             </span>
                             <div class="min-w-0 flex-1">
                                 <h3 class="truncate text-sm font-black tracking-tight text-slate-800 dark:text-white">Indicators</h3>
-                                <p class="mt-0.5 truncate text-[10px] font-bold tracking-wide text-slate-400 uppercase dark:text-slate-500">Levels · FVG · Blocks</p>
+                                <p class="mt-0.5 truncate text-[10px] font-bold tracking-wide text-slate-400 uppercase dark:text-slate-500">Levels · FVG · Blocks · MA</p>
                             </div>
                             <button type="button" @click="$store.popup.close('chart-indicators')" aria-label="Close indicators"
                                     class="flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-full text-slate-400 transition hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200">
@@ -1729,6 +1814,18 @@
                                 <span class="block text-[10px] font-medium text-slate-400 dark:text-slate-500">SMC order blocks, breakers &amp; rejection blocks — OB, BB, RB</span>
                             </span>
                             <span data-chart-indicator-state="blocks" class="chart-sheet-state">Off</span>
+                            <svg class="h-3.5 w-3.5 shrink-0 text-slate-300 dark:text-slate-600" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9.5 6l6 6-6 6" /></svg>
+                        </button>
+
+                        <button type="button" data-chart-indicators-open="ma" class="chart-sheet-row">
+                            <span class="chart-sheet-row__icon bg-rose-500/10 text-rose-600 dark:bg-rose-500/15 dark:text-rose-400">
+                                <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 16.5c2.3 0 3.4-1.6 4.6-4.1 1.3-2.8 2.7-6.9 5.1-6.9s3.8 4.1 5.1 6.9c1.2 2.5 2.3 4.1 4.6 4.1" /><path d="M3 7.5h4.5M16.5 7.5H21" opacity=".45" /></svg>
+                            </span>
+                            <span class="min-w-0 flex-1 text-left">
+                                <span class="block text-[12px] font-bold text-slate-700 dark:text-slate-200">Moving averages</span>
+                                <span class="block text-[10px] font-medium text-slate-400 dark:text-slate-500">Multiple SMA / EMA overlays — period, source, colour &amp; style</span>
+                            </span>
+                            <span data-chart-indicator-state="ma" class="chart-sheet-state">Off</span>
                             <svg class="h-3.5 w-3.5 shrink-0 text-slate-300 dark:text-slate-600" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9.5 6l6 6-6 6" /></svg>
                         </button>
                     </div>

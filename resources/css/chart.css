@@ -4882,3 +4882,419 @@ html[data-draw-dock-collapsed] [data-chart-dock-expand-icon] {
 [data-chart-replay-use-nearest][hidden] {
     display: none !important;
 }
+
+/* ---------------------------------------------------------------- moving averages (SMA / EMA) */
+
+.chart-ma-toggle.is-active {
+    border-color: rgb(244 63 94 / 0.5);
+    background-color: rgb(244 63 94 / 0.12);
+    color: #be123c;
+}
+
+.dark .chart-ma-toggle.is-active {
+    border-color: rgb(251 113 133 / 0.4);
+    background-color: rgb(244 63 94 / 0.16);
+    color: #fda4af;
+}
+
+.chart-ma-panel {
+    padding-bottom: 0.25rem;
+}
+
+.chart-ma-toolbar {
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 0.6rem;
+}
+
+.chart-ma-add {
+    display: inline-flex;
+    height: 2rem;
+    flex-shrink: 0;
+    cursor: pointer;
+    align-items: center;
+    justify-content: center;
+    gap: 0.3rem;
+    border-radius: 0.65rem;
+    background: linear-gradient(135deg, #f43f5e, #e11d48);
+    padding: 0 0.7rem;
+    font-size: 10px;
+    font-weight: 900;
+    letter-spacing: 0.01em;
+    color: #ffffff;
+    box-shadow: 0 4px 12px rgb(244 63 94 / 0.28);
+    transition: filter 0.15s ease, transform 0.15s ease, opacity 0.15s ease;
+}
+
+.chart-ma-add:hover:not(:disabled) {
+    filter: brightness(1.06);
+}
+
+.chart-ma-add:active:not(:disabled) {
+    transform: scale(0.97);
+}
+
+.chart-ma-add:disabled {
+    cursor: not-allowed;
+    opacity: 0.42;
+    box-shadow: none;
+}
+
+.chart-ma-list {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+}
+
+.chart-ma-list[hidden],
+.chart-ma-empty[hidden] {
+    display: none !important;
+}
+
+.chart-ma-empty {
+    display: flex;
+    align-items: center;
+    gap: 0.55rem;
+    border-radius: 1rem;
+    border: 1px dashed #cbd5e1;
+    background-color: #f8fafc;
+    padding: 0.75rem 0.8rem;
+    font-size: 10px;
+    font-weight: 600;
+    line-height: 1.5;
+    color: #64748b;
+}
+
+.chart-ma-empty strong {
+    font-weight: 900;
+    color: #be123c;
+}
+
+.chart-ma-empty-icon {
+    display: flex;
+    width: 2rem;
+    height: 2rem;
+    flex-shrink: 0;
+    align-items: center;
+    justify-content: center;
+    border-radius: 0.65rem;
+    background-color: rgb(244 63 94 / 0.1);
+    color: #e11d48;
+}
+
+.dark .chart-ma-empty {
+    border-color: #334155;
+    background-color: rgb(15 23 42 / 0.5);
+    color: #94a3b8;
+}
+
+.dark .chart-ma-empty strong {
+    color: #fda4af;
+}
+
+.dark .chart-ma-empty-icon {
+    background-color: rgb(244 63 94 / 0.15);
+    color: #fb7185;
+}
+
+.chart-ma-card {
+    display: flex;
+    flex-direction: column;
+    gap: 0.45rem;
+    border-radius: 1rem;
+    border: 1px solid #e2e8f0;
+    background: linear-gradient(180deg, #ffffff 0%, #f8fafc 100%);
+    padding: 0.55rem 0.6rem;
+    transition: border-color 0.16s ease, box-shadow 0.16s ease;
+}
+
+.chart-ma-card:hover {
+    border-color: rgb(244 63 94 / 0.4);
+    box-shadow: 0 4px 14px rgb(15 23 42 / 0.06);
+}
+
+.dark .chart-ma-card {
+    border-color: #334155;
+    background: linear-gradient(180deg, rgb(30 41 59 / 0.9) 0%, rgb(15 23 42 / 0.9) 100%);
+}
+
+.dark .chart-ma-card:hover {
+    border-color: rgb(251 113 133 / 0.38);
+    box-shadow: 0 4px 14px rgb(0 0 0 / 0.25);
+}
+
+.chart-ma-card-head {
+    display: flex;
+    min-width: 0;
+    align-items: center;
+    gap: 0.4rem;
+}
+
+.chart-ma-swatch {
+    width: 0.7rem;
+    height: 0.7rem;
+    flex-shrink: 0;
+    border-radius: 999px;
+    box-shadow: 0 0 0 2px #ffffff, 0 0 0 3px rgb(15 23 42 / 0.14);
+}
+
+.dark .chart-ma-swatch {
+    box-shadow: 0 0 0 2px #1e293b, 0 0 0 3px rgb(255 255 255 / 0.18);
+}
+
+.chart-ma-card-title {
+    flex-shrink: 0;
+    font-size: 9px;
+    font-weight: 900;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    color: #94a3b8;
+}
+
+.chart-ma-card-badge {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    border-radius: 999px;
+    background-color: #f1f5f9;
+    padding: 0.12rem 0.4rem;
+    font-size: 9px;
+    font-weight: 800;
+    color: #475569;
+}
+
+.dark .chart-ma-card-badge {
+    background-color: rgb(51 65 85 / 0.8);
+    color: #cbd5e1;
+}
+
+.chart-ma-card-value {
+    margin-left: auto;
+    flex-shrink: 0;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 10px;
+    font-weight: 900;
+    font-variant-numeric: tabular-nums;
+    color: #0f172a;
+}
+
+.dark .chart-ma-card-value {
+    color: #f1f5f9;
+}
+
+.chart-ma-remove {
+    display: flex;
+    width: 1.35rem;
+    height: 1.35rem;
+    flex-shrink: 0;
+    cursor: pointer;
+    align-items: center;
+    justify-content: center;
+    border-radius: 999px;
+    color: #94a3b8;
+    transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+.chart-ma-remove svg {
+    width: 0.7rem;
+    height: 0.7rem;
+}
+
+.chart-ma-remove:hover {
+    background-color: rgb(244 63 94 / 0.12);
+    color: #e11d48;
+}
+
+.dark .chart-ma-remove:hover {
+    background-color: rgb(244 63 94 / 0.18);
+    color: #fb7185;
+}
+
+.chart-ma-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.4rem;
+}
+
+.chart-ma-field {
+    display: flex;
+    min-width: 0;
+    flex-direction: column;
+    gap: 0.18rem;
+}
+
+.chart-ma-field > span:first-child {
+    font-size: 8px;
+    font-weight: 800;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: #94a3b8;
+}
+
+.dark .chart-ma-field > span:first-child {
+    color: #64748b;
+}
+
+.chart-ma-select,
+.chart-ma-input {
+    width: 100%;
+    min-width: 0;
+    height: 1.75rem;
+    border-radius: 0.55rem;
+    border: 1px solid #e2e8f0;
+    background-color: #ffffff;
+    padding: 0 0.42rem;
+    font-size: 10px;
+    font-weight: 700;
+    line-height: 1.2;
+    color: #334155;
+    outline: none;
+    transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.chart-ma-select {
+    cursor: pointer;
+    padding-right: 0.15rem;
+    text-overflow: ellipsis;
+}
+
+.chart-ma-select:focus,
+.chart-ma-input:focus {
+    border-color: rgb(244 63 94 / 0.65);
+    box-shadow: 0 0 0 2px rgb(244 63 94 / 0.14);
+}
+
+.dark .chart-ma-select,
+.dark .chart-ma-input {
+    border-color: #334155;
+    background-color: #0f172a;
+    color: #e2e8f0;
+}
+
+.dark .chart-ma-select:focus,
+.dark .chart-ma-input:focus {
+    border-color: rgb(251 113 133 / 0.65);
+    box-shadow: 0 0 0 2px rgb(244 63 94 / 0.2);
+}
+
+.chart-ma-color-field {
+    display: flex;
+    height: 1.75rem;
+    min-width: 0;
+    align-items: center;
+    gap: 0.35rem;
+    border-radius: 0.55rem;
+    border: 1px solid #e2e8f0;
+    background-color: #ffffff;
+    padding: 0 0.4rem;
+    transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.chart-ma-color-field:focus-within {
+    border-color: rgb(244 63 94 / 0.65);
+    box-shadow: 0 0 0 2px rgb(244 63 94 / 0.14);
+}
+
+.dark .chart-ma-color-field {
+    border-color: #334155;
+    background-color: #0f172a;
+}
+
+.chart-ma-color-input {
+    -webkit-appearance: none;
+    appearance: none;
+    width: 1.1rem;
+    height: 1.1rem;
+    flex-shrink: 0;
+    cursor: pointer;
+    overflow: hidden;
+    border: 2px solid #ffffff;
+    border-radius: 999px;
+    padding: 0;
+    background: transparent;
+    box-shadow: 0 0 0 1px rgb(15 23 42 / 0.16);
+}
+
+.dark .chart-ma-color-input {
+    border-color: #1e293b;
+    box-shadow: 0 0 0 1px rgb(255 255 255 / 0.18);
+}
+
+.chart-ma-color-input::-webkit-color-swatch-wrapper {
+    padding: 0;
+}
+
+.chart-ma-color-input::-webkit-color-swatch {
+    border: none;
+    border-radius: 999px;
+}
+
+.chart-ma-color-input::-moz-color-swatch {
+    border: none;
+    border-radius: 999px;
+}
+
+.chart-ma-color-hex {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 9px;
+    font-weight: 800;
+    letter-spacing: 0.01em;
+    color: #64748b;
+}
+
+.dark .chart-ma-color-hex {
+    color: #94a3b8;
+}
+
+.chart-ma-card-foot {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.35rem 0.8rem;
+    border-top: 1px dashed #e2e8f0;
+    padding-top: 0.4rem;
+}
+
+.dark .chart-ma-card-foot {
+    border-color: #334155;
+}
+
+.chart-ma-mini-toggle {
+    display: inline-flex;
+    cursor: pointer;
+    align-items: center;
+    gap: 0.3rem;
+    font-size: 9px;
+    font-weight: 700;
+    color: #64748b;
+}
+
+.chart-ma-mini-toggle input {
+    width: 0.8rem;
+    height: 0.8rem;
+    cursor: pointer;
+    accent-color: #f43f5e;
+}
+
+.dark .chart-ma-mini-toggle {
+    color: #94a3b8;
+}
+
+@media (max-width: 380px) {
+    .chart-ma-card {
+        padding: 0.5rem;
+    }
+
+    .chart-ma-grid {
+        gap: 0.32rem;
+    }
+
+    .chart-ma-card-value {
+        font-size: 9px;
+    }
+}
