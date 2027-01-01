@@ -326,6 +326,7 @@ export class FastEntryDeck {
             this.el.classList.add('is-revealing');
         }
 
+        this.syncOrderLines();
         this.syncDeckToggle();
     }
 
@@ -3475,6 +3476,10 @@ export class FastEntryDeck {
     }
 
     lineDefinitions() {
+        if (!this.open) {
+            return [];
+        }
+
         const inst = this.instrument;
 
         if (!inst || inst.available === false || inst.allowed === false || !this.account) {

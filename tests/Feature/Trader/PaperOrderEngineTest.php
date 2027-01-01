@@ -745,6 +745,25 @@ class PaperOrderEngineTest extends TestCase
         $this->assertArrayNotHasKey('provider_meta', $config['paper']['accounts'][0]);
     }
 
+    public function test_fast_entry_chart_lines_only_exist_while_the_deck_is_open(): void
+    {
+        $js = file_get_contents(resource_path('js/chart/fast-entry-deck.js'));
+
+        $defsStart = strpos($js, '    lineDefinitions() {');
+        $defsEnd = strpos($js, '    positionLineDefinitions(', $defsStart);
+        $this->assertNotFalse($defsStart);
+        $this->assertNotFalse($defsEnd);
+        $defs = substr($js, $defsStart, $defsEnd - $defsStart);
+        $this->assertStringContainsString("if (!this.open) {\n            return [];\n        }", $defs);
+
+        $openStart = strpos($js, '    setDeckOpen(open) {');
+        $openEnd = strpos($js, '    syncDeckToggle() {', $openStart);
+        $this->assertNotFalse($openStart);
+        $this->assertNotFalse($openEnd);
+        $open = substr($js, $openStart, $openEnd - $openStart);
+        $this->assertStringContainsString('this.syncOrderLines();', $open);
+    }
+
     public function test_api_places_lists_protects_and_closes_positions_without_provider_leaks(): void
     {
         $user = $this->trader();
