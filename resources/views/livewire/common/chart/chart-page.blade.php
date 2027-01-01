@@ -112,22 +112,18 @@
                         <span data-chart-drawings-count hidden class="chart-drawings-count">0</span>
                     </button>
 
-                    <button type="button" data-chart-volume-toggle data-chart-toolbar-item aria-label="Hide volume" title="Hide volume" aria-pressed="true"
-                            class="chart-volume-toggle is-active flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-lg border border-slate-200 text-slate-500 transition hover:bg-slate-100 hover:text-slate-800 dark:border-slate-700 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-100">
-                        <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20v-6M9 20V9M14 20v-8M19 20V5" /><path d="M3 20h18" /></svg>
-                    </button>
-
                     <button type="button" data-chart-canvas-settings-toggle data-chart-toolbar-item aria-haspopup="dialog" aria-label="Open canvas settings" title="Canvas settings"
                             class="flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-lg border border-slate-200 text-slate-500 transition hover:bg-slate-100 hover:text-slate-800 dark:border-slate-700 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-100">
-                        <x-heroicon-o-adjustments-horizontal class="h-4 w-4" />
+                        <x-heroicon-o-cog-6-tooth class="h-4 w-4" />
                     </button>
 
                 </div>
 
-                <button type="button" data-chart-indicators-toggle data-chart-toolbar-item aria-haspopup="dialog" aria-expanded="false" aria-controls="chart-indicators-popup" aria-label="Indicators" title="Indicators — Levels, FVG, Blocks"
-                        class="chart-mobile-only chart-toolbar-icon-btn chart-indicators-toggle relative h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-lg border border-slate-200 text-slate-500 transition hover:bg-slate-100 hover:text-slate-800 dark:border-slate-700 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-100">
-                    <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h9M17 7h3M4 17h3M11 17h9" /><circle cx="15" cy="7" r="2" /><circle cx="9" cy="17" r="2" /></svg>
-                    <span data-chart-indicators-count class="chart-drawings-count" hidden>0</span>
+                <button type="button" data-chart-indicators-toggle data-chart-toolbar-item aria-haspopup="dialog" aria-expanded="false" aria-controls="chart-indicators-popup" aria-label="Indicators" title="Indicators — Volume, Levels, FVG, Blocks, MA, Fib"
+                        class="chart-toolbar-icon-btn chart-indicators-toggle relative inline-flex h-7 shrink-0 cursor-pointer items-center justify-center gap-1 rounded-lg border border-slate-200 px-2 text-[10px] leading-none font-black tracking-wide text-slate-500 transition hover:bg-slate-100 hover:text-slate-800 dark:border-slate-700 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-100">
+                    <svg class="h-3.5 w-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h9M17 7h3M4 17h3M11 17h9" /><circle cx="15" cy="7" r="2" /><circle cx="9" cy="17" r="2" /></svg>
+                    <span class="chart-btn-label">Indicators</span>
+                    <span data-chart-indicators-count class="chart-indicators-count" hidden>0</span>
                 </button>
 
                 <button type="button" data-chart-replay-toggle data-chart-toolbar-item aria-haspopup="dialog" aria-expanded="false" aria-controls="chart-replay-popup" aria-pressed="false" aria-label="Chart replay" title="Replay — jump to a date and replay candles with synchronized timeframes"
@@ -142,7 +138,7 @@
                     <span data-chart-fs-collapse class="hidden items-center"><x-heroicon-o-arrows-pointing-in class="h-4 w-4" /></span>
                 </button>
 
-                <button type="button" data-chart-more-toggle data-chart-toolbar-item aria-haspopup="dialog" aria-expanded="false" aria-controls="chart-more-tools-popup" aria-label="More chart tools" title="More chart tools — drawings list, volume, canvas settings"
+                <button type="button" data-chart-more-toggle data-chart-toolbar-item aria-haspopup="dialog" aria-expanded="false" aria-controls="chart-more-tools-popup" aria-label="More chart tools" title="More chart tools — drawings list, canvas settings"
                         class="chart-mobile-only chart-toolbar-icon-btn h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-lg border border-slate-200 text-slate-500 transition hover:bg-slate-100 hover:text-slate-800 dark:border-slate-700 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-100">
                     <svg class="h-4 w-4" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.7" /><circle cx="12" cy="12" r="1.7" /><circle cx="19" cy="12" r="1.7" /></svg>
                 </button>
@@ -1774,7 +1770,7 @@
                     <x-slot:header>
                         <div class="flex items-center gap-2.5 border-b border-slate-100 bg-white px-3.5 pb-2.5 pt-7 sm:pt-2.5 dark:border-slate-800 dark:bg-slate-900">
                             <span class="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-emerald-500 to-teal-600 text-white shadow-md shadow-emerald-500/25">
-                                <x-heroicon-o-adjustments-horizontal class="h-4 w-4" />
+                                <x-heroicon-o-cog-6-tooth class="h-4 w-4" />
                             </span>
                             <div class="min-w-0 flex-1">
                                 <h3 class="truncate text-sm font-black tracking-tight text-slate-800 dark:text-white">Canvas settings</h3>
@@ -1986,7 +1982,7 @@
                             </span>
                             <div class="min-w-0 flex-1">
                                 <h3 class="truncate text-sm font-black tracking-tight text-slate-800 dark:text-white">Indicators</h3>
-                                <p class="mt-0.5 truncate text-[10px] font-bold tracking-wide text-slate-400 uppercase dark:text-slate-500">Levels · FVG · Blocks · MA · Fib</p>
+                                <p class="mt-0.5 truncate text-[9px] font-bold tracking-wide text-slate-400 uppercase dark:text-slate-500">Volume · Levels · FVG · Blocks · MA · Fib</p>
                             </div>
                             <button type="button" @click="$store.popup.close('chart-indicators')" aria-label="Close indicators"
                                     class="flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-full text-slate-400 transition hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200">
@@ -1996,6 +1992,17 @@
                     </x-slot:header>
 
                     <div class="space-y-2 p-3.5">
+                        <button type="button" data-chart-volume-toggle data-chart-indicators-volume class="chart-sheet-row is-active" aria-label="Hide volume" title="Hide volume" aria-pressed="true">
+                            <span class="chart-sheet-row__icon bg-sky-500/10 text-sky-600 dark:bg-sky-500/15 dark:text-sky-400">
+                                <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20v-6M9 20V9M14 20v-8M19 20V5" /><path d="M3 20h18" /></svg>
+                            </span>
+                            <span class="min-w-0 flex-1 text-left">
+                                <span class="block text-[12px] font-bold text-slate-700 dark:text-slate-200">Volume</span>
+                                <span class="block text-[10px] font-medium text-slate-400 dark:text-slate-500">Show or hide the volume histogram</span>
+                            </span>
+                            <span data-chart-indicator-state="volume" class="chart-sheet-state">On</span>
+                        </button>
+
                         <button type="button" data-chart-indicators-open="levels" class="chart-sheet-row">
                             <span class="chart-sheet-row__icon bg-sky-500/10 text-sky-600 dark:bg-sky-500/15 dark:text-sky-400">
                                 <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 3 7.5 12 12l9-4.5L12 3Z" /><path d="m3 12 9 4.5 9-4.5" /><path d="m3 16.5 9 4.5 9-4.5" /></svg>
@@ -2069,7 +2076,7 @@
                             </span>
                             <div class="min-w-0 flex-1">
                                 <h3 class="truncate text-sm font-black tracking-tight text-slate-800 dark:text-white">Chart tools</h3>
-                                <p class="mt-0.5 truncate text-[10px] font-bold tracking-wide text-slate-400 uppercase dark:text-slate-500">Drawings · volume · settings</p>
+                                <p class="mt-0.5 truncate text-[10px] font-bold tracking-wide text-slate-400 uppercase dark:text-slate-500">Drawings · settings</p>
                             </div>
                             <button type="button" @click="$store.popup.close('chart-more-tools')" aria-label="Close chart tools"
                                     class="flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-full text-slate-400 transition hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200">
@@ -2079,17 +2086,6 @@
                     </x-slot:header>
 
                     <div class="space-y-2 p-3.5">
-                        <button type="button" data-chart-more-action="volume" class="chart-sheet-row" aria-pressed="true">
-                            <span class="chart-sheet-row__icon bg-sky-500/10 text-sky-600 dark:bg-sky-500/15 dark:text-sky-400">
-                                <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20v-6M9 20V9M14 20v-8M19 20V5" /><path d="M3 20h18" /></svg>
-                            </span>
-                            <span class="min-w-0 flex-1 text-left">
-                                <span class="block text-[12px] font-bold text-slate-700 dark:text-slate-200">Volume</span>
-                                <span class="block text-[10px] font-medium text-slate-400 dark:text-slate-500">Show or hide the volume histogram</span>
-                            </span>
-                            <span data-chart-more-state="volume" class="chart-sheet-state">On</span>
-                        </button>
-
                         <button type="button" data-chart-more-action="drawings" class="chart-sheet-row">
                             <span class="chart-sheet-row__icon bg-emerald-500/10 text-emerald-600 dark:bg-emerald-500/15 dark:text-emerald-400">
                                 <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 6h12M8 12h12M8 18h12" /><circle cx="4" cy="6" r="1" /><circle cx="4" cy="12" r="1" /><circle cx="4" cy="18" r="1" /></svg>
@@ -2104,7 +2100,7 @@
 
                         <button type="button" data-chart-more-action="canvas-settings" class="chart-sheet-row">
                             <span class="chart-sheet-row__icon bg-slate-500/10 text-slate-600 dark:bg-slate-500/15 dark:text-slate-300">
-                                <x-heroicon-o-adjustments-horizontal class="h-4 w-4" />
+                                <x-heroicon-o-cog-6-tooth class="h-4 w-4" />
                             </span>
                             <span class="min-w-0 flex-1 text-left">
                                 <span class="block text-[12px] font-bold text-slate-700 dark:text-slate-200">Canvas settings</span>

@@ -1274,13 +1274,6 @@ export class ChartWorkspace {
             return;
         }
 
-        if (action === 'volume') {
-            this.toggleVolume();
-            this.syncMoreToolsSheet();
-
-            return;
-        }
-
         store.close(MOBILE_MORE_POPUP);
         this.moreToggleBtn?.setAttribute('aria-expanded', 'false');
 
@@ -1296,15 +1289,17 @@ export class ChartWorkspace {
             return;
         }
 
-        const map = { levels: this.levelsToggleBtn, fvg: this.fvgToggleBtn, blocks: this.blocksToggleBtn, ma: this.maToggleBtn, fib: this.fibToggleBtn };
+        const map = { volume: this.volumeToggleBtn, levels: this.levelsToggleBtn, fvg: this.fvgToggleBtn, blocks: this.blocksToggleBtn, ma: this.maToggleBtn, fib: this.fibToggleBtn };
         let activeCount = 0;
-        const isAllowed = (feature) => (feature === 'ma' || feature === 'fib' ? true : this.isFeatureAllowed(feature));
+        const isAllowed = (feature) => (feature === 'volume' || feature === 'ma' || feature === 'fib' ? true : this.isFeatureAllowed(feature));
 
         Object.entries(map).forEach(([feature, source]) => {
-            const row = this.indicatorsSheetEl.querySelector(`[data-chart-indicators-open="${feature}"]`);
+            const row = feature === 'volume'
+                ? this.indicatorsSheetEl.querySelector('[data-chart-indicators-volume]')
+                : this.indicatorsSheetEl.querySelector(`[data-chart-indicators-open="${feature}"]`);
             const state = this.indicatorsSheetEl.querySelector(`[data-chart-indicator-state="${feature}"]`);
             const allowed = isAllowed(feature);
-            const on = allowed && source?.getAttribute('aria-pressed') === 'true';
+            const on = allowed && (feature === 'volume' ? this.volumeVisible !== false : source?.getAttribute('aria-pressed') === 'true');
 
             if (on) {
                 activeCount += 1;
@@ -1337,19 +1332,7 @@ export class ChartWorkspace {
             return;
         }
 
-        const volumeRow = this.moreToolsEl.querySelector('[data-chart-more-action="volume"]');
-        const volumeState = this.moreToolsEl.querySelector('[data-chart-more-state="volume"]');
         const countEl = this.moreToolsEl.querySelector('[data-chart-more-drawings-count]');
-        const volumeOn = this.volumeVisible !== false;
-
-        if (volumeRow) {
-            volumeRow.setAttribute('aria-pressed', volumeOn ? 'true' : 'false');
-            volumeRow.classList.toggle('is-active', volumeOn);
-        }
-
-        if (volumeState) {
-            volumeState.textContent = volumeOn ? 'On' : 'Off';
-        }
 
         if (countEl) {
             const raw = String(this.drawingsCountEl?.textContent || '').trim();
@@ -13528,14 +13511,15 @@ export class ChartWorkspace {
             return;
         }
 
-        const wrapped = !!indicators
+        const indicatorsVisible = !!indicators && indicators.offsetParent !== null && indicators.offsetWidth > 0;
+        const wrapped = indicatorsVisible
             && (indicators.getBoundingClientRect().top - el.getBoundingClientRect().top > 4);
         bar.classList.toggle('is-wrapped', wrapped);
 
         const cs = getComputedStyle(bar);
         const gap = parseFloat(cs.columnGap) || parseFloat(cs.gap) || 0;
         const inner = Math.max(0, bar.clientWidth - (parseFloat(cs.paddingLeft) || 0) - (parseFloat(cs.paddingRight) || 0));
-        const indicatorsWidth = wrapped || !indicators ? 0 : indicators.offsetWidth + gap;
+        const indicatorsWidth = wrapped || !indicatorsVisible ? 0 : indicators.offsetWidth + gap;
         const available = Math.max(0, inner - indicatorsWidth);
         const items = this.toolbarItems();
         const contentWidth = items.reduce((max, item) => Math.max(max, item.offsetLeft + item.offsetWidth), 0);
@@ -13663,7 +13647,7 @@ export class ChartWorkspace {
             this.volumeToggleBtn.title = label;
         }
 
-        this.syncMoreToolsSheet();
+        this.syncMobileIndicatorsSheet();
 
         if (this.hoverCandle) {
             this.renderLegend(this.hoverCandle);

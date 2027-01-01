@@ -51,8 +51,8 @@ class MovingAverageIndicatorTest extends TestCase
             'refreshMovingAverages()',
             'chart.addSeries(LineSeries, {',
             'chart.removeSeries(entry.series);',
-            'const map = { levels: this.levelsToggleBtn, fvg: this.fvgToggleBtn, blocks: this.blocksToggleBtn, ma: this.maToggleBtn, fib: this.fibToggleBtn };',
-            "const isAllowed = (feature) => (feature === 'ma' || feature === 'fib' ? true : this.isFeatureAllowed(feature));",
+            'const map = { volume: this.volumeToggleBtn, levels: this.levelsToggleBtn, fvg: this.fvgToggleBtn, blocks: this.blocksToggleBtn, ma: this.maToggleBtn, fib: this.fibToggleBtn };',
+            "const isAllowed = (feature) => (feature === 'volume' || feature === 'ma' || feature === 'fib' ? true : this.isFeatureAllowed(feature));",
             'const targets = { levels: this.levelsToggleBtn, fvg: this.fvgToggleBtn, blocks: this.blocksToggleBtn, ma: this.maToggleBtn, fib: this.fibToggleBtn };',
         ] as $needle) {
             $this->assertStringContainsString($needle, $workspace);

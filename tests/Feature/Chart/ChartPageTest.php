@@ -4,8 +4,10 @@ namespace Tests\Feature\Chart;
 
 use App\Livewire\Common\Chart\ChartPage;
 use App\Models\User;
+use App\Services\Chart\ChartDataService;
 use Database\Seeders\MarketDataSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Tests\TestCase;
 
 class ChartPageTest extends TestCase
@@ -69,7 +71,7 @@ class ChartPageTest extends TestCase
     {
         $css = str_replace("\r\n", "\n", file_get_contents(resource_path('css/chart.css')));
         $this->assertStringContainsString('@media (min-width: 901px)', $css);
-        $this->assertStringContainsString("html[data-draw-dock-collapsed] .chart-workspace .chart-draw-dock", $css);
+        $this->assertStringContainsString('html[data-draw-dock-collapsed] .chart-workspace .chart-draw-dock', $css);
         $this->assertStringContainsString("height: 100%;\n        max-height: none;\n        transform: none !important;", $css);
         $this->assertStringContainsString(".chart-workspace .chart-draw-dock .chart-dock-toggle {\n        display: none !important;", $css);
 
@@ -93,7 +95,7 @@ class ChartPageTest extends TestCase
         $this->assertStringContainsString('data-chart-replay-use-nearest', $workspace);
         $this->assertStringContainsString('isSecondsReplayMode()', $workspace);
         $this->assertStringContainsString('replayBaseStep()', $workspace);
-        $this->assertStringContainsString("timeframe: micro ? null : this.timeframe", $workspace);
+        $this->assertStringContainsString('timeframe: micro ? null : this.timeframe', $workspace);
         $this->assertStringContainsString('Seconds replay · stored 1s candles se banta hai', $workspace);
         $this->assertStringContainsString('liveConfig.poll_ms', $workspace);
         $this->assertStringContainsString('liveConfig.seconds_poll_ms', $workspace);
@@ -138,7 +140,7 @@ class ChartPageTest extends TestCase
         $this->assertStringContainsString('this.instrumentFallbackTried = true;', $workspace);
         $this->assertStringContainsString('error?.status === 422', $workspace);
         $this->assertStringContainsString('this.instrument = this.config.default_instrument;', $workspace);
-        $this->assertStringContainsString("error.status = response.status;", $api);
+        $this->assertStringContainsString('error.status = response.status;', $api);
     }
 
     public function test_auto_mode_gap_is_maintained_two_way_without_false_scroll_back(): void
@@ -159,7 +161,7 @@ class ChartPageTest extends TestCase
     {
         $trader = User::factory()->create(['role' => 'trader', 'timezone' => 'auto']);
 
-        $fyersId = \Illuminate\Support\Facades\DB::table('data_sources')->insertGetId([
+        $fyersId = DB::table('data_sources')->insertGetId([
             'code' => 'fyers',
             'name' => 'Fyers',
             'type' => 'broker',
@@ -169,7 +171,7 @@ class ChartPageTest extends TestCase
             'created_at' => now(),
             'updated_at' => now(),
         ]);
-        \Illuminate\Support\Facades\DB::table('symbols')->insert([
+        DB::table('symbols')->insert([
             'data_source_id' => $fyersId,
             'code' => 'NSE:TEST-EQ',
             'provider_symbol' => 'NSE:TEST-EQ',
@@ -186,7 +188,7 @@ class ChartPageTest extends TestCase
             'updated_at' => now(),
         ]);
 
-        $service = app(\App\Services\Chart\ChartDataService::class);
+        $service = app(ChartDataService::class);
         $config = $service->chartConfig($trader);
         $symbols = collect($config['symbols'])->keyBy('code');
 
@@ -476,7 +478,7 @@ class ChartPageTest extends TestCase
         $this->assertStringNotContainsString('this.focusRecent();', $steps);
         $this->assertSame(2, substr_count($steps, 'this.followReplayAppend(previousLength);'));
 
-        $this->assertStringContainsString("if (!this.chart || !this.autoScroll || this.scrolledBack)", $js);
+        $this->assertStringContainsString('if (!this.chart || !this.autoScroll || this.scrolledBack)', $js);
         $this->assertStringContainsString('const next = { from: range.from + added, to: range.to + added };', $js);
         $this->assertStringContainsString('this.fitFreePriceScaleToReplay();', $js);
         $this->assertStringContainsString('priceScale.applyOptions({ autoScale: false });', $js);
@@ -884,7 +886,10 @@ class ChartPageTest extends TestCase
             ->assertSee('data-chart-indicators-open="fvg"', false)
             ->assertSee('data-chart-indicators-open="blocks"', false)
             ->assertSee('data-chart-more-tools', false)
-            ->assertSee('data-chart-more-action="volume"', false)
+            ->assertSee('data-chart-indicators-volume', false)
+            ->assertSee('data-chart-indicator-state="volume"', false)
+            ->assertDontSee('data-chart-more-action="volume"', false)
+            ->assertDontSee('data-chart-more-state="volume"', false)
             ->assertDontSee('data-chart-more-action="range"', false)
             ->assertSee('data-chart-more-action="drawings"', false)
             ->assertSee('data-chart-more-action="canvas-settings"', false)
@@ -938,6 +943,37 @@ class ChartPageTest extends TestCase
         foreach ($requiredCss as $needle) {
             $this->assertStringContainsString($needle, $css);
         }
+    }
+
+    public function test_chart_desktop_uses_unified_indicators_popup_with_volume_and_gear_canvas_settings(): void
+    {
+        $trader = User::factory()->create(['role' => 'trader']);
+
+        $this->actingAs($trader)
+            ->get('/trader/chart')
+            ->assertOk()
+            ->assertSee('data-chart-indicators-toggle', false)
+            ->assertSee('<span class="chart-btn-label">Indicators</span>', false)
+            ->assertSee('Volume · Levels · FVG · Blocks · MA · Fib', false)
+            ->assertSee('data-chart-indicators-volume', false)
+            ->assertSee('data-chart-indicator-state="volume"', false)
+            ->assertDontSee('data-chart-more-action="volume"', false)
+            ->assertDontSee('data-chart-more-state="volume"', false);
+
+        $blade = file_get_contents(resource_path('views/livewire/common/chart/chart-page.blade.php'));
+        $this->assertStringNotContainsString('chart-mobile-only chart-toolbar-icon-btn chart-indicators-toggle', $blade);
+        $this->assertStringNotContainsString('data-chart-volume-toggle data-chart-toolbar-item', $blade);
+        $this->assertStringContainsString('<x-heroicon-o-cog-6-tooth class="h-4 w-4" />', $blade);
+        $this->assertStringContainsString('data-chart-canvas-settings-toggle', $blade);
+
+        $workspace = file_get_contents(resource_path('js/chart/workspace.js'));
+        $this->assertStringContainsString('volume: this.volumeToggleBtn', $workspace);
+        $this->assertStringContainsString("feature === 'volume' || feature === 'ma' || feature === 'fib'", $workspace);
+        $this->assertStringContainsString("? this.indicatorsSheetEl.querySelector('[data-chart-indicators-volume]')", $workspace);
+        $this->assertStringNotContainsString("action === 'volume'", $workspace);
+
+        $css = file_get_contents(resource_path('css/chart.css'));
+        $this->assertStringContainsString('.chart-indicators-count', $css);
     }
 
     public function test_chart_quick_ring_exposes_twelve_defaults_and_full_customization(): void
@@ -1023,10 +1059,10 @@ class ChartPageTest extends TestCase
             'addCustomTimeframe()',
             'addCustomCandle()',
             'resetDefaults()',
-            "await this.host.selectTimeframeForAi(item.token)",
+            'await this.host.selectTimeframeForAi(item.token)',
             "await this.host.selectCandleTypeForAi({ candle_type: 'ticks', size: item.size })",
             "await this.host.selectCandleTypeForAi({ candle_type: 'range', range_multiplier: item.multiplier })",
-            "this.host.engine?.setTool?.(item.tool)",
+            'this.host.engine?.setTool?.(item.tool)',
             "this.root.querySelectorAll('[data-chart-quick-ring-enabled]')",
             'chart-quick-ring-settings__row',
             'chart-quick-ring-settings__pick',
@@ -1081,7 +1117,7 @@ class ChartPageTest extends TestCase
             $engine
         );
         $this->assertStringContainsString("mode: 'move',\n                    handleIndex: null,", $engine);
-        $this->assertStringContainsString("origins: drawing.points.map((p) => ({ logical: this.mapper.timeToLogical(p.time), price: p.price })),", $engine);
+        $this->assertStringContainsString('origins: drawing.points.map((p) => ({ logical: this.mapper.timeToLogical(p.time), price: p.price })),', $engine);
     }
 
     public function test_long_and_short_position_corner_handles_use_directional_resize_cursors(): void
@@ -1154,7 +1190,7 @@ class ChartPageTest extends TestCase
             'toggleAllDrawingsLock()',
             'syncDrawingsBulk(drawings, hasDrawings)',
             'ICON_EYE_OFF',
-            "chart-drawings-row-action",
+            'chart-drawings-row-action',
             'drawing.hidden === true',
         ] as $needle) {
             $this->assertStringContainsString($needle, $workspace);
@@ -1242,7 +1278,7 @@ class ChartPageTest extends TestCase
             "event.pointerType === 'touch'",
             "this.engine.tool !== 'cursor'",
             "this.chart.priceScale('right').width()",
-            "this.chart.timeScale().height()",
+            'this.chart.timeScale().height()',
             "window.addEventListener('pointerup', this.chartPanEndHandler, true)",
             "window.removeEventListener('pointerup', this.chartPanEndHandler, true)",
         ] as $needle) {
@@ -1378,7 +1414,7 @@ class ChartPageTest extends TestCase
             "this.fullPlaceholder = this.input?.getAttribute('placeholder') || '';",
             'updateInputPlaceholder(width);',
             'updateInputPlaceholder(width) {',
-            "? this.fullPlaceholder",
+            '? this.fullPlaceholder',
             ": (width >= 125 ? 'Ask Trader Bot…' : 'Ask AI…');",
         ] as $needle) {
             $this->assertStringContainsString($needle, $js);
