@@ -1461,4 +1461,44 @@ class PaperOrderEngineTest extends TestCase
         auth()->logout();
         $this->postJson("/trader/paper/accounts/{$account->account_no}/orders/{$pending->id}/cancel")->assertUnauthorized();
     }
+
+    public function test_snapshot_exposes_order_counts_and_position_projected_pnl(): void
+    {
+        $user = $this->trader();
+        $account = $this->usdAccount($user, ['allowed_symbols' => ['XAUUSD']]);
+        $this->setQuote('XAUUSD', 2649.50, 2650.00);
+
+        $this->orders()->placeMarketOrder($user, $account, [
+            'symbol' => 'XAUUSD',
+            'side' => 'buy',
+            'qty' => 0.10,
+            'sl_price' => 2645.00,
+            'tp_price' => 2660.00,
+        ]);
+        $this->orders()->placePendingOrder($user, $account, [
+            'symbol' => 'XAUUSD',
+            'type' => 'limit',
+            'side' => 'buy',
+            'qty' => 0.10,
+            'price' => 2640.00,
+        ]);
+
+        $snapshot = $this->snapshot($account);
+        $this->assertSame(2, $snapshot['orders_total']);
+        $this->assertSame(1, $snapshot['orders_filled']);
+        $this->assertSame(1, $snapshot['pending_orders']);
+        $this->assertCount(1, $snapshot['positions']);
+
+        $position = $snapshot['positions'][0];
+        $this->assertSame(-50.0, (float) $position['sl_pnl']);
+        $this->assertSame(100.0, (float) $position['tp_pnl']);
+
+        $this->setQuote('XAUUSD', 2652.00, 2652.50);
+        $snapshot = $this->snapshot($account);
+        $position = $snapshot['positions'][0];
+
+        $this->assertSame(20.0, (float) $position['floating_pnl']);
+        $this->assertSame(-50.0, (float) $position['sl_pnl']);
+        $this->assertSame(100.0, (float) $position['tp_pnl']);
+    }
 }

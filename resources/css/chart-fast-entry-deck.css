@@ -1856,3 +1856,882 @@
         font-size: 7.5px;
     }
 }
+
+/* ---------- Cockpit tabs, compact layout, reusable wheel, position lines ---------- */
+.chart-deck__body {
+    gap: 6px;
+    padding: 7px 9px 10px;
+}
+
+.chart-deck__tabs {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 3px;
+    flex: 0 0 auto;
+    padding: 3px;
+    border-radius: 10px;
+    background: var(--deck-surface);
+    border: 1px solid var(--deck-line);
+}
+
+.chart-deck__tab {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    height: 24px;
+    border: 0;
+    border-radius: 7px;
+    background: transparent;
+    color: var(--deck-text-soft);
+    font-family: inherit;
+    font-size: 9px;
+    font-weight: 900;
+    letter-spacing: 0.02em;
+    cursor: pointer;
+    transition: background 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.chart-deck__tab.is-active {
+    color: #047857;
+    background: var(--deck-surface-strong);
+    box-shadow: 0 1px 4px rgb(15 23 42 / 0.14), inset 0 0 0 1px rgb(16 185 129 / 0.32);
+}
+
+.dark .chart-deck__tab.is-active {
+    color: #6ee7b7;
+}
+
+.chart-deck__tab:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+}
+
+.chart-deck__tab-badge {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 15px;
+    height: 15px;
+    padding: 0 4px;
+    border-radius: 999px;
+    font-size: 7.5px;
+    font-weight: 900;
+    color: #fff;
+    background: #059669;
+    font-variant-numeric: tabular-nums;
+}
+
+.chart-deck__tab-badge.is-zero {
+    color: var(--deck-faint);
+    background: rgb(148 163 184 / 0.24);
+}
+
+.chart-deck__panel {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    flex: 1 1 auto;
+    min-height: 0;
+}
+
+.chart-deck__panel[hidden] {
+    display: none !important;
+}
+
+.chart-deck.is-no-account .chart-deck__tabs,
+.chart-deck.is-no-account .chart-deck__panel {
+    display: none !important;
+}
+
+.chart-deck__statusline {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-wrap: wrap;
+    gap: 3px;
+    flex: 0 0 auto;
+}
+
+.chart-deck__status-pill {
+    display: inline-flex;
+    align-items: center;
+    height: 17px;
+    padding: 0 6px;
+    border-radius: 999px;
+    border: 1px solid var(--deck-line);
+    background: var(--deck-surface-strong);
+    color: var(--deck-text-soft);
+    font-size: 7.5px;
+    font-weight: 800;
+    letter-spacing: 0.01em;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+}
+
+.chart-deck__stats {
+    gap: 3px;
+}
+
+.chart-deck__stat {
+    padding: 4px 5px;
+    border-radius: 8px;
+}
+
+.chart-deck__stat-label {
+    font-size: 7px;
+}
+
+.chart-deck__stat-value {
+    font-size: 9.5px;
+}
+
+.chart-deck__ticket {
+    gap: 5px;
+}
+
+.chart-deck__protection {
+    gap: 3px;
+}
+
+.chart-deck__prot {
+    height: 27px;
+}
+
+.chart-deck__prot.is-wheel-active {
+    border-color: rgb(16 185 129 / 0.55);
+    box-shadow: 0 0 0 2px rgb(16 185 129 / 0.1);
+}
+
+.chart-deck__prot--stop.is-wheel-active {
+    border-color: rgb(245 158 11 / 0.68);
+    box-shadow: 0 0 0 2px rgb(245 158 11 / 0.14);
+}
+
+.chart-deck__prot--entry.is-wheel-active {
+    border-color: rgb(14 165 233 / 0.68);
+    box-shadow: 0 0 0 2px rgb(14 165 233 / 0.14);
+}
+
+.chart-deck__price-wheel-box {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex: 0 0 auto;
+    padding: 5px 8px;
+    border-radius: 11px;
+    background: var(--deck-surface);
+    border: 1px solid var(--deck-line);
+}
+
+.chart-deck__wheel--shared {
+    width: 56px;
+    height: 56px;
+    flex: 0 0 auto;
+}
+
+.chart-deck__wheel--shared .chart-deck__wheel-center {
+    width: 40px;
+    height: 40px;
+}
+
+.chart-deck__wheel--shared .chart-deck__wheel-value {
+    max-width: 36px;
+    font-size: 7.5px;
+}
+
+.chart-deck__wheel--shared .chart-deck__wheel-label {
+    font-size: 6px;
+}
+
+.chart-deck__wheel.is-kind-sl {
+    --wheel-accent: #f43f5e;
+    --wheel-accent-soft: rgb(244 63 94 / 0.2);
+}
+
+.chart-deck__wheel.is-kind-tp {
+    --wheel-accent: #10b981;
+    --wheel-accent-soft: rgb(16 185 129 / 0.2);
+}
+
+.chart-deck__wheel.is-kind-limit {
+    --wheel-accent: #0ea5e9;
+    --wheel-accent-soft: rgb(14 165 233 / 0.2);
+}
+
+.chart-deck__wheel.is-kind-stop {
+    --wheel-accent: #f59e0b;
+    --wheel-accent-soft: rgb(245 158 11 / 0.2);
+}
+
+.chart-deck__wheel-side {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 4px;
+    min-width: 0;
+    flex: 1 1 auto;
+}
+
+.chart-deck__wheel-picker {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 3px;
+}
+
+.chart-deck__wheel-pick {
+    height: 20px;
+    padding: 0 7px;
+    border-radius: 6px;
+    border: 1px solid var(--deck-line);
+    background: var(--deck-surface-strong);
+    color: var(--deck-text-soft);
+    font-family: inherit;
+    font-size: 8px;
+    font-weight: 900;
+    letter-spacing: 0.03em;
+    cursor: pointer;
+    transition: background 0.14s ease, color 0.14s ease, transform 0.08s ease;
+}
+
+.chart-deck__wheel-pick[hidden] {
+    display: none !important;
+}
+
+.chart-deck__wheel-pick.is-active {
+    color: #fff;
+    background: var(--deck-text);
+    border-color: transparent;
+}
+
+.dark .chart-deck__wheel-pick.is-active {
+    color: #0f172a;
+    background: #f1f5f9;
+}
+
+.chart-deck__wheel-pick:active:not(:disabled) {
+    transform: scale(0.95);
+}
+
+.chart-deck__wheel-pick:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+}
+
+.chart-deck__wheel--shared + .chart-deck__wheel-side .chart-deck__wheel-hint {
+    font-size: 6.5px;
+    font-weight: 800;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--deck-faint);
+    white-space: nowrap;
+}
+
+.chart-deck__keypad {
+    margin-top: 0;
+}
+
+.chart-deck__side {
+    height: 60px;
+}
+
+.chart-deck__dial {
+    width: 82px;
+    height: 82px;
+}
+
+.chart-deck__dial-center {
+    width: 56px;
+    height: 56px;
+}
+
+.chart-deck__dial-input {
+    width: 52px;
+    font-size: 13px;
+}
+
+.chart-deck__qty-row {
+    margin-top: 2px;
+}
+
+.chart-deck__actions,
+.chart-deck__manage-bar {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 5px;
+    flex: 0 0 auto;
+}
+
+.chart-deck__action {
+    height: 28px;
+}
+
+.chart-deck__manage-bar {
+    gap: 5px;
+}
+
+.chart-deck.is-busy .chart-deck__live-dot {
+    animation: deck-live-pulse 0.7s ease-in-out infinite;
+}
+
+@keyframes deck-live-pulse {
+    0%, 100% { opacity: 1; }
+    50% { opacity: 0.35; }
+}
+
+/* Position lines: live entry P&L + SL/TP projected P&L on chart */
+.chart-deck__price-line.is-pos-entry {
+    --line-color: #0ea5e9;
+}
+
+.chart-deck__price-line.is-pos-entry.is-buy {
+    --line-color: #059669;
+}
+
+.chart-deck__price-line.is-pos-entry.is-sell {
+    --line-color: #e11d48;
+}
+
+.chart-deck__price-line.is-pos-entry::before {
+    opacity: 0.95;
+}
+
+.chart-deck__price-line.is-pos-sl {
+    --line-color: #f43f5e;
+}
+
+.chart-deck__price-line.is-pos-sl::before {
+    border-top-style: dashed;
+}
+
+.chart-deck__price-line.is-pos-tp {
+    --line-color: #10b981;
+}
+
+.chart-deck__price-line.is-pos-tp::before {
+    border-top-style: dashed;
+}
+
+.chart-deck__price-line.is-readonly::before {
+    opacity: 0.7;
+}
+
+.chart-deck__price-line.is-readonly .chart-deck__price-line-tag {
+    pointer-events: none;
+    cursor: default;
+    font-size: 8px;
+}
+
+.chart-deck__price-line.is-pos-entry .chart-deck__price-line-tag {
+    margin-left: 8px;
+}
+
+.chart-deck__price-line.is-pos-sl .chart-deck__price-line-tag,
+.chart-deck__price-line.is-pos-tp .chart-deck__price-line-tag {
+    margin-left: 128px;
+}
+
+/* Compact fit: keep the whole New Order ticket + bottom keypad visible without scrolling */
+.chart-deck__body {
+    gap: 5px;
+    padding: 6px 8px 9px;
+}
+
+.chart-deck__ticket {
+    gap: 4px;
+}
+
+.chart-deck__stat {
+    padding: 3px 5px;
+}
+
+.chart-deck__wheel--shared {
+    width: 50px;
+    height: 50px;
+}
+
+.chart-deck__wheel--shared .chart-deck__wheel-center {
+    width: 36px;
+    height: 36px;
+}
+
+.chart-deck__wheel--shared .chart-deck__wheel-value {
+    max-width: 33px;
+    font-size: 7px;
+}
+
+.chart-deck__price-wheel-box {
+    padding: 4px 7px;
+    gap: 7px;
+}
+
+.chart-deck__dial {
+    width: 74px;
+    height: 74px;
+}
+
+.chart-deck__dial-center {
+    width: 50px;
+    height: 50px;
+}
+
+.chart-deck__dial-input {
+    width: 46px;
+    font-size: 12.5px;
+}
+
+.chart-deck__side {
+    height: 54px;
+}
+
+.chart-deck__side-label {
+    font-size: 13.5px;
+}
+
+.chart-deck__action {
+    height: 26px;
+}
+
+.chart-deck__qty-row {
+    margin-top: 1px;
+}
+
+.chart-deck__notice {
+    padding: 4px 7px;
+    font-size: 9px;
+    line-height: 1.3;
+}
+
+/* ---------- Two side-by-side wheels with editable center inputs ---------- */
+.chart-deck__wheel-bank {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 6px;
+    flex: 0 0 auto;
+}
+
+.chart-deck__wheel-card {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 4px 4px 3px;
+    border-radius: 12px;
+    background: var(--deck-surface);
+    border: 1px solid var(--deck-line);
+}
+
+.chart-deck__wheel--bank {
+    width: 64px;
+    height: 64px;
+}
+
+.chart-deck__wheel--bank .chart-deck__wheel-center {
+    width: 46px;
+    height: 46px;
+    gap: 1px;
+    pointer-events: auto;
+}
+
+.chart-deck__wheel-label-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0 2px;
+    border: 0;
+    background: transparent;
+    font-family: inherit;
+    font-size: 6.5px;
+    font-weight: 900;
+    letter-spacing: 0.12em;
+    line-height: 1;
+    color: var(--wheel-accent);
+    cursor: pointer;
+}
+
+.chart-deck__wheel-label-btn:disabled {
+    cursor: not-allowed;
+}
+
+.chart-deck__wheel-input {
+    width: 43px;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    outline: none;
+    text-align: center;
+    font-family: inherit;
+    font-size: 11px;
+    font-weight: 900;
+    letter-spacing: -0.01em;
+    line-height: 1.15;
+    color: var(--deck-text);
+    font-variant-numeric: tabular-nums;
+    cursor: text;
+}
+
+.chart-deck__wheel-input:disabled {
+    color: var(--deck-faint);
+    cursor: not-allowed;
+}
+
+.chart-deck__wheel.is-turning .chart-deck__wheel-ring {
+    transition: none;
+}
+
+/* ---------- Qty dial rotation + haptic press feedback ---------- */
+.chart-deck__dial-ring {
+    background:
+        conic-gradient(from 0deg, transparent 0deg 312deg, #10b981 312deg 360deg),
+        repeating-conic-gradient(from 0deg, rgb(100 116 139 / 0.55) 0deg 3.6deg, transparent 3.6deg 9deg);
+    transform: rotate(var(--dial-angle, 0deg));
+    transition: transform 0.14s cubic-bezier(0.22, 0.9, 0.32, 1.2), opacity 0.15s ease;
+}
+
+.dark .chart-deck__dial-ring {
+    background:
+        conic-gradient(from 0deg, transparent 0deg 312deg, #34d399 312deg 360deg),
+        repeating-conic-gradient(from 0deg, rgb(148 163 184 / 0.5) 0deg 3.6deg, transparent 3.6deg 9deg);
+}
+
+.chart-deck__dial.is-dragging .chart-deck__dial-ring {
+    transition: none;
+}
+
+.chart-deck__side.is-firing {
+    transform: scale(0.94);
+    filter: brightness(1.08);
+}
+
+/* ---------- Compact stats/status to make room for two wheels ---------- */
+.chart-deck__stats {
+    gap: 2px;
+}
+
+.chart-deck__stat {
+    padding: 2px 4px;
+    border-radius: 7px;
+}
+
+.chart-deck__stat-label {
+    font-size: 6.3px;
+}
+
+.chart-deck__stat-value {
+    font-size: 9px;
+}
+
+.chart-deck__statusline {
+    gap: 0;
+    justify-content: space-between;
+}
+
+.chart-deck__status-pill {
+    height: 14px;
+    padding: 0 4px;
+    border: 0;
+    background: transparent;
+    font-size: 6.8px;
+}
+
+.chart-deck__action {
+    height: 25px;
+}
+
+/* Final density pass: two 64px wheels + compact rows, full ticket + notice fit without scroll */
+.chart-deck__body {
+    gap: 4px;
+    padding: 5px 8px 8px;
+}
+
+.chart-deck__ticket {
+    gap: 3px;
+}
+
+.chart-deck__prot {
+    height: 24px;
+}
+
+.chart-deck__wheel-card {
+    padding: 2px 3px;
+}
+
+.chart-deck__stat {
+    padding: 1px 4px;
+}
+
+.chart-deck__stat-label {
+    font-size: 6px;
+}
+
+.chart-deck__stat-value {
+    font-size: 8.8px;
+}
+
+.chart-deck__status-pill {
+    height: 12px;
+    font-size: 6.5px;
+}
+
+.chart-deck__action {
+    height: 24px;
+}
+
+.chart-deck__notice {
+    padding: 3px 6px;
+    font-size: 8.5px;
+    line-height: 1.2;
+}
+
+.chart-deck__wheel--bank .chart-deck__wheel-center {
+    width: 48px;
+    height: 48px;
+}
+
+.chart-deck__wheel-input {
+    width: 46px;
+    font-size: 10px;
+}
+
+/* ---------- Vertical physics wheels (Qty + 2 price wheels in one row) ---------- */
+.chart-deck__wheel-bank {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 5px;
+}
+
+.chart-deck__spin {
+    --spin-accent: #10b981;
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 2px;
+    padding: 3px 4px 4px;
+    border-radius: 10px;
+    background: var(--deck-surface);
+    border: 1px solid var(--deck-line);
+    cursor: ns-resize;
+    touch-action: none;
+    user-select: none;
+    -webkit-user-select: none;
+}
+
+.chart-deck__spin--qty,
+.chart-deck__spin.is-kind-tp {
+    --spin-accent: #10b981;
+}
+
+.chart-deck__spin.is-kind-sl {
+    --spin-accent: #f43f5e;
+}
+
+.chart-deck__spin.is-kind-limit {
+    --spin-accent: #0ea5e9;
+}
+
+.chart-deck__spin.is-kind-stop {
+    --spin-accent: #f59e0b;
+}
+
+.chart-deck__spin.is-off {
+    opacity: 0.45;
+    cursor: not-allowed;
+}
+
+.chart-deck__spin.is-dragging {
+    border-color: var(--spin-accent);
+    cursor: grabbing;
+}
+
+.chart-deck__spin:focus-visible {
+    outline: none;
+    box-shadow: 0 0 0 2px var(--spin-accent);
+}
+
+.chart-deck__spin-label {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0 2px;
+    border: 0;
+    background: transparent;
+    font-family: inherit;
+    font-size: 6.5px;
+    font-weight: 900;
+    letter-spacing: 0.12em;
+    line-height: 1;
+    color: var(--spin-accent);
+}
+
+.chart-deck__spin-label-btn {
+    cursor: pointer;
+    pointer-events: auto;
+}
+
+.chart-deck__spin-label-btn:disabled {
+    cursor: not-allowed;
+}
+
+.chart-deck__spin-window {
+    position: relative;
+    width: 100%;
+    height: 52px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+    border-radius: 8px;
+    border: 1px solid var(--deck-line);
+    background: linear-gradient(180deg, rgb(148 163 184 / 0.16), transparent 30%, transparent 70%, rgb(148 163 184 / 0.16));
+}
+
+.dark .chart-deck__spin-window {
+    background: linear-gradient(180deg, rgb(148 163 184 / 0.12), transparent 30%, transparent 70%, rgb(148 163 184 / 0.12));
+}
+
+.chart-deck__spin-window::before {
+    content: '';
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: 50%;
+    height: 22px;
+    transform: translateY(-50%);
+    background: var(--deck-surface-strong);
+    border-top: 1px solid var(--spin-accent);
+    border-bottom: 1px solid var(--spin-accent);
+    opacity: 0.9;
+    pointer-events: none;
+}
+
+.chart-deck__spin-rail {
+    position: absolute;
+    left: 4px;
+    right: 4px;
+    top: -14px;
+    height: calc(100% + 28px);
+    z-index: 1;
+    pointer-events: none;
+    background: repeating-linear-gradient(to bottom, rgb(148 163 184 / 0.55) 0 1px, transparent 1px 14px);
+    transform: translateY(var(--spin-shift, 0px));
+    -webkit-mask: linear-gradient(to bottom, transparent, #000 22%, #000 78%, transparent);
+    mask: linear-gradient(to bottom, transparent, #000 22%, #000 78%, transparent);
+    opacity: 0.8;
+}
+
+.chart-deck__spin-input {
+    position: relative;
+    z-index: 2;
+    width: 100%;
+    padding: 0 2px;
+    border: 0;
+    background: transparent;
+    outline: none;
+    text-align: center;
+    font-family: inherit;
+    font-size: 9.5px;
+    font-weight: 900;
+    letter-spacing: -0.01em;
+    line-height: 1.15;
+    color: var(--deck-text);
+    font-variant-numeric: tabular-nums;
+    cursor: text;
+}
+
+.chart-deck__spin.is-dragging .chart-deck__spin-input {
+    color: var(--spin-accent);
+}
+
+.chart-deck__spin-input:disabled {
+    color: var(--deck-faint);
+    cursor: not-allowed;
+}
+
+/* Compact SELL / BUY buttons (qty wheel moved into the one-line wheel bank) */
+.chart-deck__keypad--buttons {
+    grid-template-columns: 1fr 1fr;
+    gap: 6px;
+}
+
+.chart-deck__keypad--buttons .chart-deck__side {
+    flex-direction: row;
+    gap: 6px;
+    height: 42px;
+    border-radius: 11px;
+}
+
+.chart-deck__keypad--buttons .chart-deck__side-label {
+    font-size: 13.5px;
+}
+
+.chart-deck__keypad--buttons .chart-deck__side-price {
+    font-size: 9.5px;
+}
+
+/* ---------- Positions tab: account stats mirror ---------- */
+.chart-deck__panel-stats {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 3px;
+    flex: 0 0 auto;
+}
+
+.chart-deck__panel-stats > span {
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+    min-width: 0;
+    padding: 3px 4px;
+    border-radius: 7px;
+    background: var(--deck-surface);
+    border: 1px solid var(--deck-line);
+    font-variant-numeric: tabular-nums;
+}
+
+.chart-deck__panel-stats em {
+    font-style: normal;
+    font-size: 6.3px;
+    font-weight: 800;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    color: var(--deck-faint);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.chart-deck__panel-stats b {
+    font-size: 8.8px;
+    font-weight: 900;
+    color: var(--deck-text);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.chart-deck__panel-stats b.is-up {
+    color: var(--deck-ok);
+}
+
+.chart-deck__panel-stats b.is-down {
+    color: var(--deck-bad);
+}
+
+.chart-deck__panel-stats > span.chart-deck__panel-stats-wide {
+    grid-column: 1 / -1;
+    flex-direction: row;
+    align-items: center;
+    justify-content: center;
+    height: 16px;
+    padding: 0 4px;
+    font-size: 7px;
+    font-weight: 800;
+    color: var(--deck-text-soft);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.chart-deck__spin.is-settling .chart-deck__spin-rail {
+    transition: transform 0.14s ease-out;
+}

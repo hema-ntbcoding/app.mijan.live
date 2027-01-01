@@ -67,6 +67,11 @@ class PaperAccountSnapshot
             ->orderBy('id')
             ->get();
 
+        $orderStats = PaperOrder::query()
+            ->where('trading_account_id', $account->id)
+            ->selectRaw('COUNT(*) as total_orders, COALESCE(SUM(CASE WHEN status = ? THEN 1 ELSE 0 END), 0) as filled_orders', [PaperOrder::STATUS_FILLED])
+            ->first();
+
         return [
             'id' => $account->id,
             'account_no' => $account->account_no,
@@ -83,6 +88,8 @@ class PaperAccountSnapshot
             'margin_level' => $marginUsed > 0 ? round($equity / $marginUsed * 100, 2) : null,
             'open_positions' => $positions->count(),
             'pending_orders' => $pendingOrders->count(),
+            'orders_total' => (int) ($orderStats->total_orders ?? 0),
+            'orders_filled' => (int) ($orderStats->filled_orders ?? 0),
             'positions' => $rows,
             'orders' => $pendingOrders->map(fn (PaperOrder $order) => $this->pendingOrderRow($order))->all(),
             'policy' => $this->risk->forDisplay($this->effectivePolicy($account)),
@@ -154,6 +161,8 @@ class PaperAccountSnapshot
             'entry_price' => (float) $position->entry_price,
             'sl_price' => $position->sl_price !== null ? (float) $position->sl_price : null,
             'tp_price' => $position->tp_price !== null ? (float) $position->tp_price : null,
+            'sl_pnl' => $position->sl_price !== null ? $this->math->realizedPnl($position, (float) $position->sl_price) : null,
+            'tp_pnl' => $position->tp_price !== null ? $this->math->realizedPnl($position, (float) $position->tp_price) : null,
             'margin_used' => (float) $position->margin_used,
             'floating_pnl' => $pnl,
             'bid' => $bid,

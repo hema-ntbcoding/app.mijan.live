@@ -6,16 +6,16 @@
 
 export const FAST_ENTRY_DECK_STORAGE_KEY = 'mijan:chart:fast-entry-deck';
 
-const DECK_DEFAULT_WIDTH = 336;
-const DECK_DEFAULT_HEIGHT = 540;
-const DECK_MIN_WIDTH = 300;
+const DECK_DEFAULT_WIDTH = 322;
+const DECK_DEFAULT_HEIGHT = 520;
+const DECK_MIN_WIDTH = 282;
 const DECK_MAX_WIDTH = 560;
-const DECK_MIN_HEIGHT = 320;
+const DECK_MIN_HEIGHT = 300;
 const DECK_MAX_HEIGHT = 820;
 const DECK_MARGIN = 8;
 const MAX_VISIBLE_TICKETS = 60;
 const MAX_VISIBLE_ORDERS = 60;
-const WHEEL_STEP_THRESHOLD = 40;
+const WHEEL_STEP_THRESHOLD = 24;
 const NOTICE_TIMEOUT_MS = 4500;
 
 function clamp(value, min, max) {
@@ -145,6 +145,13 @@ export class FastEntryDeck {
         this.symbolCode = null;
         this.lastChartCode = undefined;
         this.busy = false;
+        this.inFlight = 0;
+        this.actionQueue = Promise.resolve();
+        this.activeTab = 'order';
+        this.wheelTargets = ['sl', 'tp'];
+        this.qtyAngle = 0;
+        this.spins = {};
+        this.pollSoonTimer = null;
         this.polling = false;
         this.destroyed = false;
         this.dragging = null;
@@ -169,7 +176,7 @@ export class FastEntryDeck {
         this.limitAuto = true;
         this.stopAuto = true;
         this.priceWheels = {};
-        this.wheelAngles = { sl: 0, tp: 0 };
+        this.wheelAngles = [0, 0];
         this.wheelDrag = null;
         this.wheelMoveHandler = null;
         this.wheelEndHandler = null;
@@ -210,7 +217,8 @@ export class FastEntryDeck {
             sides: Array.from(this.el.querySelectorAll('[data-deck-side]')),
             sellPrice: this.el.querySelector('[data-deck-sell-price]'),
             buyPrice: this.el.querySelector('[data-deck-buy-price]'),
-            dial: this.el.querySelector('[data-deck-dial]'),
+            qtySpin: this.el.querySelector('[data-deck-spin="qty"]'),
+            qtyRail: this.el.querySelector('[data-deck-spin-rail="qty"]'),
             qty: this.el.querySelector('[data-deck-qty]'),
             qtySteps: Array.from(this.el.querySelectorAll('[data-deck-qty-step]')),
             qtyMeta: this.el.querySelector('[data-deck-qty-meta]'),
@@ -221,26 +229,30 @@ export class FastEntryDeck {
             tpToggle: this.el.querySelector('[data-deck-tp-toggle]'),
             slInput: this.el.querySelector('[data-deck-sl-input]'),
             tpInput: this.el.querySelector('[data-deck-tp-input]'),
-            wheels: {
-                sl: this.el.querySelector('[data-deck-wheel="sl"]'),
-                tp: this.el.querySelector('[data-deck-wheel="tp"]'),
-            },
-            wheelRings: {
-                sl: this.el.querySelector('[data-deck-wheel-ring="sl"]'),
-                tp: this.el.querySelector('[data-deck-wheel-ring="tp"]'),
-            },
-            wheelValues: {
-                sl: this.el.querySelector('[data-deck-wheel-value="sl"]'),
-                tp: this.el.querySelector('[data-deck-wheel-value="tp"]'),
-            },
+            wheelEls: [0, 1].map((slot) => this.el.querySelector(`[data-deck-spin="${slot}"]`)),
+            wheelRails: [0, 1].map((slot) => this.el.querySelector(`[data-deck-spin-rail="${slot}"]`)),
+            wheelLabels: Array.from(this.el.querySelectorAll('[data-deck-wheel-cycle]')),
+            wheelInputs: Array.from(this.el.querySelectorAll('[data-deck-wheel-input]')),
+            wheelRows: Array.from(this.el.querySelectorAll('[data-deck-wheel-target]')),
             priceSteps: Array.from(this.el.querySelectorAll('[data-deck-price-step]')),
             rrChip: this.el.querySelector('[data-deck-rr-chip]'),
             riskValue: this.el.querySelector('[data-deck-risk-value]'),
             notice: this.el.querySelector('[data-deck-notice]'),
-            cancel: this.el.querySelector('[data-deck-cancel]'),
-            pending: this.el.querySelector('[data-deck-pending]'),
-            closeAll: this.el.querySelector('[data-deck-close-all]'),
-            closeAllCount: this.el.querySelector('[data-deck-close-all-count]'),
+            tabs: Array.from(this.el.querySelectorAll('[data-deck-tab]')),
+            panels: Array.from(this.el.querySelectorAll('[data-deck-panel]')),
+            positionsTabBadge: this.el.querySelector('[data-deck-tab-positions-badge]'),
+            ordersSummary: this.el.querySelector('[data-deck-orders-summary]'),
+            openSummary: this.el.querySelector('[data-deck-open-summary]'),
+            marginSummary: this.el.querySelector('[data-deck-margin-summary]'),
+            posBalance: this.el.querySelector('[data-deck-pos-balance]'),
+            posEquity: this.el.querySelector('[data-deck-pos-equity]'),
+            posFloating: this.el.querySelector('[data-deck-pos-floating]'),
+            posFree: this.el.querySelector('[data-deck-pos-free]'),
+            posOrders: this.el.querySelector('[data-deck-pos-orders]'),
+            cancelButtons: Array.from(this.el.querySelectorAll('[data-deck-cancel]')),
+            pendingCounts: Array.from(this.el.querySelectorAll('[data-deck-pending]')),
+            closeAllButtons: Array.from(this.el.querySelectorAll('[data-deck-close-all]')),
+            closeAllCounts: Array.from(this.el.querySelectorAll('[data-deck-close-all-count]')),
             openCount: this.el.querySelector('[data-deck-open-count]'),
             positions: this.el.querySelector('[data-deck-positions]'),
             positionsEmpty: this.el.querySelector('[data-deck-positions-empty]'),
@@ -254,6 +266,7 @@ export class FastEntryDeck {
         this.bindEvents();
         this.applyBounds(this.clampedBounds(this.storage));
         this.applyOrderTypeState();
+        this.renderTabs();
 
         if (!this.account) {
             return;
@@ -322,8 +335,8 @@ export class FastEntryDeck {
         const maxH = Math.max(220, stageHeight - DECK_MARGIN * 2);
         const minW = Math.min(DECK_MIN_WIDTH, maxW);
         const minH = Math.min(DECK_MIN_HEIGHT, maxH);
-        // Leave room at the bottom-right for the AI mascot on the default layout.
-        const defaultH = Math.max(minH, Math.min(DECK_DEFAULT_HEIGHT, stageHeight - 96));
+        // Leave a small gap at the bottom so the default ticket + keypad fit on screen.
+        const defaultH = Math.max(minH, Math.min(DECK_DEFAULT_HEIGHT, stageHeight - 56));
         const w = clamp(Number(source.w) || DECK_DEFAULT_WIDTH, minW, Math.min(DECK_MAX_WIDTH, maxW));
         const h = clamp(Number(source.h) || defaultH, minH, Math.min(DECK_MAX_HEIGHT, maxH));
         const defaultX = stageWidth - w - DECK_MARGIN - 4;
@@ -366,6 +379,10 @@ export class FastEntryDeck {
 
         on(this.els.account, 'change', () => this.switchAccount(this.els.account.value));
 
+        this.els.tabs.forEach((tab) => {
+            on(tab, 'click', () => this.setActiveTab(tab.getAttribute('data-deck-tab')));
+        });
+
         this.els.sides.forEach((button) => {
             on(button, 'click', () => this.execute(button.getAttribute('data-deck-side')));
         });
@@ -379,6 +396,7 @@ export class FastEntryDeck {
             this.els.qty.classList.remove('is-invalid');
             this.updateRr();
         });
+        on(this.els.qty, 'focus', () => this.els.qty.select?.());
         on(this.els.qty, 'blur', () => this.commitQty());
         on(this.els.qty, 'keydown', (event) => {
             if (event.key === 'Enter') {
@@ -392,31 +410,6 @@ export class FastEntryDeck {
                 event.preventDefault();
                 this.stepQty(-1);
             }
-        });
-
-        on(this.els.dial, 'wheel', (event) => {
-            if (!this.instrument) {
-                return;
-            }
-
-            event.preventDefault();
-            this.wheelAccum += event.deltaY;
-
-            if (Math.abs(this.wheelAccum) < WHEEL_STEP_THRESHOLD) {
-                return;
-            }
-
-            const direction = this.wheelAccum < 0 ? 1 : -1;
-            this.wheelAccum = 0;
-            this.stepQty(direction);
-        }, { passive: false });
-
-        on(this.els.dial, 'pointerdown', (event) => {
-            if (event.target === this.els.qty || event.target.closest('input')) {
-                return;
-            }
-
-            this.startDialDrag(event);
         });
 
         this.els.types.forEach((button) => {
@@ -494,7 +487,7 @@ export class FastEntryDeck {
         this.bindPriceWheel(on, this.els.tpRow, 'tp');
         this.bindPriceWheel(on, this.els.pendingRowLimit, 'limit');
         this.bindPriceWheel(on, this.els.pendingRowStop, 'stop');
-        this.initWheels(on);
+        this.initSpins(on);
 
         on(this.els.slToggle, 'change', () => this.onToggle('sl'));
         on(this.els.tpToggle, 'change', () => this.onToggle('tp'));
@@ -559,7 +552,9 @@ export class FastEntryDeck {
             }
         });
 
-        on(this.els.closeAll, 'click', () => this.closeAll(this.symbolCode || null));
+        this.els.closeAllButtons.forEach((button) => {
+            on(button, 'click', () => this.closeAll(null));
+        });
 
         on(this.els.orders, 'click', (event) => {
             const cancelOne = event.target.closest('[data-deck-cancel-order]');
@@ -569,7 +564,9 @@ export class FastEntryDeck {
             }
         });
 
-        on(this.els.cancel, 'click', () => this.cancelAllOrders(this.symbolCode || null));
+        this.els.cancelButtons.forEach((button) => {
+            on(button, 'click', () => this.cancelAllOrders());
+        });
 
         on(window, 'resize', () => {
             if (this.bounds && !this.destroyed) {
@@ -698,19 +695,22 @@ export class FastEntryDeck {
             /* optional */
         }
 
+        let lastSteps = 0;
         const move = (e) => {
             if (!this.dialDragging) {
                 return;
             }
 
             const step = Number(this.instrument?.lot_step) || 0.01;
-            const steps = Math.round((startY - e.clientY) / 12);
+            const steps = Math.round((startY - e.clientY) / 10);
 
-            if (steps === 0) {
+            if (steps === lastSteps) {
                 return;
             }
 
+            lastSteps = steps;
             this.setQty(startQty + steps * step);
+            this.haptic(4);
         };
         const end = () => {
             this.dialDragging = false;
@@ -771,6 +771,12 @@ export class FastEntryDeck {
         const hasAccount = !!this.account;
         this.el.classList.toggle('is-no-account', !hasAccount);
 
+        if (this.els.tabs) {
+            this.els.tabs.forEach((tab) => {
+                tab.disabled = !hasAccount;
+            });
+        }
+
         if (this.els.empty) {
             this.els.empty.hidden = hasAccount;
         }
@@ -791,9 +797,35 @@ export class FastEntryDeck {
         this.account = next;
         this.snapshot = null;
         this.policy = {};
+        this.activeTab = 'order';
+        this.wheelTargets = ['sl', 'tp'];
         this.saveStorage({ account: this.accountNo });
         this.clearNotice();
+        this.renderTabs();
         this.poll();
+    }
+
+    setActiveTab(tab) {
+        if (!['order', 'positions'].includes(tab)) {
+            return;
+        }
+
+        this.activeTab = tab;
+        this.renderTabs();
+    }
+
+    renderTabs() {
+        this.els.tabs.forEach((tab) => {
+            const active = tab.getAttribute('data-deck-tab') === this.activeTab;
+            tab.classList.toggle('is-active', active);
+            tab.setAttribute('aria-selected', active ? 'true' : 'false');
+            tab.tabIndex = active ? 0 : -1;
+        });
+
+        this.els.panels.forEach((panel) => {
+            const active = panel.getAttribute('data-deck-panel') === this.activeTab;
+            panel.hidden = !active;
+        });
     }
 
     handleMissingAccount() {
@@ -1001,7 +1033,32 @@ export class FastEntryDeck {
         this.qtyValue = normalized.toFixed(this.qtyDecimals());
         this.els.qty.value = this.qtyValue;
         this.els.qty.classList.remove('is-invalid');
+        const step = Number(this.instrument?.lot_step) || 0.01;
+        const min = Number(this.instrument?.lot_min) || step;
+        const steps = Math.max(0, Math.round((normalized - min) / step));
+        this.qtyAngle = (steps * 12) % 360;
+        this.renderQtyDial();
         this.updateRr();
+    }
+
+    renderQtyDial() {
+        const spin = this.spins.qty;
+        const input = this.els.qty;
+
+        if (input) {
+            input.disabled = !(this.instrument && this.account);
+        }
+
+        if (!spin) {
+            return;
+        }
+
+        if (!spin.dragging && !spin.inertia) {
+            spin.pxRemainder = 0;
+            spin.remSteps = 0;
+            spin.velocity = 0;
+            this.setSpinRailShift(spin, 0);
+        }
     }
 
     commitQty() {
@@ -1030,6 +1087,7 @@ export class FastEntryDeck {
 
         const step = Number(this.instrument.lot_step) || 0.01;
         this.setQty(this.numericQty() + direction * step);
+        this.haptic(5);
     }
 
     resetTicket() {
@@ -1042,7 +1100,9 @@ export class FastEntryDeck {
         this.lastSide = 'buy';
         this.slAuto = true;
         this.tpAuto = true;
-        this.wheelAngles = { sl: 0, tp: 0 };
+        this.wheelAngles = [0, 0];
+        this.qtyAngle = 0;
+        this.setWheelTargetsForOrderType(this.orderType);
         this.setQty(inst.lot_min ?? inst.lot_step ?? 0.01);
 
         if (this.orderType === 'market') {
@@ -1068,6 +1128,7 @@ export class FastEntryDeck {
         }
 
         this.orderType = type;
+        this.setWheelTargetsForOrderType(type);
 
         if (type !== 'market') {
             this.resetPendingDefaults(this.lastSide);
@@ -1103,7 +1164,7 @@ export class FastEntryDeck {
             this.els.pendingRowLimit.hidden = !pending;
         }
 
-        const enabled = !!this.instrument && !!this.account && !this.busy;
+        const enabled = !!this.instrument && !!this.account;
 
         this.els.types.forEach((button) => {
             button.disabled = !enabled;
@@ -1759,6 +1820,54 @@ export class FastEntryDeck {
         if (this.els.free) {
             this.els.free.textContent = this.money(snapshot.free_margin);
         }
+
+        const total = Number(snapshot.orders_total ?? 0) || 0;
+        const filled = Number(snapshot.orders_filled ?? 0) || 0;
+        const open = Number(snapshot.open_positions ?? (Array.isArray(snapshot.positions) ? snapshot.positions.length : 0)) || 0;
+        const pending = Number(snapshot.pending_orders ?? (Array.isArray(snapshot.orders) ? snapshot.orders.length : 0)) || 0;
+        const marginUsed = Number(snapshot.margin_used) || 0;
+        const equity = Number(snapshot.equity) || 0;
+        const marginPct = equity > 0 ? marginUsed / equity * 100 : 0;
+
+        if (this.els.ordersSummary) {
+            this.els.ordersSummary.textContent = `Orders ${filled}/${total} filled`;
+        }
+
+        if (this.els.openSummary) {
+            this.els.openSummary.textContent = `${open} open \u00b7 ${pending} working`;
+        }
+
+        if (this.els.marginSummary) {
+            this.els.marginSummary.textContent = `Margin ${marginPct > 0 ? marginPct.toFixed(1) + '%' : '0%'}`;
+        }
+
+        if (this.els.positionsTabBadge) {
+            this.els.positionsTabBadge.textContent = String(open);
+            this.els.positionsTabBadge.classList.toggle('is-zero', open === 0);
+        }
+
+        if (this.els.posBalance) {
+            this.els.posBalance.textContent = this.money(snapshot.balance);
+        }
+
+        if (this.els.posEquity) {
+            this.els.posEquity.textContent = this.money(snapshot.equity);
+        }
+
+        if (this.els.posFloating) {
+            const floating = Number(snapshot.floating_pnl) || 0;
+            this.els.posFloating.textContent = formatMoney(floating, snapshot.currency_symbol || '$', true);
+            this.els.posFloating.classList.toggle('is-up', floating > 0);
+            this.els.posFloating.classList.toggle('is-down', floating < 0);
+        }
+
+        if (this.els.posFree) {
+            this.els.posFree.textContent = this.money(snapshot.free_margin);
+        }
+
+        if (this.els.posOrders) {
+            this.els.posOrders.textContent = `Orders ${filled}/${total} \u00b7 ${open} open \u00b7 ${pending} working \u00b7 Margin ${marginPct > 0 ? marginPct.toFixed(1) + '%' : '0%'}`;
+        }
     }
 
     renderInstrument() {
@@ -1801,7 +1910,7 @@ export class FastEntryDeck {
             this.els.allowed.textContent = inst && inst.available === false ? 'No feed' : 'Not in account';
         }
 
-        const canTrade = !!this.account && allowed && hasQuote && !this.busy;
+        const canTrade = !!this.account && allowed && hasQuote;
 
         this.els.sides.forEach((button) => {
             const side = button.getAttribute('data-deck-side') === 'buy' ? 'buy' : 'sell';
@@ -1818,13 +1927,13 @@ export class FastEntryDeck {
         });
 
         if (this.els.types.length) {
-            const typesEnabled = !!inst && !!this.account && inst.available !== false && !this.busy;
+            const typesEnabled = !!inst && !!this.account && inst.available !== false;
             this.els.types.forEach((button) => {
                 button.disabled = !typesEnabled;
             });
         }
 
-        const qtyEnabled = !!inst && !!this.account && !this.busy;
+        const qtyEnabled = !!inst && !!this.account;
 
         if (this.els.qty) {
             this.els.qty.disabled = !qtyEnabled;
@@ -1931,7 +2040,7 @@ export class FastEntryDeck {
         });
         const visible = ordered.slice(0, MAX_VISIBLE_ORDERS);
         const hidden = ordered.length - visible.length;
-        const disabled = this.busy ? ' disabled' : '';
+        const disabled = '';
 
         list.innerHTML = visible.map((order) => {
             const side = order.side === 'sell' ? 'sell' : 'buy';
@@ -1981,34 +2090,35 @@ export class FastEntryDeck {
 
     renderActions(snapshot) {
         const positions = Array.isArray(snapshot.positions) ? snapshot.positions : [];
-        const currentCount = this.symbolCode ? positions.filter((p) => p.symbol === this.symbolCode).length : positions.length;
+        const totalOpen = Number(snapshot.open_positions ?? positions.length) || 0;
 
-        if (this.els.closeAllCount) {
-            this.els.closeAllCount.textContent = String(currentCount);
-        }
+        this.els.closeAllCounts.forEach((el) => {
+            el.textContent = String(totalOpen);
+        });
 
-        if (this.els.closeAll) {
-            this.els.closeAll.disabled = this.busy || currentCount === 0;
-            this.els.closeAll.title = currentCount === 0
+        this.els.closeAllButtons.forEach((button) => {
+            button.disabled = totalOpen === 0;
+            button.title = totalOpen === 0
                 ? 'Koi open position nahi hai'
-                : `Close all ${currentCount} ${this.symbolCode ? this.symbolCode + ' ' : ''}positions at market`;
-        }
+                : `Exit all ${totalOpen} open position${totalOpen === 1 ? '' : 's'} at market`;
+        });
 
-        if (this.els.cancel) {
-            const orders = Array.isArray(snapshot.orders) ? snapshot.orders : [];
-            const total = Number(snapshot.pending_orders ?? orders.length) || 0;
-            const currentWorking = this.symbolCode ? orders.filter((order) => order.symbol === this.symbolCode).length : total;
-            const scope = this.symbolCode && currentWorking > 0 ? ` ${this.symbolCode}` : '';
+        const orders = Array.isArray(snapshot.orders) ? snapshot.orders : [];
+        const totalPending = Number(snapshot.pending_orders ?? orders.length) || 0;
+        const currentWorking = this.symbolCode ? orders.filter((order) => order.symbol === this.symbolCode).length : totalPending;
+        const scope = this.symbolCode && currentWorking > 0 ? ` ${this.symbolCode}` : '';
+        const cancelCount = currentWorking || totalPending;
 
-            this.els.cancel.disabled = this.busy || total === 0;
-            this.els.cancel.title = total === 0
+        this.els.pendingCounts.forEach((el) => {
+            el.textContent = String(totalPending);
+        });
+
+        this.els.cancelButtons.forEach((button) => {
+            button.disabled = totalPending === 0;
+            button.title = totalPending === 0
                 ? 'Koi working Limit / Stop Limit order nahi hai'
-                : `Cancel ${currentWorking || total}${scope} working order${(currentWorking || total) === 1 ? '' : 's'}`;
-        }
-
-        if (this.els.pending) {
-            this.els.pending.textContent = String(snapshot.pending_orders ?? (Array.isArray(snapshot.orders) ? snapshot.orders.length : 0));
-        }
+                : `Cancel ${cancelCount}${scope} working order${cancelCount === 1 ? '' : 's'}`;
+        });
     }
 
     renderPositions(snapshot) {
@@ -2067,7 +2177,7 @@ export class FastEntryDeck {
             return a.symbol.localeCompare(b.symbol);
         });
 
-        const disabled = this.busy ? ' disabled' : '';
+        const disabled = '';
 
         list.innerHTML = ordered.map((group) => {
             const pnl = Number(group.pnl) || 0;
@@ -2116,29 +2226,79 @@ export class FastEntryDeck {
 
     /* ---------------------------------------------------------------- actions */
 
-    setBusy(busy) {
-        this.busy = busy;
-        this.el.classList.toggle('is-busy', busy);
+    enqueue(task) {
+        const run = this.actionQueue.then(task, task);
+        this.actionQueue = run.catch(() => {});
 
-        if (this.snapshot) {
+        return run;
+    }
+
+    beginWork() {
+        this.inFlight += 1;
+        this.busy = true;
+        this.el.classList.add('is-busy');
+    }
+
+    endWork() {
+        this.inFlight = Math.max(0, this.inFlight - 1);
+        this.busy = this.inFlight > 0;
+        this.el.classList.toggle('is-busy', this.busy);
+
+        if (!this.destroyed) {
             this.render();
-        } else {
-            this.renderInstrument();
+
+            if (this.inFlight === 0) {
+                this.pollSoon(60);
+            }
         }
+    }
+
+    pollSoon(delay = 60) {
+        if (this.destroyed || this.pollSoonTimer) {
+            return;
+        }
+
+        this.pollSoonTimer = window.setTimeout(() => {
+            this.pollSoonTimer = null;
+
+            if (this.destroyed) {
+                return;
+            }
+
+            if (this.polling) {
+                this.pollSoon(80);
+
+                return;
+            }
+
+            this.poll();
+        }, delay);
     }
 
     canExecute() {
         const inst = this.instrument;
 
-        return !!this.accountNo && !!inst && inst.available !== false && inst.allowed !== false && !this.busy;
+        return !!this.accountNo && !!inst && inst.available !== false && inst.allowed !== false;
     }
 
     makeClientId() {
         return `deck-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
     }
 
-    async execute(side) {
-        if (!this.canExecute() || (side !== 'buy' && side !== 'sell')) {
+    execute(side) {
+        if (side !== 'buy' && side !== 'sell') {
+            return;
+        }
+
+        const button = this.els.sides.find((item) => item.getAttribute('data-deck-side') === side);
+        button?.classList.add('is-firing');
+        window.setTimeout(() => button?.classList.remove('is-firing'), 180);
+        this.haptic(8);
+        this.executeNow(side).catch(() => {});
+    }
+
+    async executeNow(side) {
+        if (!this.canExecute()) {
             return;
         }
 
@@ -2225,11 +2385,12 @@ export class FastEntryDeck {
             }
         }
 
+        const sideLabel = side === 'buy' ? 'BUY' : 'SELL';
         this.updateRr();
         this.syncOrderLines();
 
-        this.setBusy(true);
-        this.clearNotice();
+        this.flash('info', `${sideLabel} ${formatQtyShort(qty)} ${inst.code} bheja ja raha hai\u2026`);
+        this.beginWork();
 
         try {
             const response = await this.request('POST', `${this.apiBase}/${encodeURIComponent(this.accountNo)}/orders`, payload);
@@ -2242,8 +2403,6 @@ export class FastEntryDeck {
                 if (response.json.snapshot) {
                     this.snapshot = response.json.snapshot;
                 }
-
-                const sideLabel = side === 'buy' ? 'BUY' : 'SELL';
 
                 if (type === 'market') {
                     const position = response.json.position || {};
@@ -2276,19 +2435,24 @@ export class FastEntryDeck {
         } catch {
             this.flash('error', 'Network error — order submit nahi hua.');
         } finally {
-            if (!this.destroyed) {
-                this.setBusy(false);
-                this.render();
-            }
+            this.endWork();
         }
     }
 
-    async closePosition(positionId) {
-        if (this.busy || !Number.isFinite(positionId)) {
+    closePosition(positionId) {
+        if (!Number.isFinite(positionId)) {
             return;
         }
 
-        this.setBusy(true);
+        this.enqueue(() => this.closePositionNow(positionId));
+    }
+
+    async closePositionNow(positionId) {
+        if (!this.accountNo) {
+            return;
+        }
+
+        this.beginWork();
         this.clearNotice();
 
         try {
@@ -2313,20 +2477,21 @@ export class FastEntryDeck {
         } catch {
             this.flash('error', 'Network error — position close nahi hua.');
         } finally {
-            if (!this.destroyed) {
-                this.setBusy(false);
-                this.render();
-            }
+            this.endWork();
         }
     }
 
-    async closeAll(symbol) {
-        if (this.busy || !this.accountNo) {
+    closeAll(symbol) {
+        this.enqueue(() => this.closeAllNow(symbol));
+    }
+
+    async closeAllNow(symbol) {
+        if (!this.accountNo) {
             return;
         }
 
         const body = symbol ? { symbol } : {};
-        this.setBusy(true);
+        this.beginWork();
         this.clearNotice();
 
         try {
@@ -2360,19 +2525,24 @@ export class FastEntryDeck {
         } catch {
             this.flash('error', 'Network error — close all nahi hua.');
         } finally {
-            if (!this.destroyed) {
-                this.setBusy(false);
-                this.render();
-            }
+            this.endWork();
         }
     }
 
-    async cancelOrder(orderId) {
-        if (this.busy || !this.accountNo || !Number.isFinite(orderId)) {
+    cancelOrder(orderId) {
+        if (!Number.isFinite(orderId)) {
             return;
         }
 
-        this.setBusy(true);
+        this.enqueue(() => this.cancelOrderNow(orderId));
+    }
+
+    async cancelOrderNow(orderId) {
+        if (!this.accountNo) {
+            return;
+        }
+
+        this.beginWork();
         this.clearNotice();
 
         try {
@@ -2395,20 +2565,25 @@ export class FastEntryDeck {
         } catch {
             this.flash('error', 'Network error — order cancel nahi hua.');
         } finally {
-            if (!this.destroyed) {
-                this.setBusy(false);
-                this.render();
-            }
+            this.endWork();
         }
     }
 
-    async cancelAllOrders(symbol) {
-        if (this.busy || !this.accountNo) {
+    cancelAllOrders(symbol) {
+        const orders = Array.isArray(this.snapshot?.orders) ? this.snapshot.orders : [];
+        const currentWorking = this.symbolCode ? orders.filter((order) => order.symbol === this.symbolCode).length : 0;
+        const scope = symbol === undefined ? (currentWorking > 0 ? this.symbolCode : null) : symbol;
+
+        this.enqueue(() => this.cancelAllOrdersNow(scope));
+    }
+
+    async cancelAllOrdersNow(symbol) {
+        if (!this.accountNo) {
             return;
         }
 
         const body = symbol ? { symbol } : {};
-        this.setBusy(true);
+        this.beginWork();
         this.clearNotice();
 
         try {
@@ -2436,46 +2611,588 @@ export class FastEntryDeck {
         } catch {
             this.flash('error', 'Network error — orders cancel nahi hue.');
         } finally {
-            if (!this.destroyed) {
-                this.setBusy(false);
-                this.render();
-            }
+            this.endWork();
         }
     }
 
-    /* ---------------------------------------------------------------- SL / TP thumbwheels */
+    /* ---------------------------------------------------------------- 2 side-by-side price wheels */
 
-    initWheels(on) {
-        ['sl', 'tp'].forEach((which) => {
-            const wheel = this.els.wheels?.[which];
+    availableWheelTargets() {
+        const targets = [];
 
-            if (!wheel) {
-                return;
+        if (this.orderType === 'stop_limit') {
+            targets.push('stop');
+        }
+
+        if (this.orderType !== 'market') {
+            targets.push('limit');
+        }
+
+        if (this.slOn) {
+            targets.push('sl');
+        }
+
+        if (this.tpOn) {
+            targets.push('tp');
+        }
+
+        return targets;
+    }
+
+    normalizeWheelTargets() {
+        const available = this.availableWheelTargets();
+        const used = new Set();
+
+        this.wheelTargets = [0, 1].map((slot) => {
+            let target = this.wheelTargets[slot];
+
+            if (!target || !available.includes(target) || used.has(target)) {
+                target = available.find((item) => !used.has(item)) || null;
             }
 
-            on(wheel, 'wheel', (event) => this.onPriceWheelEvent(event, which), { passive: false });
-            on(wheel, 'pointerdown', (event) => this.startWheelDrag(event, which));
-            on(wheel, 'keydown', (event) => this.onWheelKeydown(event, which));
+            if (target) {
+                used.add(target);
+            }
+
+            return target;
         });
     }
 
-    wheelEnabled(which) {
+    setWheelTargetsForOrderType(type) {
+        this.wheelTargets = type === 'stop_limit' ? ['stop', 'limit'] : (type === 'limit' ? ['limit', 'sl'] : ['sl', 'tp']);
+        this.normalizeWheelTargets();
+    }
+
+    assignWheelTarget(which) {
+        if (!this.wheelEnabled(which)) {
+            return;
+        }
+
+        const existing = this.wheelTargets.indexOf(which);
+
+        if (existing === 0) {
+            return;
+        }
+
+        if (existing === 1) {
+            this.wheelTargets[1] = this.wheelTargets[0];
+            this.wheelTargets[0] = which;
+        } else {
+            this.wheelTargets[0] = which;
+            this.normalizeWheelTargets();
+        }
+
+        this.renderPriceWheels();
+    }
+
+    cycleWheelTarget(slot) {
+        const available = this.availableWheelTargets();
+
+        if (available.length === 0) {
+            return;
+        }
+
+        const current = this.wheelTargets[slot];
+        const index = available.indexOf(current);
+        const next = available[(index + 1) % available.length];
+        const other = 1 - slot;
+
+        if (this.wheelTargets[other] === next) {
+            this.wheelTargets[other] = current;
+        }
+
+        this.wheelTargets[slot] = next;
+        this.normalizeWheelTargets();
+        this.renderPriceWheels();
+        this.haptic(6);
+    }
+
+    haptic(duration = 6) {
+        try {
+            if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+                navigator.vibrate(duration);
+            }
+        } catch {
+            /* vibration optional */
+        }
+    }
+
+    initSpins(on) {
+        const configs = [
+            { key: 'qty', kind: 'qty', el: this.els.qtySpin, input: this.els.qty, rail: this.els.qtyRail },
+            { key: '0', kind: 'price', slot: 0, el: this.els.wheelEls[0], input: this.els.wheelInputs[0], rail: this.els.wheelRails[0] },
+            { key: '1', kind: 'price', slot: 1, el: this.els.wheelEls[1], input: this.els.wheelInputs[1], rail: this.els.wheelRails[1] },
+        ];
+
+        configs.forEach((cfg) => {
+            if (!cfg.el) {
+                return;
+            }
+
+            const spin = {
+                ...cfg,
+                pxPerStep: 14,
+                pxRemainder: 0,
+                remSteps: 0,
+                velocity: 0,
+                dragging: false,
+                inertia: false,
+                applying: false,
+                raf: null,
+                lastY: 0,
+                lastT: 0,
+                lastHaptic: 0,
+                wheelAccum: 0,
+            };
+            this.spins[cfg.key] = spin;
+
+            on(cfg.el, 'pointerdown', (event) => this.startSpinDrag(event, spin));
+            on(cfg.el, 'wheel', (event) => this.onSpinWheel(event, spin), { passive: false });
+            on(cfg.el, 'keydown', (event) => this.onSpinKeydown(event, spin));
+        });
+
+        this.els.wheelLabels.forEach((button, slot) => {
+            on(button, 'click', (event) => {
+                event.preventDefault();
+                event.stopPropagation();
+                this.cycleWheelTarget(slot);
+            });
+        });
+
+        this.els.wheelInputs.forEach((input, slot) => {
+            on(input, 'input', () => this.onWheelInput(slot));
+            on(input, 'blur', () => this.commitWheelInput(slot));
+            on(input, 'keydown', (event) => {
+                if (event.key === 'Enter') {
+                    event.preventDefault();
+                    this.commitWheelInput(slot);
+                    input.blur();
+                } else if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
+                    event.preventDefault();
+                    const steps = (event.key === 'ArrowUp' ? 1 : -1) * (event.shiftKey ? 5 : 1);
+                    this.applyWheelSteps(slot, steps, { feedback: true });
+                } else if (event.key === 'Escape') {
+                    input.blur();
+                    this.renderPriceWheels();
+                }
+            });
+        });
+
+        this.els.wheelRows.forEach((row) => {
+            on(row, 'click', (event) => {
+                if (event.target.closest('input, button, label')) {
+                    return;
+                }
+
+                this.assignWheelTarget(row.getAttribute('data-deck-wheel-target'));
+            });
+        });
+
+        this.renderSpins();
+    }
+
+    renderSpins() {
+        Object.values(this.spins).forEach((spin) => {
+            if (spin.kind === 'qty' && spin.input) {
+                spin.input.disabled = !(this.instrument && this.account);
+            }
+
+            this.updateSpinVisual(spin);
+        });
+    }
+
+    setSpinRailShift(spin, px) {
+        if (!spin || !spin.el) {
+            return;
+        }
+
+        const value = Number.isFinite(px) ? px : 0;
+        spin.el.style.setProperty('--spin-shift', `${value.toFixed(2)}px`);
+    }
+
+    updateSpinVisual(spin) {
+        if (!spin) {
+            return;
+        }
+
+        this.setSpinRailShift(spin, -(spin.pxRemainder || 0));
+    }
+
+    spinAllowed(spin) {
         if (!this.instrument || !this.account) {
             return false;
         }
 
-        return which === 'sl' ? this.slOn : this.tpOn;
+        if (spin.kind === 'qty') {
+            return true;
+        }
+
+        const target = this.wheelTargets[spin.slot];
+
+        return !!target && this.wheelEnabled(target);
     }
 
-    onPriceWheelEvent(event, which) {
-        if (!this.wheelEnabled(which)) {
+    applySpinDelta(spin, delta) {
+        if (!delta) {
+            return false;
+        }
+
+        if (spin.kind === 'qty') {
+            if (!this.instrument) {
+                return false;
+            }
+
+            const step = Number(this.instrument.lot_step) || 0.01;
+            const before = this.numericQty();
+            this.setQty(before + delta * step);
+
+            return Math.abs(this.numericQty() - before) > 1e-12;
+        }
+
+        const target = this.wheelTargets[spin.slot];
+
+        if (!target || !this.wheelEnabled(target)) {
+            return false;
+        }
+
+        this.applyWheelSteps(spin.slot, delta, { feedback: false });
+
+        return true;
+    }
+
+    applySpinSteps(spin, steps, feedback = true) {
+        if (!spin || !steps || !this.spinAllowed(spin)) {
+            return false;
+        }
+
+        const changed = this.applySpinDelta(spin, steps);
+
+        if (!changed) {
+            spin.velocity = 0;
+            spin.pxRemainder = 0;
+            spin.remSteps = 0;
+            spin.el?.classList.remove('is-settling');
+            this.setSpinRailShift(spin, 0);
+
+            return false;
+        }
+
+        if (feedback) {
+            spin.lastHaptic = performance.now();
+            this.haptic(Math.min(10, 3 + Math.abs(steps) * 2));
+        }
+
+        return true;
+    }
+
+    cancelSpinInertia(spin) {
+        if (spin?.raf) {
+            cancelAnimationFrame(spin.raf);
+        }
+
+        if (spin) {
+            spin.raf = null;
+            spin.inertia = false;
+        }
+    }
+
+    startSpinDrag(event, spin) {
+        if (!spin || event.target.closest('button, a, select')) {
+            return;
+        }
+
+        if (event.button !== undefined && event.button !== 0) {
+            return;
+        }
+
+        if (!this.spinAllowed(spin)) {
+            return;
+        }
+
+        event.preventDefault();
+        event.stopPropagation();
+        this.cancelSpinInertia(spin);
+        spin.el.classList.remove('is-settling');
+
+        const inputTarget = event.target.closest('input');
+        const startY = event.clientY;
+        const pointerId = event.pointerId;
+        let active = false;
+
+        spin.lastY = startY;
+        spin.lastT = performance.now();
+        spin.velocity = 0;
+        spin.pxRemainder = 0;
+        spin.remSteps = 0;
+
+        const activate = () => {
+            active = true;
+            spin.dragging = true;
+            spin.el.classList.add('is-dragging');
+            spin.lastY = startY;
+            spin.lastT = performance.now();
+            spin.velocity = 0;
+            spin.pxRemainder = 0;
+            this.setSpinRailShift(spin, 0);
+
+            try {
+                spin.el.setPointerCapture?.(pointerId);
+            } catch {
+                /* pointer capture optional */
+            }
+        };
+
+        if (!inputTarget) {
+            activate();
+        }
+
+        const move = (e) => {
+            if (!active) {
+                if (Math.abs(e.clientY - startY) < 4) {
+                    return;
+                }
+
+                activate();
+
+                return;
+            }
+
+            if (!spin.dragging) {
+                return;
+            }
+
+            const now = performance.now();
+            const dy = spin.lastY - e.clientY;
+            const dt = Math.max(1, now - spin.lastT) / 1000;
+            spin.lastY = e.clientY;
+            spin.lastT = now;
+            const instant = (dy / spin.pxPerStep) / dt;
+            spin.velocity = spin.velocity * 0.55 + instant * 0.45;
+            spin.pxRemainder += dy;
+
+            const steps = Math.trunc(spin.pxRemainder / spin.pxPerStep);
+
+            if (steps !== 0) {
+                spin.pxRemainder -= steps * spin.pxPerStep;
+
+                if (!this.applySpinSteps(spin, steps)) {
+                    spin.pxRemainder = 0;
+                }
+            }
+
+            this.setSpinRailShift(spin, -spin.pxRemainder);
+        };
+        const end = () => {
+            window.removeEventListener('pointermove', move);
+            window.removeEventListener('pointerup', end);
+            window.removeEventListener('pointercancel', end);
+
+            if (!active) {
+                if (inputTarget) {
+                    inputTarget.focus({ preventScroll: true });
+                    inputTarget.select?.();
+                }
+
+                return;
+            }
+
+            spin.dragging = false;
+            spin.el.classList.remove('is-dragging');
+            const idle = performance.now() - spin.lastT;
+            const flick = idle > 180 ? 0 : spin.velocity;
+
+            if (Math.abs(flick) > 1.1) {
+                spin.velocity = Math.max(-45, Math.min(45, flick));
+                this.startSpinInertia(spin);
+            } else {
+                spin.velocity = 0;
+                this.settleSpinVisual(spin);
+            }
+        };
+
+        window.addEventListener('pointermove', move);
+        window.addEventListener('pointerup', end);
+        window.addEventListener('pointercancel', end);
+    }
+
+    startSpinInertia(spin) {
+        spin.inertia = true;
+        spin.remSteps = 0;
+        let last = performance.now();
+
+        const tick = (now) => {
+            if (!spin.inertia || !this.spinAllowed(spin)) {
+                spin.inertia = false;
+                spin.raf = null;
+                spin.velocity = 0;
+                this.settleSpinVisual(spin);
+
+                return;
+            }
+
+            const dt = Math.min(0.05, Math.max(0.001, (now - last) / 1000));
+            last = now;
+            spin.remSteps += spin.velocity * dt;
+            const steps = Math.trunc(spin.remSteps);
+
+            if (steps !== 0) {
+                spin.remSteps -= steps;
+
+                if (!this.applySpinSteps(spin, steps)) {
+                    spin.inertia = false;
+                    spin.raf = null;
+                    spin.velocity = 0;
+                    this.settleSpinVisual(spin);
+
+                    return;
+                }
+            }
+
+            const frac = spin.remSteps - Math.trunc(spin.remSteps);
+            this.setSpinRailShift(spin, -(frac * spin.pxPerStep));
+            spin.velocity *= Math.exp(-3.2 * dt);
+
+            if (Math.abs(spin.velocity) > 0.25) {
+                spin.raf = requestAnimationFrame(tick);
+            } else {
+                spin.inertia = false;
+                spin.raf = null;
+                spin.velocity = 0;
+                this.settleSpinVisual(spin);
+            }
+        };
+
+        spin.raf = requestAnimationFrame(tick);
+    }
+
+    settleSpinVisual(spin) {
+        if (!spin) {
+            return;
+        }
+
+        spin.remSteps = 0;
+        spin.el?.classList.add('is-settling');
+        this.setSpinRailShift(spin, 0);
+        window.setTimeout(() => spin.el?.classList.remove('is-settling'), 150);
+    }
+
+    stepSpinDirect(spin, steps) {
+        if (!spin || !steps || !this.spinAllowed(spin)) {
+            return;
+        }
+
+        this.cancelSpinInertia(spin);
+
+        if (this.applySpinSteps(spin, steps)) {
+            spin.pxRemainder = 0;
+            this.setSpinRailShift(spin, 0);
+        }
+    }
+
+    onSpinWheel(event, spin) {
+        if (!spin || !this.spinAllowed(spin)) {
+            return;
+        }
+
+        event.preventDefault();
+        event.stopPropagation();
+        spin.wheelAccum += event.deltaY;
+
+        if (Math.abs(spin.wheelAccum) < WHEEL_STEP_THRESHOLD) {
+            return;
+        }
+
+        const direction = spin.wheelAccum < 0 ? 1 : -1;
+        spin.wheelAccum = 0;
+        this.stepSpinDirect(spin, direction);
+    }
+
+    onSpinKeydown(event, spin) {
+        if (!spin || event.target.closest('input, button') || !this.spinAllowed(spin)) {
+            return;
+        }
+
+        if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') {
+            return;
+        }
+
+        event.preventDefault();
+        const steps = (event.key === 'ArrowUp' ? 1 : -1) * (event.shiftKey ? 5 : 1);
+        this.stepSpinDirect(spin, steps);
+    }
+
+    wheelEnabled(which) {
+        if (!which || !this.instrument || !this.account) {
+            return false;
+        }
+
+        if (which === 'sl') {
+            return this.slOn;
+        }
+
+        if (which === 'tp') {
+            return this.tpOn;
+        }
+
+        if (which === 'limit') {
+            return this.orderType !== 'market';
+        }
+
+        if (which === 'stop') {
+            return this.orderType === 'stop_limit';
+        }
+
+        return false;
+    }
+
+    markWheelManual(which) {
+        if (which === 'sl') {
+            this.slAuto = false;
+        } else if (which === 'tp') {
+            this.tpAuto = false;
+        } else if (which === 'limit') {
+            this.limitAuto = false;
+        } else if (which === 'stop') {
+            this.stopAuto = false;
+        }
+    }
+
+    applyWheelSteps(slot, steps, { rotate = 0, feedback = true } = {}) {
+        const target = this.wheelTargets[slot];
+
+        if (!steps || !target || !this.wheelEnabled(target)) {
+            return;
+        }
+
+        this.markWheelManual(target);
+        const direction = steps > 0 ? 1 : -1;
+
+        for (let i = 0; i < Math.abs(steps); i++) {
+            this.stepPrice(target, direction);
+        }
+
+        if (rotate) {
+            this.wheelAngles[slot] = (this.wheelAngles[slot] || 0) + steps * rotate;
+        }
+
+        this.renderPriceWheels();
+
+        if (feedback) {
+            this.haptic(Math.min(12, Math.abs(steps) * 4));
+        }
+    }
+
+    onPriceWheelEvent(event, slot) {
+        const target = this.wheelTargets[slot];
+
+        if (!target || !this.wheelEnabled(target)) {
             return;
         }
 
         event.preventDefault();
         event.stopPropagation();
 
-        const key = `wheel:${which}`;
+        const key = `wheel:${slot}:${target}`;
         const acc = (this.priceWheels[key] || 0) + event.deltaY;
 
         if (Math.abs(acc) < WHEEL_STEP_THRESHOLD) {
@@ -2485,18 +3202,24 @@ export class FastEntryDeck {
         }
 
         this.priceWheels[key] = 0;
-        this.turnWheel(which, acc < 0 ? 1 : -1);
+        this.applyWheelSteps(slot, acc < 0 ? 1 : -1, { rotate: 15 });
     }
 
-    startWheelDrag(event, which) {
-        if ((event.button !== undefined && event.button !== 0) || !this.wheelEnabled(which)) {
+    startWheelDrag(event, slot) {
+        if (event.target.closest('input, button')) {
+            return;
+        }
+
+        const target = this.wheelTargets[slot];
+
+        if ((event.button !== undefined && event.button !== 0) || !target || !this.wheelEnabled(target)) {
             return;
         }
 
         event.preventDefault();
         event.stopPropagation();
 
-        const wheel = this.els.wheels?.[which];
+        const wheel = this.els.wheelEls[slot];
 
         if (!wheel) {
             return;
@@ -2511,22 +3234,27 @@ export class FastEntryDeck {
         }
 
         const startY = event.clientY;
+        const startAngle = this.wheelAngles[slot] || 0;
         let lastStep = 0;
+        const pxPerStep = 10;
 
         const move = (e) => {
-            if (!this.wheelDrag || this.wheelDrag.which !== which) {
+            if (!this.wheelDrag || this.wheelDrag.slot !== slot) {
                 return;
             }
 
-            const step = Math.round((startY - e.clientY) / 12);
+            this.wheelAngles[slot] = startAngle - (e.clientY - startY) * 2.4;
+            const step = Math.round((startY - e.clientY) / pxPerStep);
             const delta = step - lastStep;
 
             if (delta === 0) {
+                this.renderPriceWheels();
+
                 return;
             }
 
             lastStep = step;
-            this.turnWheel(which, delta);
+            this.applyWheelSteps(slot, delta, { feedback: true });
         };
         const end = () => {
             window.removeEventListener('pointermove', move);
@@ -2539,9 +3267,10 @@ export class FastEntryDeck {
             this.syncAutoProtection();
             this.updateRr();
             this.syncOrderLines();
+            this.renderPriceWheels();
         };
 
-        this.wheelDrag = { which, wheel };
+        this.wheelDrag = { slot, wheel };
         this.wheelMoveHandler = move;
         this.wheelEndHandler = end;
         window.addEventListener('pointermove', move);
@@ -2549,77 +3278,116 @@ export class FastEntryDeck {
         window.addEventListener('pointercancel', end);
     }
 
-    onWheelKeydown(event, which) {
-        if ((event.key !== 'ArrowUp' && event.key !== 'ArrowDown') || !this.wheelEnabled(which)) {
+    onWheelKeydown(event, slot) {
+        if (event.target.closest('input, button')) {
+            return;
+        }
+
+        if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') {
+            return;
+        }
+
+        const target = this.wheelTargets[slot];
+
+        if (!target || !this.wheelEnabled(target)) {
             return;
         }
 
         event.preventDefault();
-        const steps = event.shiftKey ? 5 : 1;
-        this.turnWheel(which, event.key === 'ArrowUp' ? steps : -steps);
+        const steps = (event.key === 'ArrowUp' ? 1 : -1) * (event.shiftKey ? 5 : 1);
+        this.applyWheelSteps(slot, steps, { rotate: 15 });
     }
 
-    /**
-     * One turn = one priceStep per notch. Direction follows the wheel convention:
-     * turning up (wheel up / drag up / ArrowUp) increases the price, down decreases it.
-     */
-    turnWheel(which, steps) {
-        if (!steps || !this.wheelEnabled(which)) {
+    onWheelInput(slot) {
+        const target = this.wheelTargets[slot];
+        const input = this.els.wheelInputs[slot];
+        const underlying = target ? this.priceInput(target) : null;
+
+        if (!target || !input || !underlying) {
             return;
         }
 
-        if (which === 'sl') {
-            this.slAuto = false;
+        this.markWheelManual(target);
+        underlying.value = input.value;
+        this.updateRr();
+        this.syncOrderLines();
+    }
+
+    commitWheelInput(slot) {
+        const target = this.wheelTargets[slot];
+        const input = this.els.wheelInputs[slot];
+
+        if (!target || !input) {
+            return;
+        }
+
+        if (target === 'sl' || target === 'tp') {
+            this.commitPrice(target);
         } else {
-            this.tpAuto = false;
+            this.commitPendingPrice(target);
         }
 
-        const direction = steps > 0 ? 1 : -1;
-
-        for (let i = 0; i < Math.abs(steps); i++) {
-            this.stepPrice(which, direction);
-        }
-
-        this.wheelAngles[which] = (this.wheelAngles[which] || 0) + steps * 15;
         this.renderPriceWheels();
-
-        if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
-            navigator.vibrate(Math.min(12, Math.abs(steps) * 4));
-        }
+        this.haptic(4);
     }
 
     renderPriceWheels() {
         const hasInstrument = !!this.instrument;
+        const labels = { sl: 'SL', tp: 'TP', limit: 'LIMIT', stop: 'STOP' };
+        this.normalizeWheelTargets();
 
-        ['sl', 'tp'].forEach((which) => {
-            const wheel = this.els.wheels?.[which];
-
+        this.els.wheelEls.forEach((wheel, slot) => {
             if (!wheel) {
                 return;
             }
 
-            const enabled = this.wheelEnabled(which);
-            const value = this.priceValue(which);
-            const text = value !== null ? this.priceText(value, this.instrument?.code) : '—';
+            const target = this.wheelTargets[slot];
+            const enabled = hasInstrument && !!this.account && !!target && this.wheelEnabled(target);
+            const value = enabled ? this.priceValue(target) : null;
+            const text = value !== null ? this.priceText(value, this.instrument?.code) : '\u2014';
+            const label = target ? labels[target] : '\u2014';
+            const kind = target || 'sl';
 
-            wheel.classList.toggle('is-off', hasInstrument && !enabled);
+            wheel.classList.remove('is-kind-sl', 'is-kind-tp', 'is-kind-limit', 'is-kind-stop');
+            wheel.classList.add(`is-kind-${kind}`);
+            wheel.classList.toggle('is-off', !enabled);
             wheel.classList.toggle('is-empty', !hasInstrument || value === null);
             wheel.setAttribute('aria-disabled', enabled ? 'false' : 'true');
             wheel.setAttribute('tabindex', enabled ? '0' : '-1');
             wheel.setAttribute('aria-valuenow', value !== null ? String(value) : '');
-            wheel.setAttribute('aria-valuetext', `${which === 'sl' ? 'Stop loss' : 'Take profit'} ${text}`);
+            wheel.setAttribute('aria-valuetext', `${label} ${text}`);
+            wheel.title = target ? `${label} \u00b7 scroll / drag / type` : 'Koi active field nahi';
 
-            const valueEl = this.els.wheelValues?.[which];
+            const labelBtn = this.els.wheelLabels[slot];
 
-            if (valueEl && valueEl.textContent !== text) {
-                valueEl.textContent = text;
+            if (labelBtn) {
+                labelBtn.textContent = label;
+                labelBtn.disabled = !hasInstrument || !this.account;
+                labelBtn.setAttribute('aria-label', `Wheel ${slot + 1} field: ${label} - tap to switch`);
             }
 
-            const ring = this.els.wheelRings?.[which];
+            const input = this.els.wheelInputs[slot];
 
-            if (ring) {
-                ring.style.setProperty('--wheel-angle', `${this.wheelAngles[which] || 0}deg`);
+            if (input) {
+                input.disabled = !enabled;
+                input.setAttribute('aria-label', `${label} price`);
+                input.setAttribute('aria-valuetext', `${label} ${text}`);
+
+                if (document.activeElement !== input && input.value !== text) {
+                    input.value = text;
+                }
             }
+
+            const spin = this.spins[String(slot)];
+
+            if (spin) {
+                this.updateSpinVisual(spin);
+            }
+        });
+
+        this.els.wheelRows.forEach((row) => {
+            const which = row.getAttribute('data-deck-wheel-target');
+            row.classList.toggle('is-wheel-active', !!which && this.wheelTargets.includes(which) && this.wheelEnabled(which));
         });
     }
 
@@ -2639,28 +3407,27 @@ export class FastEntryDeck {
 
             event.preventDefault();
 
-            const acc = (this.priceWheels[which] || 0) + event.deltaY;
+            const key = `row:${which}`;
+            const acc = (this.priceWheels[key] || 0) + event.deltaY;
 
             if (Math.abs(acc) < WHEEL_STEP_THRESHOLD) {
-                this.priceWheels[which] = acc;
+                this.priceWheels[key] = acc;
 
                 return;
             }
 
-            this.priceWheels[which] = 0;
+            this.priceWheels[key] = 0;
             const direction = acc < 0 ? 1 : -1;
+            const slot = this.wheelTargets.indexOf(which);
 
-            if (which === 'sl') {
-                this.slAuto = false;
-            } else if (which === 'tp') {
-                this.tpAuto = false;
-            } else if (which === 'limit') {
-                this.limitAuto = false;
+            if (slot >= 0) {
+                this.applyWheelSteps(slot, direction, { rotate: 15 });
             } else {
-                this.stopAuto = false;
+                this.markWheelManual(which);
+                this.stepPrice(which, direction);
+                this.renderPriceWheels();
+                this.haptic(5);
             }
-
-            this.stepPrice(which, direction);
         }, { passive: false });
     }
 
@@ -2705,6 +3472,74 @@ export class FastEntryDeck {
             }
         }
 
+        return defs.concat(this.positionLineDefinitions(inst.code));
+    }
+
+    positionLineDefinitions(instCode) {
+        const defs = [];
+        const positions = Array.isArray(this.snapshot?.positions) ? this.snapshot.positions : [];
+        const symbol = this.symbolCode || instCode;
+        const currency = this.snapshot?.currency_symbol || this.account?.currency_symbol || '$';
+        const visible = positions.filter((position) => position.symbol === symbol).slice(0, 12);
+
+        visible.forEach((position, index) => {
+            const id = Number(position.id);
+            const side = position.side === 'sell' ? 'sell' : 'buy';
+            const sideWord = side === 'buy' ? 'BUY' : 'SELL';
+            const qty = formatQtyShort(position.qty);
+            const entry = Number(position.entry_price);
+            const pnl = Number(position.floating_pnl);
+            const pnlText = Number.isFinite(pnl) ? formatMoney(pnl, currency, true) : '\u2014';
+            // Two horizontal lanes keep stacked position tags readable next to draft lines.
+            const tagOffset = 220 + (index % 2) * 100;
+
+            if (Number.isFinite(entry) && entry > 0) {
+                defs.push({
+                    key: `pos-${id}-entry`,
+                    cls: `is-pos-entry is-${side} is-readonly`,
+                    interactive: false,
+                    price: entry,
+                    tagOffset,
+                    text: `${sideWord} ${qty} \u00b7 ${pnlText}`,
+                    title: `${sideWord} ${qty} ${symbol} @ ${this.priceText(entry, symbol)} \u00b7 Live P&L ${pnlText}`,
+                });
+            }
+
+            const sl = Number(position.sl_price);
+
+            if (Number.isFinite(sl) && sl > 0) {
+                const slPnl = Number(position.sl_pnl);
+                const slPnlText = Number.isFinite(slPnl) ? ` \u00b7 ${formatMoney(slPnl, currency, true)}` : '';
+
+                defs.push({
+                    key: `pos-${id}-sl`,
+                    cls: 'is-pos-sl is-readonly',
+                    interactive: false,
+                    price: sl,
+                    tagOffset,
+                    text: `SL ${this.priceText(sl, symbol)}${slPnlText}`,
+                    title: `Position #${id} Stop Loss ${this.priceText(sl, symbol)}${Number.isFinite(slPnl) ? ' \u00b7 At SL ' + formatMoney(slPnl, currency, true) : ''}`,
+                });
+            }
+
+            const tp = Number(position.tp_price);
+
+            if (Number.isFinite(tp) && tp > 0) {
+                const tpPnl = Number(position.tp_pnl);
+                const tpPnlText = Number.isFinite(tpPnl) ? ` \u00b7 ${formatMoney(tpPnl, currency, true)}` : '';
+
+                defs.push({
+                    key: `pos-${id}-tp`,
+                    cls: 'is-pos-tp is-readonly',
+                    interactive: false,
+                    price: tp,
+                    tagOffset,
+                    text: `TP ${this.priceText(tp, symbol)}${tpPnlText}`,
+                    title: `Position #${id} Take Profit ${this.priceText(tp, symbol)}${Number.isFinite(tpPnl) ? ' \u00b7 At TP ' + formatMoney(tpPnl, currency, true) : ''}`,
+                });
+            }
+        });
+
         return defs;
     }
 
@@ -2738,37 +3573,45 @@ export class FastEntryDeck {
             return entry;
         }
 
+        const interactive = def.interactive !== false;
         const el = document.createElement('div');
         el.className = `chart-deck__price-line ${def.cls}`;
         el.setAttribute('data-deck-line', def.key);
-        el.setAttribute('role', 'slider');
-        el.setAttribute('tabindex', '0');
-        el.setAttribute('aria-label', `${def.tag} price line — drag, scroll or use arrow keys to adjust`);
+
+        if (interactive) {
+            el.setAttribute('role', 'slider');
+            el.setAttribute('tabindex', '0');
+            el.setAttribute('aria-label', `${def.tag} price line — drag, scroll or use arrow keys to adjust`);
+        } else {
+            el.setAttribute('aria-hidden', 'true');
+        }
 
         const tag = document.createElement('span');
         tag.className = 'chart-deck__price-line-tag';
         el.appendChild(tag);
 
-        el.addEventListener('pointerdown', (event) => this.startLineDrag(event, def.key));
-        el.addEventListener('wheel', (event) => this.onLineWheel(event, def.key), { passive: false });
-        el.addEventListener('keydown', (event) => {
-            if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') {
-                return;
-            }
+        if (interactive) {
+            el.addEventListener('pointerdown', (event) => this.startLineDrag(event, def.key));
+            el.addEventListener('wheel', (event) => this.onLineWheel(event, def.key), { passive: false });
+            el.addEventListener('keydown', (event) => {
+                if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') {
+                    return;
+                }
 
-            event.preventDefault();
-            const base = this.priceValue(def.key);
+                event.preventDefault();
+                const base = this.priceValue(def.key);
 
-            if (base === null) {
-                return;
-            }
+                if (base === null) {
+                    return;
+                }
 
-            const next = this.quantizePrice(base + (event.key === 'ArrowUp' ? 1 : -1) * this.priceStep());
+                const next = this.quantizePrice(base + (event.key === 'ArrowUp' ? 1 : -1) * this.priceStep());
 
-            if (next !== null && next > 0) {
-                this.applyLinePrice(def.key, next);
-            }
-        });
+                if (next !== null && next > 0) {
+                    this.applyLinePrice(def.key, next);
+                }
+            });
+        }
 
         this.lineLayer.appendChild(el);
         entry = { el, tag, lastY: null, lastRight: null, lastText: null, lastDisplay: null };
@@ -2817,13 +3660,19 @@ export class FastEntryDeck {
                 entry.el.className = `chart-deck__price-line ${def.cls}`;
             }
 
-            const text = `${def.tag} ${this.priceText(def.price, code)}`;
+            const text = def.text !== undefined ? def.text : `${def.tag} ${this.priceText(def.price, code)}`;
 
             if (entry.lastText !== text) {
                 entry.tag.textContent = text;
                 entry.el.setAttribute('aria-valuetext', text);
                 entry.lastText = text;
             }
+
+            if (def.title) {
+                entry.el.title = def.title;
+            }
+
+            entry.tag.style.marginLeft = def.tagOffset !== undefined ? `${def.tagOffset}px` : '';
         });
 
         this.updateLinePositions();
@@ -2886,12 +3735,22 @@ export class FastEntryDeck {
                 entry.lastRight = right;
             }
 
-            const text = `${def.tag} ${this.priceText(def.price, code)}`;
+            const text = def.text !== undefined ? def.text : `${def.tag} ${this.priceText(def.price, code)}`;
 
             if (entry.lastText !== text) {
                 entry.tag.textContent = text;
                 entry.el.setAttribute('aria-valuetext', text);
                 entry.lastText = text;
+            }
+
+            if (def.title && entry.el.title !== def.title) {
+                entry.el.title = def.title;
+            }
+
+            const offset = def.tagOffset !== undefined ? `${def.tagOffset}px` : '';
+
+            if (entry.tag.style.marginLeft !== offset) {
+                entry.tag.style.marginLeft = offset;
             }
         });
     }

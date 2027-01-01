@@ -30,6 +30,14 @@ class PaperOrderService
     ) {}
 
     /**
+     * Retry deadlocked transactions so rapid concurrent order clicks all succeed.
+     */
+    private function runTransaction(\Closure $callback): mixed
+    {
+        return DB::transaction($callback, 5);
+    }
+
+    /**
      * Place a one-click market order (paper). Returns the opened position.
      *
      * @param  array<string, mixed>  $data  symbol|symbol_code|symbol_id, side, qty, sl_price?, tp_price?, client_order_id?
@@ -181,7 +189,7 @@ class PaperOrderService
 
         $spread = round($ask - $bid, 8);
 
-        return DB::transaction(function () use ($user, $account, $symbol, $side, $qty, $entry, $sl, $tp, $margin, $spread, $clientOrderId) {
+        $position = $this->runTransaction(function () use ($user, $account, $symbol, $side, $qty, $entry, $sl, $tp, $margin, $spread, $clientOrderId) {
             $now = now();
 
             $order = PaperOrder::create([
@@ -260,10 +268,12 @@ class PaperOrderService
                 'margin_used' => $margin,
             ]);
 
-            $this->snapshot->syncEquity($account->fresh());
-
             return $position->fresh(['symbol', 'account']);
         });
+
+        $this->snapshot->syncEquity($account->fresh());
+
+        return $position;
     }
 
     /**
@@ -508,7 +518,7 @@ class PaperOrderService
 
         $spread = round($ask - $bid, 8);
 
-        return DB::transaction(function () use ($user, $account, $symbol, $side, $type, $qty, $limitPrice, $stopPrice, $sl, $tp, $clientOrderId, $marketFill, $triggeredAtPlacement, $ask, $bid, $spread, $entry) {
+        return $this->runTransaction(function () use ($user, $account, $symbol, $side, $type, $qty, $limitPrice, $stopPrice, $sl, $tp, $clientOrderId, $marketFill, $triggeredAtPlacement, $ask, $bid, $spread, $entry) {
             $now = now();
 
             $order = PaperOrder::create([
@@ -649,7 +659,7 @@ class PaperOrderService
      */
     public function fillPendingOrder(PaperOrder $order, float $spread = 0.0, ?float $fillPrice = null): ?string
     {
-        return DB::transaction(function () use ($order, $spread, $fillPrice) {
+        return $this->runTransaction(function () use ($order, $spread, $fillPrice) {
             $fresh = PaperOrder::query()->lockForUpdate()->find($order->id);
 
             if (! $fresh || ! $fresh->isWorking()) {
@@ -801,7 +811,7 @@ class PaperOrderService
      */
     protected function cancelWorkingOrder(PaperOrder $order, ?int $userId, string $reason, array $context = []): ?PaperOrder
     {
-        return DB::transaction(function () use ($order, $userId, $reason, $context) {
+        return $this->runTransaction(function () use ($order, $userId, $reason, $context) {
             $fresh = PaperOrder::query()->lockForUpdate()->find($order->id);
 
             if (! $fresh || ! $fresh->isWorking()) {
@@ -894,7 +904,7 @@ class PaperOrderService
         $closed = collect();
         $totalPnl = 0.0;
 
-        DB::transaction(function () use ($positions, $user, $reason, &$closed, &$totalPnl) {
+        $this->runTransaction(function () use ($positions, $user, $reason, &$closed, &$totalPnl) {
             foreach ($positions as $position) {
                 $done = $this->closeAtMarket($position, $reason, $user->id);
                 $totalPnl += (float) $done->realized_pnl;
@@ -1078,7 +1088,7 @@ class PaperOrderService
         $position->loadMissing('symbol');
         $position->setRelation('account', $account);
 
-        return DB::transaction(function () use ($position, $account, $exitPrice, $reason, $userId, $spread) {
+        return $this->runTransaction(function () use ($position, $account, $exitPrice, $reason, $userId, $spread) {
             $symbol = $position->symbol;
             $spec = null;
 
