@@ -2736,6 +2736,137 @@
     transition: transform 0.14s ease-out;
 }
 
+/* ---------- Final cockpit layout: SELL | QTY physics wheel | BUY ---------- */
+.chart-deck__body {
+    gap: 8px;
+    padding: 11px 12px 12px;
+}
+
+.chart-deck__grip {
+    padding: 10px 12px 9px;
+}
+
+.chart-deck__panel {
+    gap: 8px;
+}
+
+.chart-deck__ticket {
+    gap: 6px;
+}
+
+.chart-deck__stats {
+    gap: 4px;
+}
+
+.chart-deck__stat {
+    padding: 4px 6px;
+    border-radius: 9px;
+}
+
+.chart-deck__stat-label {
+    font-size: 6.8px;
+}
+
+.chart-deck__stat-value {
+    font-size: 9.6px;
+}
+
+.chart-deck__statusline {
+    gap: 3px;
+    padding: 0 1px;
+}
+
+.chart-deck__status-pill {
+    height: 15px;
+    padding: 0 5px;
+    font-size: 7px;
+}
+
+.chart-deck__protection {
+    gap: 4px;
+}
+
+.chart-deck__prot {
+    height: 27px;
+}
+
+.chart-deck__qty-row {
+    margin-top: 1px;
+    padding: 0 1px;
+}
+
+.chart-deck__rr {
+    padding: 0 1px;
+}
+
+.chart-deck__notice {
+    margin-top: 1px;
+    padding: 5px 7px;
+    font-size: 9px;
+    line-height: 1.3;
+}
+
+.chart-deck__keypad--buttons {
+    grid-template-columns: minmax(0, 1fr) 78px minmax(0, 1fr);
+    align-items: stretch;
+    gap: 7px;
+    margin-top: auto;
+}
+
+.chart-deck__keypad--buttons .chart-deck__side {
+    flex-direction: column;
+    gap: 3px;
+    height: 64px;
+    padding: 0 6px;
+    border-radius: 13px;
+}
+
+.chart-deck__keypad--buttons .chart-deck__side-label {
+    font-size: 15px;
+    letter-spacing: 0.045em;
+}
+
+.chart-deck__keypad--buttons .chart-deck__side-price {
+    font-size: 9.5px;
+}
+
+.chart-deck__spin--inline {
+    width: auto;
+    min-width: 0;
+    gap: 3px;
+    justify-content: center;
+    padding: 5px 5px 5px;
+    border-radius: 12px;
+    background: var(--deck-surface);
+    border: 1px solid var(--deck-line);
+    box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.55);
+}
+
+.dark .chart-deck__spin--inline {
+    box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.05);
+}
+
+.chart-deck__spin--inline .chart-deck__spin-label {
+    font-size: 7px;
+    letter-spacing: 0.14em;
+}
+
+.chart-deck__spin--inline .chart-deck__spin-window {
+    height: 40px;
+    border-radius: 8px;
+}
+
+.chart-deck__spin--inline .chart-deck__spin-window::before {
+    height: 20px;
+}
+
+.chart-deck__spin--inline .chart-deck__spin-input {
+    font-size: 13px;
+    font-weight: 900;
+    letter-spacing: -0.02em;
+    padding: 0 1px;
+}
+
 /* ---------- Toolbar toggle (chart top-left) ---------- */
 .chart-fast-entry-toggle {
     position: relative;

@@ -7,7 +7,7 @@
 export const FAST_ENTRY_DECK_STORAGE_KEY = 'mijan:chart:fast-entry-deck';
 
 const DECK_DEFAULT_WIDTH = 322;
-const DECK_DEFAULT_HEIGHT = 520;
+const DECK_DEFAULT_HEIGHT = 502;
 const DECK_MIN_WIDTH = 282;
 const DECK_MAX_WIDTH = 560;
 const DECK_MIN_HEIGHT = 300;

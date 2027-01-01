@@ -82,13 +82,13 @@
 
                 {{-- Pending entry prices (Limit / Stop Limit only) --}}
                 <div class="chart-deck__pending-prices" data-deck-pending-prices hidden>
-                    <div class="chart-deck__prot chart-deck__prot--stop" data-deck-pending-row="stop" data-deck-wheel-target="stop" hidden>
+                    <div class="chart-deck__prot chart-deck__prot--stop" data-deck-pending-row="stop" hidden>
                         <span class="chart-deck__prot-pill chart-deck__prot-pill--stop">STOP</span>
                         <button type="button" class="chart-deck__price-step" data-deck-pending-step="stop:-1" aria-label="Decrease stop trigger price">−</button>
                         <input type="text" inputmode="decimal" class="chart-deck__price-input" data-deck-stop-input aria-label="Stop trigger price" autocomplete="off" spellcheck="false" />
                         <button type="button" class="chart-deck__price-step" data-deck-pending-step="stop:1" aria-label="Increase stop trigger price">+</button>
                     </div>
-                    <div class="chart-deck__prot chart-deck__prot--entry" data-deck-pending-row="limit" data-deck-wheel-target="limit">
+                    <div class="chart-deck__prot chart-deck__prot--entry" data-deck-pending-row="limit">
                         <span class="chart-deck__prot-pill chart-deck__prot-pill--limit">LIMIT</span>
                         <button type="button" class="chart-deck__price-step" data-deck-pending-step="limit:-1" aria-label="Decrease limit price">−</button>
                         <input type="text" inputmode="decimal" class="chart-deck__price-input" data-deck-limit-input aria-label="Limit price" autocomplete="off" spellcheck="false" />
@@ -98,7 +98,7 @@
 
                 {{-- SL / TP compact rows --}}
                 <div class="chart-deck__protection">
-                    <div class="chart-deck__prot chart-deck__prot--sl" data-deck-prot="sl" data-deck-wheel-target="sl">
+                    <div class="chart-deck__prot chart-deck__prot--sl" data-deck-prot="sl">
                         <label class="chart-deck__prot-toggle" title="Attach Stop Loss (default distance automatic)">
                             <input type="checkbox" data-deck-sl-toggle checked aria-label="Attach Stop Loss" />
                             <span class="chart-deck__prot-pill">SL</span>
@@ -107,7 +107,7 @@
                         <input type="text" inputmode="decimal" class="chart-deck__price-input" data-deck-sl-input aria-label="Stop loss price" autocomplete="off" spellcheck="false" />
                         <button type="button" class="chart-deck__price-step" data-deck-price-step="sl:1" aria-label="Increase stop loss">+</button>
                     </div>
-                    <div class="chart-deck__prot chart-deck__prot--tp" data-deck-prot="tp" data-deck-wheel-target="tp">
+                    <div class="chart-deck__prot chart-deck__prot--tp" data-deck-prot="tp">
                         <label class="chart-deck__prot-toggle" title="Attach Take Profit (default 1:2 R:R)">
                             <input type="checkbox" data-deck-tp-toggle checked aria-label="Attach Take Profit" />
                             <span class="chart-deck__prot-pill">TP</span>
@@ -120,31 +120,6 @@
 
                 {{-- Effective risk policy + remaining capacity (admin-authoritative, read-only for trader) --}}
                 <div class="chart-deck__policy" data-deck-policy hidden></div>
-
-                {{-- Vertical physics wheels: Qty + SL/TP (or STOP/LIMIT) all in one compact row --}}
-                <div class="chart-deck__wheel-bank" data-deck-wheel-bank>
-                    <div class="chart-deck__spin chart-deck__spin--qty" data-deck-spin="qty" role="group" aria-label="Quantity vertical wheel - drag, flick, scroll or type">
-                        <span class="chart-deck__spin-label">QTY</span>
-                        <div class="chart-deck__spin-window">
-                            <span class="chart-deck__spin-rail" data-deck-spin-rail="qty" aria-hidden="true"></span>
-                            <input type="text" inputmode="decimal" data-deck-qty class="chart-deck__spin-input" aria-label="Order quantity in lots" autocomplete="off" spellcheck="false" value="0.01" />
-                        </div>
-                    </div>
-                    <div class="chart-deck__spin" data-deck-spin="0" data-deck-wheel="0" role="slider" tabindex="0" aria-label="Price wheel 1 - drag, flick, scroll or type" title="Drag / flick / scroll / type">
-                        <button type="button" class="chart-deck__spin-label chart-deck__spin-label-btn" data-deck-wheel-cycle="0" title="Tap to switch field (SL / TP / LIMIT / STOP)">SL</button>
-                        <div class="chart-deck__spin-window">
-                            <span class="chart-deck__spin-rail" data-deck-spin-rail="0" aria-hidden="true"></span>
-                            <input type="text" inputmode="decimal" class="chart-deck__spin-input" data-deck-wheel-input="0" aria-label="Wheel 1 price" autocomplete="off" spellcheck="false" />
-                        </div>
-                    </div>
-                    <div class="chart-deck__spin" data-deck-spin="1" data-deck-wheel="1" role="slider" tabindex="0" aria-label="Price wheel 2 - drag, flick, scroll or type" title="Drag / flick / scroll / type">
-                        <button type="button" class="chart-deck__spin-label chart-deck__spin-label-btn" data-deck-wheel-cycle="1" title="Tap to switch field (SL / TP / LIMIT / STOP)">TP</button>
-                        <div class="chart-deck__spin-window">
-                            <span class="chart-deck__spin-rail" data-deck-spin-rail="1" aria-hidden="true"></span>
-                            <input type="text" inputmode="decimal" class="chart-deck__spin-input" data-deck-wheel-input="1" aria-label="Wheel 2 price" autocomplete="off" spellcheck="false" />
-                        </div>
-                    </div>
-                </div>
 
                 <div class="chart-deck__qty-row">
                     <button type="button" class="chart-deck__step" data-deck-qty-step="-1" aria-label="Decrease quantity">−</button>
@@ -160,18 +135,20 @@
                 <div class="chart-deck__notice" data-deck-notice hidden role="status" aria-live="polite"></div>
             </div>
 
-            {{-- Fast bulk actions --}}
-            <div class="chart-deck__actions">
-                <button type="button" class="chart-deck__action chart-deck__action--muted" data-deck-cancel title="Cancel working Limit / Stop Limit orders">Cancel Orders <span class="chart-deck__action-count" data-deck-pending>0</span></button>
-                <button type="button" class="chart-deck__action chart-deck__action--danger" data-deck-close-all title="Exit all open positions at market">Exit All <span class="chart-deck__action-count" data-deck-close-all-count>0</span></button>
-            </div>
-
-            {{-- Bottom execution buttons --}}
+            {{-- Execution row: SELL | quantity physics wheel | BUY --}}
             <div class="chart-deck__keypad chart-deck__keypad--buttons">
                 <button type="button" class="chart-deck__side chart-deck__side--sell" data-deck-side="sell" aria-label="Sell market">
                     <span class="chart-deck__side-label">SELL</span>
                     <span class="chart-deck__side-price" data-deck-sell-price>—</span>
                 </button>
+
+                <div class="chart-deck__spin chart-deck__spin--qty chart-deck__spin--inline" data-deck-spin="qty" role="group" aria-label="Quantity vertical wheel - drag, flick, scroll or type">
+                    <span class="chart-deck__spin-label">QTY</span>
+                    <div class="chart-deck__spin-window">
+                        <span class="chart-deck__spin-rail" data-deck-spin-rail="qty" aria-hidden="true"></span>
+                        <input type="text" inputmode="decimal" data-deck-qty class="chart-deck__spin-input" aria-label="Order quantity in lots" autocomplete="off" spellcheck="false" value="0.01" />
+                    </div>
+                </div>
 
                 <button type="button" class="chart-deck__side chart-deck__side--buy" data-deck-side="buy" aria-label="Buy market">
                     <span class="chart-deck__side-label">BUY</span>
