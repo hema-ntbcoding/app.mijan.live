@@ -16,13 +16,40 @@ import { COLOR_PALETTE, DEFAULT_FONT_SIZE, FIB_LEVEL_LIMIT, FIB_MAX_LEVELS, FIB_
 import { DEFAULT_BLOCK_SETTINGS, BLOCK_TYPES, computeBlockZones, normalizeBlockSettings, summarizeBlockZones } from './indicators/block-zones';
 import { DEFAULT_FVG_SETTINGS, FVG_TYPES, computeFvgZones, normalizeFvgSettings, summarizeFvgZones } from './indicators/fvg-zones';
 import { MA_COLOR_PALETTE, MA_LINE_STYLES, MA_LINE_WIDTHS, MA_SOURCES, MA_TYPES, MAX_MOVING_AVERAGES, computeMovingAverage, movingAverageLabel, normalizeMovingAveragesSettings, summarizeMovingAverages } from './indicators/moving-averages';
+import {
+    AUTO_FIB_ANCHOR_MODES,
+    AUTO_FIB_BUILTIN_TEMPLATES,
+    AUTO_FIB_COLOR_PALETTE,
+    AUTO_FIB_EXTEND_BARS_MAX,
+    AUTO_FIB_EXTEND_BARS_MIN,
+    AUTO_FIB_EXTEND_MODES,
+    AUTO_FIB_LABEL_SIDES,
+    AUTO_FIB_LINE_STYLES,
+    AUTO_FIB_LINE_WIDTHS,
+    AUTO_FIB_LOOKBACK_MAX,
+    AUTO_FIB_LOOKBACK_MIN,
+    AUTO_FIB_MAX_LEVELS,
+    AUTO_FIB_MAX_TEMPLATES,
+    AUTO_FIB_MAX_ZONES,
+    AUTO_FIB_OHLC_FIELDS,
+    AUTO_FIB_RATIO_MAX,
+    AUTO_FIB_RATIO_MIN,
+    applyAutoFibTemplate,
+    computeAutoFibonacci,
+    extractAutoFibTemplateSettings,
+    findAutoFibTemplate,
+    formatFibRatio,
+    normalizeAutoFibSettings,
+    normalizeCustomFibTemplates,
+    summarizeAutoFibonacci,
+} from './indicators/auto-fibonacci';
 import { DEFAULT_SWING_LEVEL_SETTINGS, SWING_LEVEL_TYPES, computeSwingLevels, normalizeSwingLevelSettings, summarizeSwingLevels } from './indicators/swing-levels';
 import { InstrumentPicker } from './instrument-picker';
 import { MagicPromptBox } from './magic-prompt';
 import { QuoteLayer, QUOTE_PILL_EDGE } from './quote-layer';
 import { QuickRing } from './quick-ring';
 import { FastEntryDeck } from './fast-entry-deck';
-import { TimeframePicker } from './timeframe-picker';
+import { TimeframePicker, formatTimeframeLabel } from './timeframe-picker';
 import { isDark, palette } from './theme';
 import { ChartTimezone, EXCHANGE_TIMEZONE_VALUE, isValidTimeZone, timeZoneDateParts, zoneOffsetLabel, zonedWallTimeToUtcMs } from './timezone';
 
@@ -66,6 +93,9 @@ const BLOCKS_STORAGE_VERSION = '2';
 const BLOCKS_POPUP = 'chart-blocks';
 const MA_STORAGE_KEY = 'mijan:chart:moving-averages';
 const MA_POPUP = 'chart-ma';
+const AUTO_FIB_STORAGE_KEY = 'mijan:chart:auto-fib';
+const AUTO_FIB_TEMPLATES_STORAGE_KEY = 'mijan:chart:auto-fib:templates';
+const AUTO_FIB_POPUP = 'chart-auto-fib';
 const DRAWINGS_POPUP = 'chart-drawings-list';
 const MOBILE_INDICATORS_POPUP = 'chart-indicators';
 const MOBILE_MORE_POPUP = 'chart-more-tools';
@@ -153,6 +183,20 @@ function escapeHtml(value) {
 
 function pad2(value) {
     return String(Math.floor(value)).padStart(2, '0');
+}
+
+function timeframeTokenSeconds(token) {
+    const match = /^(\d+)([smMhHdDwWyY])$/.exec(String(token || '').trim());
+
+    if (!match) {
+        return 0;
+    }
+
+    const rawUnit = match[2];
+    const unit = rawUnit === 'M' ? 'M' : (rawUnit.toLowerCase() === 'y' ? 'Y' : rawUnit.toLowerCase());
+    const unitSeconds = { s: 1, m: 60, h: 3600, d: 86400, w: 604800, M: 2592000, Y: 31536000 };
+
+    return parseInt(match[1], 10) * (unitSeconds[unit] || 0);
 }
 
 function isHexColor(value) {
@@ -272,6 +316,53 @@ export class ChartWorkspace {
         this.maSeries = new Map();
         this.maValues = new Map();
         this.maRenderKey = '';
+        this.fibToggleBtn = root.querySelector('[data-chart-fib-toggle]');
+        this.fibEnabledEl = root.querySelector('[data-chart-fib-enabled]');
+        this.fibSummaryEl = root.querySelector('[data-chart-fib-summary]');
+        this.fibLookbackEl = root.querySelector('[data-chart-fib-lookback]');
+        this.fibLookbackChips = Array.from(root.querySelectorAll('[data-chart-fib-lookback-chip]'));
+        this.fibSourceTimeframeEl = root.querySelector('[data-chart-fib-source-timeframe]');
+        this.fibAnchorModeEl = root.querySelector('[data-chart-fib-anchor-mode]');
+        this.fibPairWrapEl = root.querySelector('[data-chart-fib-pair-wrap]');
+        this.fibFromFieldEl = root.querySelector('[data-chart-fib-from-field]');
+        this.fibToFieldEl = root.querySelector('[data-chart-fib-to-field]');
+        this.fibOhlcEl = root.querySelector('[data-chart-fib-ohlc]');
+        this.fibShowLabelsEl = root.querySelector('[data-chart-fib-show-labels]');
+        this.fibShowRatiosEl = root.querySelector('[data-chart-fib-show-ratios]');
+        this.fibShowPricesEl = root.querySelector('[data-chart-fib-show-prices]');
+        this.fibExtendModeEl = root.querySelector('[data-chart-fib-extend-mode]');
+        this.fibExtendBarsEl = root.querySelector('[data-chart-fib-extend-bars]');
+        this.fibExtendBarsWrapEl = root.querySelector('[data-chart-fib-extend-bars-wrap]');
+        this.fibLabelSideEl = root.querySelector('[data-chart-fib-label-side]');
+        this.fibSwingLineEl = root.querySelector('[data-chart-fib-swing-line]');
+        this.fibSwingMarkersEl = root.querySelector('[data-chart-fib-swing-markers]');
+        this.fibLevelsListEl = root.querySelector('[data-chart-fib-levels-list]');
+        this.fibLevelsEmptyEl = root.querySelector('[data-chart-fib-levels-empty]');
+        this.fibAddLevelBtn = root.querySelector('[data-chart-fib-add-level]');
+        this.fibZonesListEl = root.querySelector('[data-chart-fib-zones-list]');
+        this.fibZonesEmptyEl = root.querySelector('[data-chart-fib-zones-empty]');
+        this.fibAddZoneBtn = root.querySelector('[data-chart-fib-add-zone]');
+        this.fibTemplatesWrapEl = root.querySelector('[data-chart-fib-templates]');
+        this.fibTemplateNameEl = root.querySelector('[data-chart-fib-template-name]');
+        this.fibSaveTemplateBtn = root.querySelector('[data-chart-fib-save-template]');
+        this.fibTemplateMessageEl = root.querySelector('[data-chart-fib-template-message]');
+        this.fibResetBtn = root.querySelector('[data-chart-fib-reset]');
+        this.fibState = normalizeAutoFibSettings(null);
+        this.fibCustomTemplates = [];
+        this.fibModel = null;
+        this.fibActiveCache = false;
+        this.fibSourceCandles = [];
+        this.fibSourceLoadedKey = null;
+        this.fibSourceLoadedLookback = 0;
+        this.fibSourceExhausted = false;
+        this.fibSourceRequestKey = null;
+        this.fibSourceRequestLimit = 0;
+        this.fibSourceLoading = false;
+        this.fibSourceError = null;
+        this.fibSourceErrorKey = null;
+        this.fibSourceSeq = 0;
+        this.fibSourceAbort = null;
+        this.fibSourceNextRefreshAt = null;
         this.replayToggleBtn = root.querySelector('[data-chart-replay-toggle]');
         this.replayBarEl = root.querySelector('[data-chart-replay-bar]');
         this.replayDragHandle = root.querySelector('[data-chart-replay-drag]');
@@ -597,6 +688,7 @@ export class ChartWorkspace {
         this.initFvg();
         this.initBlocks();
         this.initMovingAverages();
+        this.initAutoFibonacci();
         this.initReplay();
         this.applySpecialFeatureAccess();
         this.initDrawingProperties();
@@ -1127,7 +1219,7 @@ export class ChartWorkspace {
         this.indicatorsSheetEl?.querySelectorAll('[data-chart-indicators-open]').forEach((button) => {
             button.addEventListener('click', () => {
                 const feature = button.dataset.chartIndicatorsOpen;
-                const targets = { levels: this.levelsToggleBtn, fvg: this.fvgToggleBtn, blocks: this.blocksToggleBtn, ma: this.maToggleBtn };
+                const targets = { levels: this.levelsToggleBtn, fvg: this.fvgToggleBtn, blocks: this.blocksToggleBtn, ma: this.maToggleBtn, fib: this.fibToggleBtn };
 
                 window.Alpine?.store?.('popup')?.close?.(MOBILE_INDICATORS_POPUP);
                 this.mobileIndicatorsBtn?.setAttribute('aria-expanded', 'false');
@@ -1204,9 +1296,9 @@ export class ChartWorkspace {
             return;
         }
 
-        const map = { levels: this.levelsToggleBtn, fvg: this.fvgToggleBtn, blocks: this.blocksToggleBtn, ma: this.maToggleBtn };
+        const map = { levels: this.levelsToggleBtn, fvg: this.fvgToggleBtn, blocks: this.blocksToggleBtn, ma: this.maToggleBtn, fib: this.fibToggleBtn };
         let activeCount = 0;
-        const isAllowed = (feature) => (feature === 'ma' ? true : this.isFeatureAllowed(feature));
+        const isAllowed = (feature) => (feature === 'ma' || feature === 'fib' ? true : this.isFeatureAllowed(feature));
 
         Object.entries(map).forEach(([feature, source]) => {
             const row = this.indicatorsSheetEl.querySelector(`[data-chart-indicators-open="${feature}"]`);
@@ -3580,6 +3672,7 @@ export class ChartWorkspace {
             }
 
             this.timeframeToken = this.timeframe;
+            this.handleAutoFibSourceContextChanged();
             this.rangeSelectionFallbackTried = false;
             this.persistChartSelection();
             this.restorePending = this.restoreViewport();
@@ -4537,6 +4630,8 @@ export class ChartWorkspace {
         this.refreshFvgZones();
         this.refreshBlockZones();
         this.refreshMovingAverages();
+        this.maybeRefreshAutoFibLiveSource();
+        this.refreshAutoFibonacci();
         this.engine?.onCandlesChanged();
     }
 
@@ -4704,6 +4799,7 @@ export class ChartWorkspace {
             this.volumeSeries.setData(this.volumeData());
         });
         this.refreshMovingAverages();
+        this.refreshAutoFibonacci();
         this.scheduleFutureTimelineRefresh();
         window.requestAnimationFrame(() => {
             this.updateTimezonePosition();
@@ -5969,6 +6065,7 @@ export class ChartWorkspace {
                 this.timeframeToken = payload.timeframe;
             }
 
+            this.handleAutoFibSourceContextChanged();
             this.updateQuoteLines(null);
             this.countdown = null;
             this.quoteLayer?.redraw();
@@ -6211,6 +6308,8 @@ export class ChartWorkspace {
             this.refreshFvgZones();
             this.refreshBlockZones();
             this.refreshMovingAverages();
+            this.maybeRefreshAutoFibSourceForReplay();
+            this.refreshAutoFibonacci();
             this.renderLastLegend();
             this.followReplayAppend(previousLength);
 
@@ -6390,6 +6489,8 @@ export class ChartWorkspace {
             this.refreshFvgZones();
             this.refreshBlockZones();
             this.refreshMovingAverages();
+            this.maybeRefreshAutoFibSourceForReplay();
+            this.refreshAutoFibonacci();
             this.renderLastLegend();
             this.followReplayAppend(previousLength);
 
@@ -7045,8 +7146,14 @@ export class ChartWorkspace {
             this.maToggleBtn.setAttribute('aria-hidden', 'false');
         }
 
+        if (this.fibToggleBtn) {
+            // Auto Fibonacci is a baseline chart indicator too.
+            this.fibToggleBtn.style.display = '';
+            this.fibToggleBtn.setAttribute('aria-hidden', 'false');
+        }
+
         if (this.toolbarIndicatorsEl) {
-            this.toolbarIndicatorsEl.style.display = ['levels', 'fvg', 'blocks'].some((feature) => this.isFeatureAllowed(feature)) || !!this.maToggleBtn
+            this.toolbarIndicatorsEl.style.display = ['levels', 'fvg', 'blocks'].some((feature) => this.isFeatureAllowed(feature)) || !!this.maToggleBtn || !!this.fibToggleBtn
                 ? ''
                 : 'none';
         }
@@ -8332,6 +8439,1204 @@ export class ChartWorkspace {
 
         if (this.maSummaryEl) {
             this.maSummaryEl.textContent = summarizeMovingAverages(this.maState, this.candles.length).label;
+        }
+    }
+
+    // ---------------------------------------------------------------- auto fibonacci
+
+    escapeAutoFibHtml(value) {
+        return String(value ?? '')
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;')
+            .replace(/'/g, '&#39;');
+    }
+
+    autoFibOptionsHtml(options, selected) {
+        return options.map((option) => `<option value="${this.escapeAutoFibHtml(option.value)}"${String(option.value) === String(selected) ? ' selected' : ''}>${this.escapeAutoFibHtml(option.label)}</option>`).join('');
+    }
+
+    loadAutoFibSettings() {
+        let rawSettings = null;
+        let rawTemplates = null;
+
+        try {
+            rawSettings = JSON.parse(window.localStorage.getItem(AUTO_FIB_STORAGE_KEY) || 'null');
+        } catch {
+            rawSettings = null;
+        }
+
+        try {
+            rawTemplates = JSON.parse(window.localStorage.getItem(AUTO_FIB_TEMPLATES_STORAGE_KEY) || 'null');
+        } catch {
+            rawTemplates = null;
+        }
+
+        this.fibCustomTemplates = normalizeCustomFibTemplates(rawTemplates);
+
+        return normalizeAutoFibSettings(rawSettings);
+    }
+
+    saveAutoFibSettings() {
+        try {
+            window.localStorage.setItem(AUTO_FIB_STORAGE_KEY, JSON.stringify(this.fibState));
+            window.localStorage.setItem(AUTO_FIB_TEMPLATES_STORAGE_KEY, JSON.stringify(this.fibCustomTemplates));
+        } catch {
+            // Storage unavailable — Auto Fibonacci settings stay for this session.
+        }
+    }
+
+    initAutoFibonacci() {
+        this.fibState = this.loadAutoFibSettings();
+
+        this.fibToggleBtn?.addEventListener('click', () => this.openAutoFibPopup());
+        this.fibEnabledEl?.addEventListener('change', () => {
+            this.updateAutoFibState({ enabled: !!this.fibEnabledEl.checked }, { renderLists: false });
+        });
+
+        this.fibLookbackEl?.addEventListener('input', () => {
+            const value = Number(this.fibLookbackEl.value);
+
+            if (this.fibLookbackEl.value.trim() !== '' && Number.isFinite(value) && value >= AUTO_FIB_LOOKBACK_MIN && value <= AUTO_FIB_LOOKBACK_MAX) {
+                this.updateAutoFibState({ lookback: Math.round(value) }, { renderLists: false });
+            }
+        });
+        this.fibLookbackEl?.addEventListener('change', () => this.syncAutoFibAnchorInputs());
+
+        for (const chip of this.fibLookbackChips) {
+            chip.addEventListener('click', () => {
+                const value = Number(chip.dataset.chartFibLookbackChip);
+
+                if (Number.isFinite(value)) {
+                    this.updateAutoFibState({ lookback: Math.round(value) }, { renderLists: false });
+                    this.syncAutoFibAnchorInputs();
+                }
+            });
+        }
+
+        this.fibSourceTimeframeEl?.addEventListener('change', () => {
+            this.updateAutoFibState({ sourceTimeframe: this.fibSourceTimeframeEl.value }, { renderLists: false });
+            this.syncAutoFibAnchorInputs();
+        });
+        this.fibAnchorModeEl?.addEventListener('change', () => {
+            this.updateAutoFibState({ anchorMode: this.fibAnchorModeEl.value }, { renderLists: false });
+            this.syncAutoFibAnchorInputs();
+        });
+        this.fibFromFieldEl?.addEventListener('change', () => {
+            this.updateAutoFibState({ fromField: this.fibFromFieldEl.value }, { renderLists: false });
+            this.syncAutoFibAnchorInputs();
+        });
+        this.fibToFieldEl?.addEventListener('change', () => {
+            this.updateAutoFibState({ toField: this.fibToFieldEl.value }, { renderLists: false });
+            this.syncAutoFibAnchorInputs();
+        });
+        this.fibShowLabelsEl?.addEventListener('change', () => {
+            this.updateAutoFibState({ showLabels: !!this.fibShowLabelsEl.checked }, { renderLists: false });
+            this.syncAutoFibAnchorInputs();
+        });
+        this.fibShowRatiosEl?.addEventListener('change', () => {
+            this.updateAutoFibState({ showRatioLabels: !!this.fibShowRatiosEl.checked }, { renderLists: false });
+            this.syncAutoFibAnchorInputs();
+        });
+        this.fibShowPricesEl?.addEventListener('change', () => {
+            this.updateAutoFibState({ showPriceLabels: !!this.fibShowPricesEl.checked }, { renderLists: false });
+            this.syncAutoFibAnchorInputs();
+        });
+        this.fibExtendModeEl?.addEventListener('change', () => {
+            this.updateAutoFibState({ extendMode: this.fibExtendModeEl.value }, { renderLists: false });
+            this.syncAutoFibAnchorInputs();
+        });
+        this.fibExtendBarsEl?.addEventListener('input', () => {
+            const value = Number(this.fibExtendBarsEl.value);
+
+            if (this.fibExtendBarsEl.value.trim() !== '' && Number.isFinite(value) && value >= AUTO_FIB_EXTEND_BARS_MIN && value <= AUTO_FIB_EXTEND_BARS_MAX) {
+                this.updateAutoFibState({ extendBars: Math.round(value) }, { renderLists: false });
+            }
+        });
+        this.fibExtendBarsEl?.addEventListener('change', () => this.syncAutoFibAnchorInputs());
+        this.fibLabelSideEl?.addEventListener('change', () => {
+            this.updateAutoFibState({ labelSide: this.fibLabelSideEl.value }, { renderLists: false });
+            this.syncAutoFibAnchorInputs();
+        });
+        this.fibSwingLineEl?.addEventListener('change', () => {
+            this.updateAutoFibState({ showSwingLine: !!this.fibSwingLineEl.checked }, { renderLists: false });
+            this.syncAutoFibAnchorInputs();
+        });
+        this.fibSwingMarkersEl?.addEventListener('change', () => {
+            this.updateAutoFibState({ showSwingMarkers: !!this.fibSwingMarkersEl.checked }, { renderLists: false });
+            this.syncAutoFibAnchorInputs();
+        });
+
+        this.fibLevelsListEl?.addEventListener('click', (event) => {
+            const removeBtn = event.target.closest?.('[data-fib-level-remove]');
+
+            if (!removeBtn) {
+                return;
+            }
+
+            const id = removeBtn.closest('[data-fib-level-card]')?.dataset.fibLevelCard;
+
+            if (id) {
+                this.removeAutoFibLevel(id);
+            }
+        });
+        this.fibLevelsListEl?.addEventListener('input', (event) => {
+            const field = event.target?.dataset?.fibLevelField;
+            const id = event.target?.closest?.('[data-fib-level-card]')?.dataset.fibLevelCard;
+
+            if (!field || !id) {
+                return;
+            }
+
+            if (field === 'color') {
+                this.updateAutoFibLevel(id, { color: event.target.value }, { renderLists: false });
+            } else if (field === 'ratio') {
+                const value = Number(event.target.value);
+
+                if (event.target.value.trim() !== '' && Number.isFinite(value) && value >= AUTO_FIB_RATIO_MIN && value <= AUTO_FIB_RATIO_MAX) {
+                    this.updateAutoFibLevel(id, { ratio: value }, { renderLists: false });
+                }
+            } else if (field === 'label') {
+                this.updateAutoFibLevel(id, { label: event.target.value }, { renderLists: false });
+            }
+        });
+        this.fibLevelsListEl?.addEventListener('change', (event) => {
+            const field = event.target?.dataset?.fibLevelField;
+            const id = event.target?.closest?.('[data-fib-level-card]')?.dataset.fibLevelCard;
+
+            if (!field || !id) {
+                return;
+            }
+
+            if (field === 'enabled' || field === 'showRatio' || field === 'showPrice') {
+                this.updateAutoFibLevel(id, { [field]: !!event.target.checked }, { renderLists: false });
+            } else if (field === 'style' || field === 'width') {
+                this.updateAutoFibLevel(id, { [field]: Number(event.target.value) }, { renderLists: false });
+            } else if (field === 'ratio') {
+                const value = Number(event.target.value);
+
+                if (event.target.value.trim() !== '' && Number.isFinite(value)) {
+                    this.updateAutoFibLevel(id, { ratio: value }, { renderLists: true });
+                } else {
+                    this.renderAutoFibLevelsList();
+                }
+            } else if (field === 'label') {
+                this.updateAutoFibLevel(id, { label: event.target.value }, { renderLists: true });
+            }
+        });
+
+        this.fibZonesListEl?.addEventListener('click', (event) => {
+            const removeBtn = event.target.closest?.('[data-fib-zone-remove]');
+
+            if (!removeBtn) {
+                return;
+            }
+
+            const id = removeBtn.closest('[data-fib-zone-card]')?.dataset.fibZoneCard;
+
+            if (id) {
+                this.removeAutoFibZone(id);
+            }
+        });
+        this.fibZonesListEl?.addEventListener('input', (event) => {
+            const field = event.target?.dataset?.fibZoneField;
+            const id = event.target?.closest?.('[data-fib-zone-card]')?.dataset.fibZoneCard;
+
+            if (!field || !id) {
+                return;
+            }
+
+            if (field === 'color') {
+                this.updateAutoFibZone(id, { color: event.target.value }, { renderLists: false });
+            } else if (field === 'opacity') {
+                const value = Number(event.target.value);
+
+                if (event.target.value.trim() !== '' && Number.isFinite(value) && value >= 4 && value <= 60) {
+                    this.updateAutoFibZone(id, { opacity: Math.round(value) }, { renderLists: false });
+                }
+            } else if (field === 'label') {
+                this.updateAutoFibZone(id, { label: event.target.value }, { renderLists: false });
+            } else if (field === 'from' || field === 'to') {
+                const value = Number(event.target.value);
+
+                if (event.target.value.trim() !== '' && Number.isFinite(value) && value >= AUTO_FIB_RATIO_MIN && value <= AUTO_FIB_RATIO_MAX) {
+                    this.updateAutoFibZone(id, { [field]: value }, { renderLists: false });
+                }
+            }
+        });
+        this.fibZonesListEl?.addEventListener('change', (event) => {
+            const field = event.target?.dataset?.fibZoneField;
+            const id = event.target?.closest?.('[data-fib-zone-card]')?.dataset.fibZoneCard;
+
+            if (!field || !id) {
+                return;
+            }
+
+            if (field === 'enabled' || field === 'showLabel') {
+                this.updateAutoFibZone(id, { [field]: !!event.target.checked }, { renderLists: false });
+            } else if (field === 'from' || field === 'to') {
+                const value = Number(event.target.value);
+
+                if (event.target.value.trim() !== '' && Number.isFinite(value)) {
+                    this.updateAutoFibZone(id, { [field]: value }, { renderLists: true });
+                } else {
+                    this.renderAutoFibZonesList();
+                }
+            } else if (field === 'label') {
+                this.updateAutoFibZone(id, { label: event.target.value }, { renderLists: true });
+            } else if (field === 'opacity') {
+                const value = Number(event.target.value);
+
+                if (event.target.value.trim() !== '' && Number.isFinite(value)) {
+                    this.updateAutoFibZone(id, { opacity: value }, { renderLists: true });
+                } else {
+                    this.renderAutoFibZonesList();
+                }
+            }
+        });
+
+        this.fibAddLevelBtn?.addEventListener('click', () => this.addAutoFibLevel());
+        this.fibAddZoneBtn?.addEventListener('click', () => this.addAutoFibZone());
+        this.fibResetBtn?.addEventListener('click', () => this.resetAutoFibDefaults());
+
+        this.fibTemplatesWrapEl?.addEventListener('click', (event) => {
+            const deleteBtn = event.target.closest?.('[data-chart-fib-template-delete]');
+
+            if (deleteBtn) {
+                event.preventDefault();
+                event.stopPropagation();
+                this.deleteAutoFibTemplate(deleteBtn.dataset.chartFibTemplateDelete);
+
+                return;
+            }
+
+            const chip = event.target.closest?.('[data-chart-fib-template]');
+
+            if (chip) {
+                this.applyAutoFibTemplateById(chip.dataset.chartFibTemplate);
+            }
+        });
+        this.fibSaveTemplateBtn?.addEventListener('click', () => this.saveAutoFibTemplate());
+        this.fibTemplateNameEl?.addEventListener('keydown', (event) => {
+            if (event.key === 'Enter') {
+                event.preventDefault();
+                this.saveAutoFibTemplate();
+            }
+        });
+
+        this.onAutoFibPopupClosed = (event) => {
+            if (event.detail === AUTO_FIB_POPUP) {
+                this.fibToggleBtn?.setAttribute('aria-expanded', 'false');
+            }
+        };
+        window.addEventListener('popup-closed', this.onAutoFibPopupClosed);
+
+        this.syncAutoFibPanel();
+        this.refreshAutoFibonacci();
+    }
+
+    openAutoFibPopup() {
+        const store = window.Alpine?.store?.('popup');
+
+        if (!store) {
+            return;
+        }
+
+        this.syncAutoFibPanel();
+        this.refreshAutoFibonacci();
+        this.setAutoFibMessage('');
+        this.fibToggleBtn?.setAttribute('aria-expanded', 'true');
+        store.open(AUTO_FIB_POPUP);
+    }
+
+    autoFibActive() {
+        const hasDrawable = this.fibState.levels.some((level) => level.enabled !== false)
+            || this.fibState.zones.some((zone) => zone.enabled !== false);
+
+        return this.fibState.enabled === true && hasDrawable && this.fibModel?.valid === true;
+    }
+
+    commitAutoFibState(next, { renderLists = true } = {}) {
+        this.fibState = normalizeAutoFibSettings(next);
+        this.saveAutoFibSettings();
+
+        if (renderLists) {
+            this.renderAutoFibLevelsList();
+            this.renderAutoFibZonesList();
+            this.syncAutoFibAnchorInputs();
+        }
+
+        this.renderAutoFibTemplates();
+        this.syncAutoFibChrome();
+        this.refreshAutoFibonacci();
+        this.loadAutoFibSourceCandles();
+    }
+
+    updateAutoFibState(patch, { renderLists = true, keepTemplate = false } = {}) {
+        const next = normalizeAutoFibSettings(this.fibState);
+
+        Object.assign(next, patch);
+
+        if (!keepTemplate) {
+            next.activeTemplateId = null;
+        }
+
+        this.commitAutoFibState(next, { renderLists });
+    }
+
+    updateAutoFibLevel(id, patch, { renderLists = true, keepTemplate = false } = {}) {
+        const next = normalizeAutoFibSettings(this.fibState);
+        const level = next.levels.find((entry) => entry.id === id);
+
+        if (!level) {
+            return;
+        }
+
+        if (Object.prototype.hasOwnProperty.call(patch, 'ratio')) {
+            const numericRatio = Number(patch.ratio);
+            const clamped = Math.min(AUTO_FIB_RATIO_MAX, Math.max(AUTO_FIB_RATIO_MIN, Number.isFinite(numericRatio) ? numericRatio : level.ratio));
+            const oldAutoLabel = level.label === formatFibRatio(level.ratio);
+
+            level.ratio = clamped;
+
+            if (oldAutoLabel) {
+                level.label = formatFibRatio(clamped);
+            }
+        }
+
+        for (const [key, value] of Object.entries(patch)) {
+            if (key !== 'ratio') {
+                level[key] = value;
+            }
+        }
+
+        if (!keepTemplate) {
+            next.activeTemplateId = null;
+        }
+
+        this.commitAutoFibState(next, { renderLists });
+    }
+
+    updateAutoFibZone(id, patch, { renderLists = true, keepTemplate = false } = {}) {
+        const next = normalizeAutoFibSettings(this.fibState);
+        const zone = next.zones.find((entry) => entry.id === id);
+
+        if (!zone) {
+            return;
+        }
+
+        Object.assign(zone, patch);
+
+        if (!keepTemplate) {
+            next.activeTemplateId = null;
+        }
+
+        this.commitAutoFibState(next, { renderLists });
+    }
+
+    nextAutoFibLevelId() {
+        const used = new Set(this.fibState.levels.map((level) => level.id));
+        let n = 1;
+
+        while (used.has(`fib-level-${n}`)) {
+            n += 1;
+        }
+
+        return `fib-level-${n}`;
+    }
+
+    nextAutoFibZoneId() {
+        const used = new Set(this.fibState.zones.map((zone) => zone.id));
+        let n = 1;
+
+        while (used.has(`fib-zone-${n}`)) {
+            n += 1;
+        }
+
+        return `fib-zone-${n}`;
+    }
+
+    nextAutoFibTemplateId() {
+        const used = new Set(this.fibCustomTemplates.map((template) => template.id));
+        let id = `custom-${Date.now().toString(36)}`;
+        let salt = 1;
+
+        while (used.has(id)) {
+            id = `custom-${Date.now().toString(36)}-${salt}`;
+            salt += 1;
+        }
+
+        return id;
+    }
+
+    addAutoFibLevel() {
+        if (this.fibState.levels.length >= AUTO_FIB_MAX_LEVELS) {
+            return;
+        }
+
+        const usedRatios = new Set(this.fibState.levels.map((level) => level.ratio.toFixed(4)));
+        const candidates = [0.65, 0.705, 0.79, 1.272, 1.618, 2.618, -0.236, -0.382, 0.886, 1.13, 1.414, 3.618];
+        const ratio = candidates.find((candidate) => !usedRatios.has(candidate.toFixed(4))) ?? 0.5;
+        const levels = this.fibState.levels;
+        const color = AUTO_FIB_COLOR_PALETTE[levels.length % AUTO_FIB_COLOR_PALETTE.length];
+        const level = {
+            id: this.nextAutoFibLevelId(),
+            ratio,
+            label: formatFibRatio(ratio),
+            enabled: true,
+            color,
+            width: 1,
+            style: 0,
+            showRatio: true,
+            showPrice: true,
+        };
+
+        this.commitAutoFibState({
+            ...normalizeAutoFibSettings(this.fibState),
+            enabled: true,
+            activeTemplateId: null,
+            levels: [...levels, level],
+        }, { renderLists: true });
+    }
+
+    removeAutoFibLevel(id) {
+        const levels = this.fibState.levels.filter((level) => level.id !== id);
+
+        this.commitAutoFibState({
+            ...normalizeAutoFibSettings(this.fibState),
+            activeTemplateId: null,
+            levels,
+        }, { renderLists: true });
+    }
+
+    addAutoFibZone() {
+        if (this.fibState.zones.length >= AUTO_FIB_MAX_ZONES) {
+            return;
+        }
+
+        const presets = [
+            { from: 0.618, to: 0.786, label: 'Golden Zone', color: '#F59E0B', opacity: 18 },
+            { from: 0.382, to: 0.618, label: 'Scalp Zone', color: '#10B981', opacity: 14 },
+            { from: 0.618, to: 0.79, label: 'OTE Zone', color: '#8B5CF6', opacity: 17 },
+            { from: 0.5, to: 0.786, label: 'Deep Zone', color: '#3B82F6', opacity: 15 },
+        ];
+        const preset = presets[this.fibState.zones.length % presets.length];
+        const zone = {
+            id: this.nextAutoFibZoneId(),
+            ...preset,
+            enabled: true,
+            showLabel: true,
+        };
+
+        this.commitAutoFibState({
+            ...normalizeAutoFibSettings(this.fibState),
+            enabled: true,
+            activeTemplateId: null,
+            zones: [...this.fibState.zones, zone],
+        }, { renderLists: true });
+    }
+
+    removeAutoFibZone(id) {
+        const zones = this.fibState.zones.filter((zone) => zone.id !== id);
+
+        this.commitAutoFibState({
+            ...normalizeAutoFibSettings(this.fibState),
+            activeTemplateId: null,
+            zones,
+        }, { renderLists: true });
+    }
+
+    applyAutoFibTemplateById(id) {
+        const template = findAutoFibTemplate(id, this.fibCustomTemplates);
+
+        if (!template) {
+            return;
+        }
+
+        this.fibState = applyAutoFibTemplate(this.fibState, id, this.fibCustomTemplates);
+        this.saveAutoFibSettings();
+        this.syncAutoFibPanel();
+        this.refreshAutoFibonacci();
+        this.setAutoFibMessage(`Template "${template.name}" applied`, 'ok');
+    }
+
+    saveAutoFibTemplate() {
+        const name = (this.fibTemplateNameEl?.value || '').trim().replace(/\s+/g, ' ').slice(0, 32);
+
+        if (name === '') {
+            this.setAutoFibMessage('Template ka naam likhein pehle', 'warn');
+            this.fibTemplateNameEl?.focus();
+
+            return;
+        }
+
+        const settings = extractAutoFibTemplateSettings(this.fibState);
+        const existing = this.fibCustomTemplates.find((template) => template.name.toLowerCase() === name.toLowerCase());
+        let id;
+        let list;
+
+        if (existing) {
+            id = existing.id;
+            list = this.fibCustomTemplates.map((template) => (template.id === id ? { ...template, name, settings } : template));
+        } else {
+            if (this.fibCustomTemplates.length >= AUTO_FIB_MAX_TEMPLATES) {
+                this.setAutoFibMessage(`Max ${AUTO_FIB_MAX_TEMPLATES} saved templates — pehle koi delete karein`, 'warn');
+
+                return;
+            }
+
+            id = this.nextAutoFibTemplateId();
+            list = [...this.fibCustomTemplates, { id, name, settings }];
+        }
+
+        this.fibCustomTemplates = normalizeCustomFibTemplates(list);
+        this.fibState = normalizeAutoFibSettings({ ...this.fibState, activeTemplateId: id });
+        this.saveAutoFibSettings();
+        this.syncAutoFibPanel();
+        this.refreshAutoFibonacci();
+
+        if (this.fibTemplateNameEl) {
+            this.fibTemplateNameEl.value = '';
+        }
+
+        this.setAutoFibMessage(existing ? `Template "${name}" updated` : `Template "${name}" saved — chip par one click me apply`, 'ok');
+    }
+
+    deleteAutoFibTemplate(id) {
+        const template = this.fibCustomTemplates.find((entry) => entry.id === id);
+
+        if (!template) {
+            return;
+        }
+
+        this.fibCustomTemplates = this.fibCustomTemplates.filter((entry) => entry.id !== id);
+
+        if (this.fibState.activeTemplateId === id) {
+            this.fibState = normalizeAutoFibSettings({ ...this.fibState, activeTemplateId: null });
+        }
+
+        this.saveAutoFibSettings();
+        this.syncAutoFibPanel();
+        this.refreshAutoFibonacci();
+        this.setAutoFibMessage(`Template "${template.name}" deleted`, 'ok');
+    }
+
+    resetAutoFibDefaults() {
+        this.fibState = normalizeAutoFibSettings(null);
+        this.saveAutoFibSettings();
+        this.syncAutoFibPanel();
+        this.refreshAutoFibonacci();
+        this.setAutoFibMessage('Defaults restored: Classic Fib · latest closed 1 candle', 'ok');
+    }
+
+    setAutoFibMessage(text = '', tone = 'ok') {
+        if (!this.fibTemplateMessageEl) {
+            return;
+        }
+
+        this.fibTemplateMessageEl.textContent = text;
+        this.fibTemplateMessageEl.dataset.tone = tone;
+        this.fibTemplateMessageEl.hidden = text === '';
+    }
+
+    autoFibTemplateChipHtml(template, isCustom) {
+        const active = this.fibState.activeTemplateId === template.id;
+        const id = this.escapeAutoFibHtml(template.id);
+        const name = this.escapeAutoFibHtml(template.name);
+        const title = this.escapeAutoFibHtml(template.description || (isCustom ? 'Saved template' : 'Built-in template'));
+
+        return `<span class="chart-fib-chip-wrap${isCustom ? ' is-custom' : ''}">
+            <button type="button" class="chart-fib-chip${active ? ' is-active' : ''}" data-chart-fib-template="${id}" aria-pressed="${active ? 'true' : 'false'}" title="${title}">${isCustom ? '<span class="chart-fib-chip-star">★</span>' : ''}${name}</button>
+            ${isCustom ? `<button type="button" class="chart-fib-chip-delete" data-chart-fib-template-delete="${id}" aria-label="Delete template ${name}" title="Delete saved template">×</button>` : ''}
+        </span>`;
+    }
+
+    renderAutoFibTemplates() {
+        if (!this.fibTemplatesWrapEl) {
+            return;
+        }
+
+        this.fibTemplatesWrapEl.innerHTML = [
+            ...AUTO_FIB_BUILTIN_TEMPLATES.map((template) => this.autoFibTemplateChipHtml(template, false)),
+            ...this.fibCustomTemplates.map((template) => this.autoFibTemplateChipHtml(template, true)),
+        ].join('');
+    }
+
+    autoFibLevelRowHtml(level, index) {
+        const label = this.escapeAutoFibHtml(level.label);
+        const ratioText = formatFibRatio(level.ratio);
+        const color = this.escapeAutoFibHtml(level.color.toLowerCase());
+
+        return `<div class="chart-fib-row" data-fib-level-card="${this.escapeAutoFibHtml(level.id)}">
+            <div class="chart-fib-row-main">
+                <input type="checkbox" class="chart-fib-switch" data-fib-level-field="enabled" aria-label="Show Fibonacci level ${ratioText}"${level.enabled !== false ? ' checked' : ''} />
+                <input type="color" class="chart-fib-color" data-fib-level-field="color" value="${color}" aria-label="Fibonacci level ${ratioText} color" />
+                <input type="number" class="chart-fib-number chart-fib-ratio" data-fib-level-field="ratio" min="${AUTO_FIB_RATIO_MIN}" max="${AUTO_FIB_RATIO_MAX}" step="0.001" value="${ratioText}" inputmode="decimal" aria-label="Fibonacci level ${index + 1} ratio" />
+                <input type="text" class="chart-fib-text" data-fib-level-field="label" value="${label}" maxlength="24" placeholder="Label" aria-label="Fibonacci level ${index + 1} label" />
+                <button type="button" class="chart-fib-remove" data-fib-level-remove aria-label="Remove Fibonacci level ${ratioText}" title="Remove level">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+                </button>
+            </div>
+            <div class="chart-fib-row-sub">
+                <label class="chart-fib-inline-field">
+                    <span>Style</span>
+                    <select class="chart-fib-select" data-fib-level-field="style" aria-label="Fibonacci level ${ratioText} line style">${this.autoFibOptionsHtml(AUTO_FIB_LINE_STYLES, level.style)}</select>
+                </label>
+                <label class="chart-fib-inline-field">
+                    <span>Width</span>
+                    <select class="chart-fib-select" data-fib-level-field="width" aria-label="Fibonacci level ${ratioText} line width">${this.autoFibOptionsHtml(AUTO_FIB_LINE_WIDTHS, level.width)}</select>
+                </label>
+                <label class="chart-fib-check">
+                    <input type="checkbox" data-fib-level-field="showRatio"${level.showRatio !== false ? ' checked' : ''} />
+                    <span>Ratio</span>
+                </label>
+                <label class="chart-fib-check">
+                    <input type="checkbox" data-fib-level-field="showPrice"${level.showPrice !== false ? ' checked' : ''} />
+                    <span>Price</span>
+                </label>
+            </div>
+        </div>`;
+    }
+
+    renderAutoFibLevelsList() {
+        if (!this.fibLevelsListEl) {
+            return;
+        }
+
+        const levels = this.fibState.levels;
+
+        this.fibLevelsListEl.innerHTML = levels.map((level, index) => this.autoFibLevelRowHtml(level, index)).join('');
+        this.fibLevelsListEl.hidden = levels.length === 0;
+
+        if (this.fibLevelsEmptyEl) {
+            this.fibLevelsEmptyEl.hidden = levels.length > 0;
+        }
+
+        if (this.fibAddLevelBtn) {
+            const atLimit = levels.length >= AUTO_FIB_MAX_LEVELS;
+
+            this.fibAddLevelBtn.disabled = atLimit;
+            this.fibAddLevelBtn.title = atLimit ? `Maximum ${AUTO_FIB_MAX_LEVELS} levels` : 'Add custom Fibonacci level';
+        }
+    }
+
+    autoFibZoneRowHtml(zone, index) {
+        const label = this.escapeAutoFibHtml(zone.label);
+        const color = this.escapeAutoFibHtml(zone.color.toLowerCase());
+        const title = zone.label ? this.escapeAutoFibHtml(zone.label) : `Zone ${index + 1}`;
+
+        return `<div class="chart-fib-row chart-fib-zone-row" data-fib-zone-card="${this.escapeAutoFibHtml(zone.id)}">
+            <div class="chart-fib-row-main">
+                <input type="checkbox" class="chart-fib-switch" data-fib-zone-field="enabled" aria-label="Show ${title}"${zone.enabled !== false ? ' checked' : ''} />
+                <input type="color" class="chart-fib-color" data-fib-zone-field="color" value="${color}" aria-label="${title} color" />
+                <input type="number" class="chart-fib-number chart-fib-zone-ratio" data-fib-zone-field="from" min="${AUTO_FIB_RATIO_MIN}" max="${AUTO_FIB_RATIO_MAX}" step="0.001" value="${formatFibRatio(zone.from)}" inputmode="decimal" aria-label="${title} from ratio" />
+                <span class="chart-fib-dash">–</span>
+                <input type="number" class="chart-fib-number chart-fib-zone-ratio" data-fib-zone-field="to" min="${AUTO_FIB_RATIO_MIN}" max="${AUTO_FIB_RATIO_MAX}" step="0.001" value="${formatFibRatio(zone.to)}" inputmode="decimal" aria-label="${title} to ratio" />
+                <button type="button" class="chart-fib-remove" data-fib-zone-remove aria-label="Remove ${title}" title="Remove zone">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+                </button>
+            </div>
+            <div class="chart-fib-row-sub chart-fib-row-sub--zone">
+                <input type="text" class="chart-fib-text chart-fib-zone-label" data-fib-zone-field="label" value="${label}" maxlength="24" placeholder="Zone label" aria-label="Zone ${index + 1} label" />
+                <label class="chart-fib-inline-field chart-fib-opacity-field">
+                    <span>Fill</span>
+                    <input type="number" class="chart-fib-number chart-fib-opacity" data-fib-zone-field="opacity" min="4" max="60" step="1" value="${Math.round(zone.opacity)}" inputmode="numeric" aria-label="Zone ${index + 1} fill percent" />
+                    <span class="chart-fib-percent">%</span>
+                </label>
+                <label class="chart-fib-check">
+                    <input type="checkbox" data-fib-zone-field="showLabel"${zone.showLabel !== false ? ' checked' : ''} />
+                    <span>Label</span>
+                </label>
+            </div>
+        </div>`;
+    }
+
+    renderAutoFibZonesList() {
+        if (!this.fibZonesListEl) {
+            return;
+        }
+
+        const zones = this.fibState.zones;
+
+        this.fibZonesListEl.innerHTML = zones.map((zone, index) => this.autoFibZoneRowHtml(zone, index)).join('');
+        this.fibZonesListEl.hidden = zones.length === 0;
+
+        if (this.fibZonesEmptyEl) {
+            this.fibZonesEmptyEl.hidden = zones.length > 0;
+        }
+
+        if (this.fibAddZoneBtn) {
+            const atLimit = zones.length >= AUTO_FIB_MAX_ZONES;
+
+            this.fibAddZoneBtn.disabled = atLimit;
+            this.fibAddZoneBtn.title = atLimit ? `Maximum ${AUTO_FIB_MAX_ZONES} zones` : 'Add custom zone';
+        }
+    }
+
+    autoFibAllowedSourceTimeframes() {
+        if (this.candleType !== 'time') {
+            return [];
+        }
+
+        const chartSeconds = timeframeTokenSeconds(this.timeframe);
+        const tokens = new Set();
+        const add = (token) => {
+            if (typeof token !== 'string') {
+                return;
+            }
+
+            const seconds = timeframeTokenSeconds(token);
+
+            if (seconds > 0 && seconds >= chartSeconds) {
+                tokens.add(token);
+            }
+        };
+
+        if (Array.isArray(this.config.timeframes)) {
+            this.config.timeframes.forEach(add);
+        }
+
+        if (Array.isArray(this.timeframePicker?.saved)) {
+            this.timeframePicker.saved.forEach(add);
+        }
+
+        if (chartSeconds > 0) {
+            tokens.add(this.timeframe);
+        }
+
+        return Array.from(tokens).sort((a, b) => timeframeTokenSeconds(a) - timeframeTokenSeconds(b));
+    }
+
+    autoFibSourceOption() {
+        const raw = this.fibState.sourceTimeframe || 'chart';
+
+        if (raw === 'chart' || raw === this.timeframe) {
+            return 'chart';
+        }
+
+        return this.autoFibAllowedSourceTimeframes().includes(raw) ? raw : 'chart';
+    }
+
+    autoFibSourceToken() {
+        const option = this.autoFibSourceOption();
+
+        return option === 'chart' ? this.timeframe : option;
+    }
+
+    autoFibUsesChartTimeframe() {
+        const token = this.autoFibSourceToken();
+
+        return this.candleType !== 'time' || !timeframeTokenSeconds(token) || token === this.timeframe;
+    }
+
+    autoFibSourceKey(token) {
+        return `${this.instrument}|${token}`;
+    }
+
+    autoFibSourceShortLabel() {
+        return this.autoFibSourceOption() === 'chart' ? `Chart ${this.timeframe}` : this.autoFibSourceToken();
+    }
+
+    syncAutoFibSourceTimeframeOptions() {
+        if (!this.fibSourceTimeframeEl) {
+            return;
+        }
+
+        const selected = this.autoFibSourceOption();
+        const chartLabel = `Chart (${formatTimeframeLabel(this.timeframe) || this.timeframe})`;
+        const allowed = this.autoFibAllowedSourceTimeframes().filter((token) => token !== this.timeframe);
+        const options = [
+            `<option value="chart">${this.escapeAutoFibHtml(chartLabel)}</option>`,
+            ...allowed.map((token) => `<option value="${this.escapeAutoFibHtml(token)}">${this.escapeAutoFibHtml(formatTimeframeLabel(token))} (${this.escapeAutoFibHtml(token)})</option>`),
+        ];
+
+        this.fibSourceTimeframeEl.innerHTML = options.join('');
+        this.fibSourceTimeframeEl.value = selected;
+    }
+
+    syncAutoFibAnchorInputs() {
+        const state = this.fibState;
+
+        if (this.fibEnabledEl) {
+            this.fibEnabledEl.checked = state.enabled === true;
+        }
+
+        if (this.fibLookbackEl && document.activeElement !== this.fibLookbackEl) {
+            this.fibLookbackEl.value = String(state.lookback);
+        }
+
+        for (const chip of this.fibLookbackChips) {
+            const active = Number(chip.dataset.chartFibLookbackChip) === state.lookback;
+
+            chip.classList.toggle('is-active', active);
+            chip.setAttribute('aria-pressed', active ? 'true' : 'false');
+        }
+
+        this.syncAutoFibSourceTimeframeOptions();
+
+        if (this.fibAnchorModeEl) {
+            this.fibAnchorModeEl.value = state.anchorMode;
+        }
+
+        if (this.fibPairWrapEl) {
+            this.fibPairWrapEl.hidden = state.anchorMode !== 'manual';
+        }
+
+        if (this.fibFromFieldEl) {
+            this.fibFromFieldEl.value = state.fromField;
+        }
+
+        if (this.fibToFieldEl) {
+            this.fibToFieldEl.value = state.toField;
+        }
+
+        if (this.fibExtendModeEl) {
+            this.fibExtendModeEl.value = state.extendMode;
+        }
+
+        if (this.fibExtendBarsEl && document.activeElement !== this.fibExtendBarsEl) {
+            this.fibExtendBarsEl.value = String(state.extendBars);
+        }
+
+        if (this.fibExtendBarsWrapEl) {
+            this.fibExtendBarsWrapEl.hidden = state.extendMode !== 'custom';
+        }
+
+        if (this.fibLabelSideEl) {
+            this.fibLabelSideEl.value = state.labelSide;
+        }
+
+        if (this.fibSwingLineEl) {
+            this.fibSwingLineEl.checked = state.showSwingLine !== false;
+        }
+
+        if (this.fibSwingMarkersEl) {
+            this.fibSwingMarkersEl.checked = state.showSwingMarkers !== false;
+        }
+
+        if (this.fibShowLabelsEl) {
+            this.fibShowLabelsEl.checked = state.showLabels !== false;
+        }
+
+        if (this.fibShowRatiosEl) {
+            this.fibShowRatiosEl.checked = state.showRatioLabels !== false;
+            this.fibShowRatiosEl.disabled = state.showLabels === false;
+        }
+
+        if (this.fibShowPricesEl) {
+            this.fibShowPricesEl.checked = state.showPriceLabels !== false;
+            this.fibShowPricesEl.disabled = state.showLabels === false;
+        }
+    }
+
+    autoFibSourceRefreshing() {
+        const key = this.autoFibSourceKey(this.autoFibSourceToken());
+
+        return this.fibSourceRequestKey === key && this.fibSourceLoading;
+    }
+
+    nextAutoFibSourceRefreshAt(token) {
+        const seconds = timeframeTokenSeconds(token);
+
+        if (!(seconds > 0)) {
+            return null;
+        }
+
+        const bucketMs = seconds * 1000;
+        const now = this.nowMs();
+
+        return (Math.floor(now / bucketMs) + 1) * bucketMs + 2000;
+    }
+
+    handleAutoFibSourceContextChanged() {
+        this.fibSourceAbort?.abort();
+        this.fibSourceAbort = null;
+        this.fibSourceSeq += 1;
+        this.fibSourceLoading = false;
+        this.fibSourceRequestKey = null;
+        this.fibSourceRequestLimit = 0;
+        this.fibSourceError = null;
+        this.fibSourceErrorKey = null;
+        this.fibSourceLoadedKey = null;
+        this.fibSourceLoadedLookback = 0;
+        this.fibSourceExhausted = false;
+        this.fibSourceCandles = [];
+        this.fibSourceNextRefreshAt = null;
+        this.syncAutoFibSourceTimeframeOptions();
+        this.refreshAutoFibonacci();
+        this.loadAutoFibSourceCandles({ force: true });
+    }
+
+    async loadAutoFibSourceCandles({ force = false } = {}) {
+        const option = this.autoFibSourceOption();
+        const token = this.autoFibSourceToken();
+        const usesChart = option === 'chart' || this.autoFibUsesChartTimeframe();
+
+        if (usesChart) {
+            this.fibSourceAbort?.abort();
+            this.fibSourceAbort = null;
+            this.fibSourceSeq += 1;
+            this.fibSourceLoading = false;
+            this.fibSourceRequestKey = null;
+            this.fibSourceRequestLimit = 0;
+            this.fibSourceError = null;
+            this.fibSourceErrorKey = null;
+            this.fibSourceLoadedKey = null;
+            this.fibSourceLoadedLookback = 0;
+            this.fibSourceExhausted = false;
+            this.fibSourceCandles = [];
+            this.fibSourceNextRefreshAt = null;
+
+            if (this.fibSourceMeta?.usesChart !== true || this.fibSourceMeta?.token !== token) {
+                this.refreshAutoFibonacci();
+            }
+
+            return;
+        }
+
+        const key = this.autoFibSourceKey(token);
+        const lookback = this.fibState.lookback;
+        const needed = Math.min(1500, Math.max(60, lookback + 15));
+        const loadedEnough = this.fibSourceLoadedKey === key
+            && (this.fibSourceCandles.length >= Math.min(needed, lookback + 2)
+                || (this.fibSourceExhausted && this.fibSourceLoadedLookback >= lookback + 2));
+
+        if (!force && loadedEnough) {
+            return;
+        }
+
+        if (!force && this.fibSourceRequestKey === key && this.fibSourceLoading && this.fibSourceRequestLimit >= needed) {
+            return;
+        }
+
+        this.fibSourceAbort?.abort();
+        const abort = new AbortController();
+        this.fibSourceAbort = abort;
+        const seq = ++this.fibSourceSeq;
+        this.fibSourceRequestKey = key;
+        this.fibSourceRequestLimit = needed;
+        this.fibSourceLoading = true;
+        this.fibSourceError = null;
+        this.fibSourceErrorKey = null;
+
+        if (this.fibSourceLoadedKey !== key) {
+            this.fibSourceCandles = [];
+            this.fibSourceLoadedKey = null;
+            this.fibSourceLoadedLookback = 0;
+            this.fibSourceExhausted = false;
+        }
+
+        this.refreshAutoFibonacci();
+
+        try {
+            let payload;
+
+            if (this.replayState.active) {
+                const asOf = this.replayState.mode === 'time' && Number.isFinite(Number(this.replayState.cursor))
+                    ? Number(this.replayState.cursor)
+                    : null;
+
+                if (asOf === null) {
+                    throw new Error('Replay cursor available nahi hai');
+                }
+
+                payload = await fetchReplay(this.replayUrl, {
+                    instrument: this.instrument,
+                    timeframe: token,
+                    limit: needed,
+                    asOf,
+                    before: null,
+                    candleType: 'time',
+                    candleSize: null,
+                }, abort.signal);
+            } else {
+                payload = await fetchCandles(this.dataUrl, {
+                    instrument: this.instrument,
+                    timeframe: token,
+                    limit: needed,
+                    candleType: 'time',
+                    candleSize: null,
+                }, abort.signal);
+            }
+
+            if (seq !== this.fibSourceSeq || this.destroyed) {
+                return;
+            }
+
+            this.fibSourceCandles = (payload.candles || []).map((candle) => ({ ...candle }));
+            this.fibSourceLoadedKey = key;
+            this.fibSourceLoadedLookback = needed;
+            this.fibSourceExhausted = this.fibSourceCandles.length < needed;
+            this.fibSourceRequestKey = null;
+            this.fibSourceRequestLimit = 0;
+            this.fibSourceLoading = false;
+            this.fibSourceError = null;
+            this.fibSourceErrorKey = null;
+            this.fibSourceNextRefreshAt = this.nextAutoFibSourceRefreshAt(token);
+            this.refreshAutoFibonacci();
+        } catch (error) {
+            if (error.name === 'AbortError' || seq !== this.fibSourceSeq || this.destroyed) {
+                return;
+            }
+
+            this.fibSourceRequestKey = null;
+            this.fibSourceRequestLimit = 0;
+            this.fibSourceLoading = false;
+            this.fibSourceError = error.message || 'request failed';
+            this.fibSourceErrorKey = key;
+            this.refreshAutoFibonacci();
+        }
+    }
+
+    maybeRefreshAutoFibLiveSource() {
+        if (this.replayState.active || this.autoFibSourceOption() === 'chart' || this.autoFibUsesChartTimeframe()) {
+            return;
+        }
+
+        const token = this.autoFibSourceToken();
+        const seconds = timeframeTokenSeconds(token);
+
+        if (!(seconds > 0)) {
+            return;
+        }
+
+        if (this.fibSourceNextRefreshAt === null) {
+            this.fibSourceNextRefreshAt = this.nextAutoFibSourceRefreshAt(token);
+
+            return;
+        }
+
+        if (this.nowMs() >= this.fibSourceNextRefreshAt) {
+            this.fibSourceNextRefreshAt = this.nextAutoFibSourceRefreshAt(token);
+
+            if (!this.autoFibSourceRefreshing()) {
+                this.loadAutoFibSourceCandles({ force: true });
+            }
+        }
+    }
+
+    maybeRefreshAutoFibSourceForReplay() {
+        if (!this.replayState.active || this.autoFibSourceOption() === 'chart' || this.autoFibUsesChartTimeframe()) {
+            return;
+        }
+
+        const token = this.autoFibSourceToken();
+        const seconds = timeframeTokenSeconds(token);
+        const cursor = this.replayState.mode === 'time' && Number.isFinite(Number(this.replayState.cursor))
+            ? Number(this.replayState.cursor)
+            : null;
+
+        if (!(seconds > 0) || cursor === null) {
+            return;
+        }
+
+        const key = this.autoFibSourceKey(token);
+
+        if (this.fibSourceLoadedKey !== key) {
+            if (!this.autoFibSourceRefreshing()) {
+                this.loadAutoFibSourceCandles({ force: true });
+            }
+
+            return;
+        }
+
+        const last = this.fibSourceCandles[this.fibSourceCandles.length - 1];
+
+        if ((!last || cursor >= Number(last.time) + seconds) && !this.autoFibSourceRefreshing()) {
+            this.loadAutoFibSourceCandles({ force: true });
+        }
+    }
+
+    syncAutoFibSummary() {
+        const state = this.fibState;
+        const lookback = state.lookback;
+        const sourceShort = this.autoFibSourceShortLabel();
+        const precision = Math.max(0, Math.min(10, Number(this.digits) || 3));
+
+        if (this.fibSummaryEl) {
+            if (state.enabled !== true) {
+                this.fibSummaryEl.textContent = `Auto Fibonacci hidden · ${sourceShort} · latest closed ${lookback} candle${lookback === 1 ? '' : 's'}`;
+            } else if (this.fibSourceMeta?.loading) {
+                this.fibSummaryEl.textContent = `Source ${formatTimeframeLabel(this.fibSourceMeta.token)} candles load ho rahe hain…`;
+            } else if (this.fibSourceMeta?.error) {
+                this.fibSummaryEl.textContent = `Source ${formatTimeframeLabel(this.fibSourceMeta.token)} load fail — ${this.fibSourceMeta.error}`;
+            } else {
+                const summary = summarizeAutoFibonacci(this.fibModel, this.digits);
+
+                this.fibSummaryEl.textContent = summary.valid
+                    ? `${summary.label} · ${sourceShort}`
+                    : summary.label;
+            }
+        }
+
+        if (this.fibOhlcEl) {
+            const model = this.fibModel;
+            const hasOhlc = model && model.actualLookback > 0 && [model.open, model.high, model.low, model.close].every((value) => Number.isFinite(value));
+
+            if (state.enabled !== true) {
+                this.fibOhlcEl.textContent = 'Combined OHLC — switch on karte hi yahan dikhega';
+            } else if (this.fibSourceMeta?.loading && !this.fibSourceMeta?.loaded) {
+                this.fibOhlcEl.textContent = `Source ${formatTimeframeLabel(this.fibSourceMeta.token)} candles load ho rahe hain…`;
+            } else if (this.fibSourceMeta?.error && !this.fibSourceMeta?.loaded) {
+                this.fibOhlcEl.textContent = `Source ${formatTimeframeLabel(this.fibSourceMeta.token)} load fail — ${this.fibSourceMeta.error}`;
+            } else if (hasOhlc) {
+                this.fibOhlcEl.textContent = `Combined OHLC (${model.actualLookback} × ${sourceShort}): O ${model.open.toFixed(precision)} · H ${model.high.toFixed(precision)} · L ${model.low.toFixed(precision)} · C ${model.close.toFixed(precision)}`;
+            } else {
+                this.fibOhlcEl.textContent = 'Combined OHLC — closed candles ka wait';
+            }
+        }
+    }
+
+    syncAutoFibChrome() {
+        const active = this.autoFibActive();
+
+        this.fibActiveCache = active;
+        this.fibToggleBtn?.classList.toggle('is-active', active);
+        this.fibToggleBtn?.setAttribute('aria-pressed', active ? 'true' : 'false');
+        this.syncAutoFibSummary();
+        this.syncMobileIndicatorsSheet();
+    }
+
+    syncAutoFibPanel() {
+        this.syncAutoFibAnchorInputs();
+        this.renderAutoFibLevelsList();
+        this.renderAutoFibZonesList();
+        this.renderAutoFibTemplates();
+        this.syncAutoFibChrome();
+    }
+
+    refreshAutoFibonacci() {
+        const sourceOption = this.autoFibSourceOption();
+        const sourceToken = this.autoFibSourceToken();
+        const usesChart = sourceOption === 'chart' || this.autoFibUsesChartTimeframe();
+        const key = this.autoFibSourceKey(sourceToken);
+        const loaded = usesChart || this.fibSourceLoadedKey === key;
+        const loading = !usesChart && !loaded && this.fibSourceRequestKey === key && this.fibSourceLoading;
+        const error = !usesChart && !loaded && this.fibSourceErrorKey === key ? this.fibSourceError : null;
+        const sourceCandles = usesChart ? this.candles : (loaded ? this.fibSourceCandles : []);
+
+        this.fibSourceMeta = {
+            option: sourceOption,
+            token: sourceToken,
+            key,
+            usesChart,
+            loaded,
+            loading,
+            error,
+        };
+        this.fibModel = computeAutoFibonacci(loaded ? sourceCandles : [], this.fibState);
+
+        const active = this.autoFibActive();
+
+        this.fibToggleBtn?.classList.toggle('is-active', active);
+        this.fibToggleBtn?.setAttribute('aria-pressed', active ? 'true' : 'false');
+        this.syncAutoFibSummary();
+        this.engine?.setAutoFibonacci(this.fibModel, this.fibState);
+
+        if (active !== this.fibActiveCache) {
+            this.fibActiveCache = active;
+            this.syncMobileIndicatorsSheet();
         }
     }
 

@@ -51,9 +51,9 @@ class MovingAverageIndicatorTest extends TestCase
             'refreshMovingAverages()',
             'chart.addSeries(LineSeries, {',
             'chart.removeSeries(entry.series);',
-            'const map = { levels: this.levelsToggleBtn, fvg: this.fvgToggleBtn, blocks: this.blocksToggleBtn, ma: this.maToggleBtn };',
-            "const isAllowed = (feature) => (feature === 'ma' ? true : this.isFeatureAllowed(feature));",
-            'const targets = { levels: this.levelsToggleBtn, fvg: this.fvgToggleBtn, blocks: this.blocksToggleBtn, ma: this.maToggleBtn };',
+            'const map = { levels: this.levelsToggleBtn, fvg: this.fvgToggleBtn, blocks: this.blocksToggleBtn, ma: this.maToggleBtn, fib: this.fibToggleBtn };',
+            "const isAllowed = (feature) => (feature === 'ma' || feature === 'fib' ? true : this.isFeatureAllowed(feature));",
+            'const targets = { levels: this.levelsToggleBtn, fvg: this.fvgToggleBtn, blocks: this.blocksToggleBtn, ma: this.maToggleBtn, fib: this.fibToggleBtn };',
         ] as $needle) {
             $this->assertStringContainsString($needle, $workspace);
         }
@@ -67,7 +67,7 @@ class MovingAverageIndicatorTest extends TestCase
             substr_count($workspace, "this.refreshBlockZones();\n            this.refreshMovingAverages();")
         );
         $this->assertStringContainsString(
-            "this.refreshBlockZones();\n        this.refreshMovingAverages();\n        this.engine?.onCandlesChanged();",
+            "this.refreshBlockZones();\n        this.refreshMovingAverages();\n        this.maybeRefreshAutoFibLiveSource();\n        this.refreshAutoFibonacci();\n        this.engine?.onCandlesChanged();",
             $workspace
         );
     }

@@ -1,4 +1,5 @@
 import { createDrawing, createDrawingsBatch, deleteDrawing, deleteDrawingsBatch, fetchDrawings, updateDrawing } from '../api';
+import { paintAutoFibonacci } from '../indicators/auto-fibonacci';
 import { paintBlockZones } from '../indicators/block-zones';
 
 function isDrawingLocked(drawing) {
@@ -193,6 +194,12 @@ export class DrawingEngine {
         this.redraw();
     }
 
+    setAutoFibonacci(model = null, settings = null) {
+        this.autoFibModel = model;
+        this.autoFibSettings = settings;
+        this.redraw();
+    }
+
     resetForInstrument() {
         this.nudgeSession = null;
         this.swingLevels = [];
@@ -201,6 +208,8 @@ export class DrawingEngine {
         this.fvgSettings = null;
         this.blockZones = [];
         this.blockSettings = null;
+        this.autoFibModel = null;
+        this.autoFibSettings = null;
         this.cancelDraft();
         this.closeTextEditor(true);
         this.cancelDrag();
@@ -544,6 +553,10 @@ export class DrawingEngine {
 
         if (this.swingLevels.length > 0 && this.swingLevelSettings?.enabled !== false) {
             paintSwingLevels(ctx, this.swingLevels, env, this.swingLevelSettings);
+        }
+
+        if (this.autoFibModel?.valid && this.autoFibSettings?.enabled === true) {
+            paintAutoFibonacci(ctx, this.autoFibModel, env, this.autoFibSettings);
         }
 
         for (const drawing of this.visibleDrawings()) {

@@ -5298,3 +5298,807 @@ html[data-draw-dock-collapsed] [data-chart-dock-expand-icon] {
         font-size: 9px;
     }
 }
+
+/* ---------------------------------------------------------------- Auto Fibonacci indicator */
+
+.chart-fib-toggle.is-active {
+    border-color: rgb(245 158 11 / 0.55);
+    background-color: rgb(245 158 11 / 0.14);
+    color: #b45309;
+}
+
+.dark .chart-fib-toggle.is-active {
+    border-color: rgb(251 191 36 / 0.42);
+    background-color: rgb(251 191 36 / 0.16);
+    color: #fcd34d;
+}
+
+.chart-fib-panel {
+    padding-bottom: 0.25rem;
+}
+
+.chart-fib-panel [hidden] {
+    display: none !important;
+}
+
+.chart-fib-section {
+    display: flex;
+    flex-direction: column;
+    gap: 0.45rem;
+    border-top: 1px solid #f1f5f9;
+    padding-top: 0.65rem;
+}
+
+.dark .chart-fib-section {
+    border-color: #1e293b;
+}
+
+.chart-fib-hint {
+    flex-shrink: 0;
+    font-size: 8px;
+    font-weight: 800;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: #94a3b8;
+    white-space: nowrap;
+}
+
+.dark .chart-fib-hint {
+    color: #64748b;
+}
+
+.chart-fib-template-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.3rem;
+}
+
+.chart-fib-chip-wrap {
+    display: inline-flex;
+    align-items: stretch;
+    overflow: hidden;
+    border-radius: 999px;
+    border: 1px solid #e2e8f0;
+    background-color: #ffffff;
+    transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.chart-fib-chip-wrap:hover {
+    border-color: rgb(245 158 11 / 0.55);
+    box-shadow: 0 2px 8px rgb(15 23 42 / 0.06);
+}
+
+.dark .chart-fib-chip-wrap {
+    border-color: #334155;
+    background-color: #0f172a;
+}
+
+.dark .chart-fib-chip-wrap:hover {
+    border-color: rgb(251 191 36 / 0.45);
+    box-shadow: 0 2px 8px rgb(0 0 0 / 0.3);
+}
+
+.chart-fib-chip {
+    display: inline-flex;
+    height: 1.72rem;
+    cursor: pointer;
+    align-items: center;
+    gap: 0.2rem;
+    border: none;
+    background: transparent;
+    padding: 0 0.55rem;
+    font-size: 9px;
+    font-weight: 800;
+    color: #475569;
+    white-space: nowrap;
+    transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+.chart-fib-chip:hover {
+    background-color: rgb(245 158 11 / 0.08);
+    color: #b45309;
+}
+
+.chart-fib-chip.is-active {
+    background: linear-gradient(135deg, #f59e0b, #ea580c);
+    color: #ffffff;
+}
+
+.chart-fib-chip.is-active:hover {
+    color: #ffffff;
+    filter: brightness(1.05);
+}
+
+.chart-fib-chip-star {
+    font-size: 8px;
+    color: #d97706;
+}
+
+.chart-fib-chip.is-active .chart-fib-chip-star {
+    color: #ffffff;
+}
+
+.chart-fib-chip-delete {
+    display: inline-flex;
+    width: 1.35rem;
+    cursor: pointer;
+    align-items: center;
+    justify-content: center;
+    border: none;
+    border-left: 1px solid #e2e8f0;
+    background: transparent;
+    font-size: 12px;
+    font-weight: 800;
+    line-height: 1;
+    color: #94a3b8;
+    transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+.chart-fib-chip-delete:hover {
+    background-color: rgb(239 68 68 / 0.12);
+    color: #dc2626;
+}
+
+.dark .chart-fib-chip-delete {
+    border-color: #334155;
+    color: #64748b;
+}
+
+.dark .chart-fib-chip-delete:hover {
+    background-color: rgb(239 68 68 / 0.18);
+    color: #f87171;
+}
+
+.dark .chart-fib-chip {
+    color: #cbd5e1;
+}
+
+.dark .chart-fib-chip:hover {
+    background-color: rgb(251 191 36 / 0.12);
+    color: #fcd34d;
+}
+
+.chart-fib-template-save {
+    display: flex;
+    align-items: center;
+    gap: 0.35rem;
+}
+
+.chart-fib-template-message {
+    font-size: 9px;
+    font-weight: 700;
+    line-height: 1.4;
+    color: #047857;
+}
+
+.chart-fib-template-message[data-tone="warn"] {
+    color: #b45309;
+}
+
+.dark .chart-fib-template-message {
+    color: #6ee7b7;
+}
+
+.dark .chart-fib-template-message[data-tone="warn"] {
+    color: #fcd34d;
+}
+
+.chart-fib-input,
+.chart-fib-select {
+    width: 100%;
+    min-width: 0;
+    height: 1.9rem;
+    border-radius: 0.6rem;
+    border: 1px solid #e2e8f0;
+    background-color: #ffffff;
+    padding: 0 0.45rem;
+    font-size: 10px;
+    font-weight: 700;
+    line-height: 1.2;
+    color: #334155;
+    outline: none;
+    transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.chart-fib-input::placeholder {
+    color: #94a3b8;
+    font-weight: 600;
+}
+
+.chart-fib-select {
+    cursor: pointer;
+    padding-right: 0.2rem;
+    text-overflow: ellipsis;
+}
+
+.chart-fib-input:focus,
+.chart-fib-select:focus,
+.chart-fib-text:focus {
+    border-color: rgb(245 158 11 / 0.7);
+    box-shadow: 0 0 0 2px rgb(245 158 11 / 0.16);
+}
+
+.dark .chart-fib-input,
+.dark .chart-fib-select,
+.dark .chart-fib-text {
+    border-color: #334155;
+    background-color: #0f172a;
+    color: #e2e8f0;
+}
+
+.dark .chart-fib-input:focus,
+.dark .chart-fib-select:focus,
+.dark .chart-fib-text:focus {
+    border-color: rgb(251 191 36 / 0.65);
+    box-shadow: 0 0 0 2px rgb(245 158 11 / 0.2);
+}
+
+.chart-fib-number {
+    text-align: center;
+    padding: 0 0.2rem;
+    font-variant-numeric: tabular-nums;
+}
+
+.chart-fib-save-btn {
+    display: inline-flex;
+    height: 1.9rem;
+    flex-shrink: 0;
+    cursor: pointer;
+    align-items: center;
+    justify-content: center;
+    gap: 0.25rem;
+    border-radius: 0.6rem;
+    border: 1px solid rgb(245 158 11 / 0.35);
+    background-color: #fffbeb;
+    padding: 0 0.6rem;
+    font-size: 10px;
+    font-weight: 900;
+    color: #b45309;
+    transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+
+.chart-fib-save-btn:hover {
+    border-color: rgb(245 158 11 / 0.65);
+    background-color: #fef3c7;
+}
+
+.dark .chart-fib-save-btn {
+    border-color: rgb(251 191 36 / 0.3);
+    background-color: rgb(245 158 11 / 0.12);
+    color: #fcd34d;
+}
+
+.dark .chart-fib-save-btn:hover {
+    background-color: rgb(245 158 11 / 0.2);
+}
+
+.chart-fib-grid-2 {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: end;
+    gap: 0.45rem;
+}
+
+.chart-fib-field {
+    display: flex;
+    min-width: 0;
+    flex-direction: column;
+    gap: 0.2rem;
+}
+
+.chart-fib-field > span:first-child {
+    font-size: 8px;
+    font-weight: 800;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: #94a3b8;
+}
+
+.dark .chart-fib-field > span:first-child {
+    color: #64748b;
+}
+
+.chart-fib-quick-lookbacks {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.3rem;
+}
+
+.chart-fib-lookback-chip {
+    display: inline-flex;
+    height: 1.55rem;
+    min-width: 2rem;
+    cursor: pointer;
+    align-items: center;
+    justify-content: center;
+    border-radius: 999px;
+    border: 1px solid #e2e8f0;
+    background-color: #ffffff;
+    padding: 0 0.45rem;
+    font-size: 9px;
+    font-weight: 800;
+    color: #64748b;
+    transition: border-color 0.15s ease, background-color 0.15s ease, color 0.15s ease;
+}
+
+.chart-fib-lookback-chip:hover {
+    border-color: rgb(245 158 11 / 0.55);
+    color: #b45309;
+}
+
+.chart-fib-lookback-chip.is-active {
+    border-color: rgb(245 158 11 / 0.7);
+    background-color: rgb(245 158 11 / 0.14);
+    color: #b45309;
+}
+
+.dark .chart-fib-lookback-chip {
+    border-color: #334155;
+    background-color: #0f172a;
+    color: #94a3b8;
+}
+
+.dark .chart-fib-lookback-chip:hover {
+    border-color: rgb(251 191 36 / 0.45);
+    color: #fcd34d;
+}
+
+.dark .chart-fib-lookback-chip.is-active {
+    border-color: rgb(251 191 36 / 0.5);
+    background-color: rgb(251 191 36 / 0.15);
+    color: #fcd34d;
+}
+
+.chart-fib-ohlc-line {
+    font-size: 9px;
+    font-weight: 700;
+    line-height: 1.45;
+    color: #b45309;
+    font-variant-numeric: tabular-nums;
+}
+
+.chart-fib-ohlc-line[data-tone="warn"] {
+    color: #b45309;
+}
+
+.dark .chart-fib-ohlc-line {
+    color: #fcd34d;
+}
+
+.chart-fib-pair-wrap {
+    display: flex;
+    flex-direction: column;
+    gap: 0.35rem;
+}
+
+.chart-fib-pair-note {
+    margin: 0;
+    font-size: 9px;
+    font-weight: 600;
+    line-height: 1.45;
+    color: #94a3b8;
+}
+
+.dark .chart-fib-pair-note {
+    color: #64748b;
+}
+
+.chart-fib-label-controls {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.35rem 0.8rem;
+    border-radius: 0.65rem;
+    border: 1px solid #e2e8f0;
+    background-color: #f8fafc;
+    padding: 0.38rem 0.5rem;
+}
+
+.dark .chart-fib-label-controls {
+    border-color: #334155;
+    background-color: rgb(15 23 42 / 0.65);
+}
+
+.chart-fib-label-master {
+    font-weight: 800;
+    color: #475569;
+}
+
+.dark .chart-fib-label-master {
+    color: #cbd5e1;
+}
+
+.chart-fib-toggle-row input:disabled,
+.chart-fib-check input:disabled {
+    cursor: not-allowed;
+    opacity: 0.4;
+}
+
+.chart-fib-toggles {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.35rem 0.85rem;
+}
+
+.chart-fib-toggle-row {
+    display: inline-flex;
+    cursor: pointer;
+    align-items: center;
+    gap: 0.35rem;
+    font-size: 10px;
+    font-weight: 700;
+    color: #64748b;
+}
+
+.chart-fib-toggle-row input,
+.chart-fib-check input {
+    width: 0.8rem;
+    height: 0.8rem;
+    cursor: pointer;
+    accent-color: #f59e0b;
+}
+
+.dark .chart-fib-toggle-row,
+.dark .chart-fib-check {
+    color: #94a3b8;
+}
+
+.chart-fib-list {
+    display: flex;
+    flex-direction: column;
+    gap: 0.4rem;
+}
+
+.chart-fib-row {
+    display: flex;
+    flex-direction: column;
+    gap: 0.35rem;
+    border-radius: 0.85rem;
+    border: 1px solid #e2e8f0;
+    background: linear-gradient(180deg, #ffffff 0%, #f8fafc 100%);
+    padding: 0.4rem 0.45rem;
+    transition: border-color 0.16s ease, box-shadow 0.16s ease;
+}
+
+.chart-fib-row:hover {
+    border-color: rgb(245 158 11 / 0.42);
+    box-shadow: 0 4px 14px rgb(15 23 42 / 0.05);
+}
+
+.dark .chart-fib-row {
+    border-color: #334155;
+    background: linear-gradient(180deg, rgb(30 41 59 / 0.9) 0%, rgb(15 23 42 / 0.9) 100%);
+}
+
+.dark .chart-fib-row:hover {
+    border-color: rgb(251 191 36 / 0.4);
+    box-shadow: 0 4px 14px rgb(0 0 0 / 0.25);
+}
+
+.chart-fib-row-main {
+    display: flex;
+    min-width: 0;
+    align-items: center;
+    gap: 0.3rem;
+}
+
+.chart-fib-switch {
+    -webkit-appearance: none;
+    appearance: none;
+    position: relative;
+    width: 1.85rem;
+    height: 1.05rem;
+    flex-shrink: 0;
+    cursor: pointer;
+    border: none;
+    border-radius: 999px;
+    background-color: #cbd5e1;
+    transition: background-color 0.15s ease;
+}
+
+.chart-fib-switch::after {
+    content: '';
+    position: absolute;
+    top: 2px;
+    left: 2px;
+    width: calc(1.05rem - 4px);
+    height: calc(1.05rem - 4px);
+    border-radius: 999px;
+    background-color: #ffffff;
+    box-shadow: 0 1px 2px rgb(15 23 42 / 0.25);
+    transition: transform 0.15s ease;
+}
+
+.chart-fib-switch:checked {
+    background-color: #f59e0b;
+}
+
+.chart-fib-switch:checked::after {
+    transform: translateX(0.8rem);
+}
+
+.dark .chart-fib-switch {
+    background-color: #475569;
+}
+
+.dark .chart-fib-switch:checked {
+    background-color: #fbbf24;
+}
+
+.chart-fib-color {
+    -webkit-appearance: none;
+    appearance: none;
+    width: 1.25rem;
+    height: 1.25rem;
+    flex-shrink: 0;
+    cursor: pointer;
+    overflow: hidden;
+    border: 2px solid #ffffff;
+    border-radius: 999px;
+    padding: 0;
+    background: transparent;
+    box-shadow: 0 0 0 1px rgb(15 23 42 / 0.16);
+}
+
+.dark .chart-fib-color {
+    border-color: #1e293b;
+    box-shadow: 0 0 0 1px rgb(255 255 255 / 0.18);
+}
+
+.chart-fib-color::-webkit-color-swatch-wrapper {
+    padding: 0;
+}
+
+.chart-fib-color::-webkit-color-swatch {
+    border: none;
+    border-radius: 999px;
+}
+
+.chart-fib-color::-moz-color-swatch {
+    border: none;
+    border-radius: 999px;
+}
+
+.chart-fib-ratio {
+    width: 3.35rem;
+    flex-shrink: 0;
+}
+
+.chart-fib-zone-ratio {
+    width: 2.85rem;
+    flex: 0 1 2.85rem;
+}
+
+.chart-fib-dash {
+    flex-shrink: 0;
+    font-size: 10px;
+    font-weight: 800;
+    color: #94a3b8;
+}
+
+.chart-fib-text {
+    width: 100%;
+    min-width: 0;
+    height: 1.65rem;
+    border-radius: 0.55rem;
+    border: 1px solid #e2e8f0;
+    background-color: #ffffff;
+    padding: 0 0.4rem;
+    font-size: 10px;
+    font-weight: 700;
+    line-height: 1.2;
+    color: #334155;
+    outline: none;
+    transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.chart-fib-text::placeholder {
+    color: #94a3b8;
+    font-weight: 600;
+}
+
+.chart-fib-row-main .chart-fib-number,
+.chart-fib-row-main .chart-fib-text {
+    height: 1.65rem;
+    border-radius: 0.55rem;
+    border: 1px solid #e2e8f0;
+    background-color: #ffffff;
+    font-size: 10px;
+    font-weight: 700;
+    color: #334155;
+    outline: none;
+}
+
+.dark .chart-fib-row-main .chart-fib-number,
+.dark .chart-fib-row-main .chart-fib-text {
+    border-color: #334155;
+    background-color: #0f172a;
+    color: #e2e8f0;
+}
+
+.chart-fib-remove {
+    display: flex;
+    width: 1.35rem;
+    height: 1.35rem;
+    flex-shrink: 0;
+    cursor: pointer;
+    align-items: center;
+    justify-content: center;
+    border: none;
+    border-radius: 999px;
+    background: transparent;
+    color: #94a3b8;
+    transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+.chart-fib-remove svg {
+    width: 0.65rem;
+    height: 0.65rem;
+}
+
+.chart-fib-remove:hover {
+    background-color: rgb(239 68 68 / 0.12);
+    color: #dc2626;
+}
+
+.dark .chart-fib-remove:hover {
+    background-color: rgb(239 68 68 / 0.18);
+    color: #f87171;
+}
+
+.chart-fib-row-sub {
+    display: flex;
+    min-width: 0;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.3rem 0.38rem;
+}
+
+.chart-fib-inline-field {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.22rem;
+    font-size: 8px;
+    font-weight: 800;
+    letter-spacing: 0.03em;
+    text-transform: uppercase;
+    color: #94a3b8;
+}
+
+.chart-fib-row-sub .chart-fib-select {
+    width: auto;
+    height: 1.55rem;
+    border-radius: 0.45rem;
+    padding: 0 0.2rem;
+    font-size: 9px;
+}
+
+.chart-fib-check {
+    display: inline-flex;
+    cursor: pointer;
+    align-items: center;
+    gap: 0.22rem;
+    font-size: 9px;
+    font-weight: 700;
+    color: #64748b;
+    white-space: nowrap;
+}
+
+.chart-fib-row-sub--zone {
+    flex-wrap: nowrap;
+    gap: 0.3rem;
+}
+
+.chart-fib-zone-label {
+    flex: 1 1 4.5rem;
+    height: 1.55rem;
+    font-size: 9px;
+}
+
+.chart-fib-opacity-field .chart-fib-number {
+    width: 2.15rem;
+    height: 1.55rem;
+    border-radius: 0.45rem;
+    border: 1px solid #e2e8f0;
+    background-color: #ffffff;
+    font-size: 9px;
+    font-weight: 700;
+    color: #334155;
+    outline: none;
+}
+
+.dark .chart-fib-opacity-field .chart-fib-number {
+    border-color: #334155;
+    background-color: #0f172a;
+    color: #e2e8f0;
+}
+
+.chart-fib-percent {
+    font-size: 8px;
+    font-weight: 800;
+    color: #94a3b8;
+}
+
+.chart-fib-empty {
+    border-radius: 0.85rem;
+    border: 1px dashed #cbd5e1;
+    background-color: #f8fafc;
+    padding: 0.55rem 0.65rem;
+    font-size: 9px;
+    font-weight: 600;
+    line-height: 1.5;
+    color: #64748b;
+}
+
+.chart-fib-empty strong {
+    font-weight: 900;
+    color: #b45309;
+}
+
+.dark .chart-fib-empty {
+    border-color: #334155;
+    background-color: rgb(15 23 42 / 0.5);
+    color: #94a3b8;
+}
+
+.dark .chart-fib-empty strong {
+    color: #fcd34d;
+}
+
+.chart-fib-add-btn {
+    display: inline-flex;
+    height: 1.75rem;
+    flex-shrink: 0;
+    cursor: pointer;
+    align-items: center;
+    justify-content: center;
+    gap: 0.2rem;
+    border-radius: 0.6rem;
+    border: 1px solid rgb(245 158 11 / 0.35);
+    background-color: #fffbeb;
+    padding: 0 0.5rem;
+    font-size: 9px;
+    font-weight: 900;
+    color: #b45309;
+    transition: background-color 0.15s ease, border-color 0.15s ease, opacity 0.15s ease;
+}
+
+.chart-fib-add-btn:hover:not(:disabled) {
+    border-color: rgb(245 158 11 / 0.65);
+    background-color: #fef3c7;
+}
+
+.chart-fib-add-btn:disabled {
+    cursor: not-allowed;
+    opacity: 0.42;
+}
+
+.dark .chart-fib-add-btn {
+    border-color: rgb(251 191 36 / 0.3);
+    background-color: rgb(245 158 11 / 0.12);
+    color: #fcd34d;
+}
+
+.dark .chart-fib-add-btn:hover:not(:disabled) {
+    background-color: rgb(245 158 11 / 0.2);
+}
+
+@media (max-width: 380px) {
+    .chart-fib-row {
+        padding: 0.35rem 0.38rem;
+    }
+
+    .chart-fib-row-main {
+        gap: 0.22rem;
+    }
+
+    .chart-fib-ratio {
+        width: 3rem;
+    }
+
+    .chart-fib-zone-ratio {
+        width: 2.5rem;
+        flex-basis: 2.5rem;
+    }
+}

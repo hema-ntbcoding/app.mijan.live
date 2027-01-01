@@ -177,6 +177,12 @@
                     <svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 16.5c2.3 0 3.4-1.6 4.6-4.1 1.3-2.8 2.7-6.9 5.1-6.9s3.8 4.1 5.1 6.9c1.2 2.5 2.3 4.1 4.6 4.1" /><path d="M3 7.5h4.5M16.5 7.5H21" opacity=".45" /></svg>
                     <span>MA</span>
                 </button>
+
+                <button type="button" data-chart-fib-toggle data-chart-toolbar-item aria-haspopup="dialog" aria-expanded="false" aria-controls="chart-auto-fib-popup" aria-pressed="false" aria-label="Auto Fibonacci indicator" title="Auto Fibonacci — latest closed candles high/low, levels, zones &amp; saved templates"
+                        class="chart-fib-toggle flex h-7 shrink-0 cursor-pointer items-center justify-center gap-1 rounded-lg border border-slate-200 px-1.5 text-[10px] leading-none font-black tracking-wide text-slate-500 transition hover:bg-slate-100 hover:text-slate-800 dark:border-slate-700 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-100">
+                    <svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5h16M4 9h16M4 13h16M4 17h16M4 21h16" /><path d="M8 3v19" opacity=".5" /></svg>
+                    <span>Fib</span>
+                </button>
                 </div>
             </div>
 
@@ -1477,6 +1483,215 @@
                 </x-popup>
             </div>
 
+            {{-- Auto Fibonacci: latest N closed candles high/low + levels, zones and saved templates --}}
+            <div data-chart-fib-panel>
+                <x-popup name="chart-auto-fib" :drawer="true" :mobile-sheet="true" size="sm" :title="false" :closable="false">
+                    <x-slot:header>
+                        <div class="flex items-center gap-2.5 border-b border-slate-100 bg-white px-3.5 pb-2.5 pt-7 sm:pt-2.5 dark:border-slate-800 dark:bg-slate-900">
+                            <span class="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-amber-500 to-orange-600 text-white shadow-md shadow-amber-500/25">
+                                <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5h16M4 9h16M4 13h16M4 17h16M4 21h16" /><path d="M8 3v19" opacity=".5" /></svg>
+                            </span>
+                            <div class="min-w-0 flex-1">
+                                <h3 id="chart-auto-fib-title" class="truncate text-sm font-black tracking-tight text-slate-800 dark:text-white">Auto Fibonacci</h3>
+                                <p class="mt-0.5 truncate text-[10px] font-bold tracking-wide text-slate-400 uppercase dark:text-slate-500">Source timeframe · combined OHLC</p>
+                            </div>
+                            <button type="button" @click="$store.popup.close('chart-auto-fib')" aria-label="Close Auto Fibonacci settings"
+                                    class="flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-full text-slate-400 transition hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200">
+                                <x-heroicon-o-x-mark class="h-4 w-4" />
+                            </button>
+                        </div>
+                    </x-slot:header>
+
+                    <div class="chart-props chart-fib-panel space-y-3">
+                        <div class="flex items-start gap-2.5 rounded-2xl border border-amber-500/15 bg-amber-50/70 px-3 py-2.5 dark:border-amber-500/20 dark:bg-amber-500/10">
+                            <span class="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-white text-amber-600 shadow-sm ring-1 ring-amber-500/15 dark:bg-slate-900 dark:text-amber-400 dark:ring-amber-500/20">
+                                <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5h16M4 9h16M4 13h16M4 17h16M4 21h16" /><path d="M8 3v19" opacity=".5" /></svg>
+                            </span>
+                            <div class="min-w-0 flex-1">
+                                <p data-chart-fib-summary class="text-[11px] font-bold text-slate-700 dark:text-slate-200">Auto Fibonacci hidden · latest closed 1 candle</p>
+                                <p data-chart-fib-ohlc class="chart-fib-ohlc-line">Combined OHLC — data load hone par yahan dikhega</p>
+                                <p class="mt-0.5 text-[10px] font-medium text-slate-400 dark:text-slate-500">Sirf latest closed candles use hote hain — forming candle ignore. Source timeframe chart se same ya higher ho sakta hai; live ticks aur replay par auto-refresh.</p>
+                            </div>
+                        </div>
+
+                        <label class="chart-canvas-toggle">
+                            <span class="chart-canvas-toggle-icon bg-amber-500/10 text-amber-600 dark:bg-amber-500/15 dark:text-amber-400">
+                                <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h16M4 10h16M4 14h16M4 18h16" /><path d="M8 4v16" opacity=".5" /></svg>
+                            </span>
+                            <span class="min-w-0 flex-1">
+                                <span class="block text-[11px] font-bold text-slate-700 dark:text-slate-200">Show Auto Fibonacci on chart</span>
+                                <span class="block text-[10px] font-medium text-slate-400 dark:text-slate-500">Master switch — levels, zones aur H/L markers ek saath</span>
+                            </span>
+                            <input type="checkbox" data-chart-fib-enabled class="chart-prop-switch" aria-label="Show Auto Fibonacci on chart" />
+                        </label>
+
+                        <section class="chart-fib-section">
+                            <div class="flex items-center justify-between gap-2">
+                                <span class="chart-prop-label">Quick templates</span>
+                                <span class="chart-fib-hint">One click ready setups</span>
+                            </div>
+                            <div data-chart-fib-templates class="chart-fib-template-chips"></div>
+                            <div class="chart-fib-template-save">
+                                <input type="text" data-chart-fib-template-name maxlength="32" placeholder="Save template… e.g. Golden 5m" aria-label="Template name" class="chart-fib-input" />
+                                <button type="button" data-chart-fib-save-template class="chart-fib-save-btn" title="Save current settings as a reusable template">
+                                    <svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 4h11l3 3v13H5V4Z" /><path d="M8 4v5h7V4M8 20v-6h8v6" /></svg>
+                                    <span>Save</span>
+                                </button>
+                            </div>
+                            <p data-chart-fib-template-message class="chart-fib-template-message" hidden></p>
+                        </section>
+
+                        <section class="chart-fib-section">
+                            <div class="flex items-center justify-between gap-2">
+                                <span class="chart-prop-label">Anchor range</span>
+                                <span class="chart-fib-hint">Closed candles only</span>
+                            </div>
+                            <div class="chart-fib-grid-2">
+                                <label class="chart-fib-field">
+                                    <span>Source timeframe</span>
+                                    <select data-chart-fib-source-timeframe aria-label="Fibonacci source timeframe" class="chart-fib-select">
+                                        <option value="chart">Chart timeframe</option>
+                                    </select>
+                                </label>
+                                <label class="chart-fib-field">
+                                    <span>Lookback candles</span>
+                                    <input type="number" data-chart-fib-lookback min="1" max="500" step="1" value="1" inputmode="numeric" aria-label="Lookback closed candles" class="chart-fib-input chart-fib-number" />
+                                </label>
+                            </div>
+                            <div class="chart-fib-quick-lookbacks" role="group" aria-label="Quick lookback candles">
+                                @foreach ([1, 3, 5, 10, 20, 50, 100, 200] as $lookback)
+                                    <button type="button" data-chart-fib-lookback-chip="{{ $lookback }}" aria-pressed="{{ $lookback === 1 ? 'true' : 'false' }}" class="chart-fib-lookback-chip{{ $lookback === 1 ? ' is-active' : '' }}">{{ $lookback }}</button>
+                                @endforeach
+                            </div>
+                            <div class="chart-fib-grid-2">
+                                <label class="chart-fib-field">
+                                    <span>Fib anchor pair</span>
+                                    <select data-chart-fib-anchor-mode aria-label="Fibonacci anchor pair mode" class="chart-fib-select">
+                                        <option value="auto">Auto (direction H/L)</option>
+                                        <option value="manual">Manual OHLC pair</option>
+                                    </select>
+                                </label>
+                                <label class="chart-fib-field">
+                                    <span>Extend lines</span>
+                                    <select data-chart-fib-extend-mode aria-label="Fibonacci line extension" class="chart-fib-select">
+                                        <option value="chart">Full chart width</option>
+                                        <option value="range">Anchor range only</option>
+                                        <option value="custom">Extend right (bars)</option>
+                                    </select>
+                                </label>
+                            </div>
+                            <div data-chart-fib-pair-wrap class="chart-fib-pair-wrap" hidden>
+                                <div class="chart-fib-grid-2">
+                                    <label class="chart-fib-field">
+                                        <span>From (A · 100%)</span>
+                                        <select data-chart-fib-from-field aria-label="Fibonacci anchor from OHLC field" class="chart-fib-select">
+                                            <option value="open">Open</option>
+                                            <option value="high">High</option>
+                                            <option value="low" selected>Low</option>
+                                            <option value="close">Close</option>
+                                        </select>
+                                    </label>
+                                    <label class="chart-fib-field">
+                                        <span>To (B · 0%)</span>
+                                        <select data-chart-fib-to-field aria-label="Fibonacci anchor to OHLC field" class="chart-fib-select">
+                                            <option value="open">Open</option>
+                                            <option value="high" selected>High</option>
+                                            <option value="low">Low</option>
+                                            <option value="close">Close</option>
+                                        </select>
+                                    </label>
+                                </div>
+                                <p class="chart-fib-pair-note">Formula: 0% = To (B), 100% = From (A). Combined N candles ka OHLC use hota hai — O = first candle open, H = max high, L = min low, C = last candle close.</p>
+                            </div>
+                            <div class="chart-fib-grid-2">
+                                <div data-chart-fib-extend-bars-wrap hidden>
+                                    <label class="chart-fib-field">
+                                        <span>Right extension (bars)</span>
+                                        <input type="number" data-chart-fib-extend-bars min="1" max="200" step="1" value="20" inputmode="numeric" aria-label="Right extension bars" class="chart-fib-input chart-fib-number" />
+                                    </label>
+                                </div>
+                                <label class="chart-fib-field">
+                                    <span>Label position</span>
+                                    <select data-chart-fib-label-side aria-label="Fibonacci label position" class="chart-fib-select">
+                                        <option value="right">Right edge</option>
+                                        <option value="left">Left edge</option>
+                                    </select>
+                                </label>
+                            </div>
+                            <div class="chart-fib-toggles">
+                                <label class="chart-fib-toggle-row">
+                                    <input type="checkbox" data-chart-fib-swing-line checked />
+                                    <span>Anchor connector line</span>
+                                </label>
+                                <label class="chart-fib-toggle-row">
+                                    <input type="checkbox" data-chart-fib-swing-markers checked />
+                                    <span>Anchor markers</span>
+                                </label>
+                            </div>
+                        </section>
+
+                        <section class="chart-fib-section">
+                            <div class="flex items-center justify-between gap-2">
+                                <div class="min-w-0">
+                                    <span class="chart-prop-label">Fibonacci levels</span>
+                                    <p class="mt-0.5 text-[9px] font-medium text-slate-400 dark:text-slate-500">Ratio, label, colour, style, width, price/ratio tag — sab editable.</p>
+                                </div>
+                                <button type="button" data-chart-fib-add-level class="chart-fib-add-btn" aria-label="Add Fibonacci level" title="Add custom Fibonacci level">
+                                    <svg class="h-3 w-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
+                                    <span>Level</span>
+                                </button>
+                            </div>
+                            <div class="chart-fib-label-controls">
+                                <label class="chart-fib-toggle-row chart-fib-label-master">
+                                    <input type="checkbox" data-chart-fib-show-labels checked />
+                                    <span>All labels</span>
+                                </label>
+                                <label class="chart-fib-toggle-row">
+                                    <input type="checkbox" data-chart-fib-show-ratios checked />
+                                    <span>Ratio</span>
+                                </label>
+                                <label class="chart-fib-toggle-row">
+                                    <input type="checkbox" data-chart-fib-show-prices checked />
+                                    <span>Price</span>
+                                </label>
+                            </div>
+                            <div data-chart-fib-levels-empty hidden class="chart-fib-empty">Koi Fib level enabled nahi — <strong>Level</strong> par click karke add karein.</div>
+                            <div data-chart-fib-levels-list class="chart-fib-list"></div>
+                        </section>
+
+                        <section class="chart-fib-section">
+                            <div class="flex items-center justify-between gap-2">
+                                <div class="min-w-0">
+                                    <span class="chart-prop-label">Zones</span>
+                                    <p class="mt-0.5 text-[9px] font-medium text-slate-400 dark:text-slate-500">Golden Zone, OTE, Scalp ya custom fill zones — ratio range + opacity.</p>
+                                </div>
+                                <button type="button" data-chart-fib-add-zone class="chart-fib-add-btn" aria-label="Add Fibonacci zone" title="Add custom zone">
+                                    <svg class="h-3 w-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
+                                    <span>Zone</span>
+                                </button>
+                            </div>
+                            <div data-chart-fib-zones-empty hidden class="chart-fib-empty">Koi zone nahi — <strong>Zone</strong> add karein ya Golden Zone template apply karein.</div>
+                            <div data-chart-fib-zones-list class="chart-fib-list"></div>
+                        </section>
+                    </div>
+
+                    <x-slot:footer>
+                        <div class="flex w-full items-center gap-2">
+                            <button type="button" data-chart-fib-reset
+                                    class="flex h-8 flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white text-[11px] font-bold text-slate-600 transition hover:bg-slate-50 hover:text-slate-800 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-white">
+                                <x-heroicon-o-arrow-path class="h-3.5 w-3.5" />
+                                Reset defaults
+                            </button>
+                            <button type="button" @click="$store.popup.close('chart-auto-fib')"
+                                    class="flex h-8 flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-xl bg-gradient-to-r from-amber-500 to-orange-600 text-[11px] font-black text-white shadow-md shadow-amber-500/20 transition hover:brightness-105">
+                                <x-heroicon-o-check class="h-4 w-4" />
+                                Done
+                            </button>
+                        </div>
+                    </x-slot:footer>
+                </x-popup>
+            </div>
+
             {{-- Chart Replay: date jump + bar-close replay with synchronized multi-timeframe forming candle --}}
             <div data-chart-replay-panel>
                 <x-popup name="chart-replay" :drawer="true" :mobile-sheet="true" size="sm" :title="false" :closable="false">
@@ -1771,7 +1986,7 @@
                             </span>
                             <div class="min-w-0 flex-1">
                                 <h3 class="truncate text-sm font-black tracking-tight text-slate-800 dark:text-white">Indicators</h3>
-                                <p class="mt-0.5 truncate text-[10px] font-bold tracking-wide text-slate-400 uppercase dark:text-slate-500">Levels · FVG · Blocks · MA</p>
+                                <p class="mt-0.5 truncate text-[10px] font-bold tracking-wide text-slate-400 uppercase dark:text-slate-500">Levels · FVG · Blocks · MA · Fib</p>
                             </div>
                             <button type="button" @click="$store.popup.close('chart-indicators')" aria-label="Close indicators"
                                     class="flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-full text-slate-400 transition hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200">
@@ -1826,6 +2041,18 @@
                                 <span class="block text-[10px] font-medium text-slate-400 dark:text-slate-500">Multiple SMA / EMA overlays — period, source, colour &amp; style</span>
                             </span>
                             <span data-chart-indicator-state="ma" class="chart-sheet-state">Off</span>
+                            <svg class="h-3.5 w-3.5 shrink-0 text-slate-300 dark:text-slate-600" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9.5 6l6 6-6 6" /></svg>
+                        </button>
+
+                        <button type="button" data-chart-indicators-open="fib" class="chart-sheet-row">
+                            <span class="chart-sheet-row__icon bg-amber-500/10 text-amber-600 dark:bg-amber-500/15 dark:text-amber-400">
+                                <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5h16M4 9h16M4 13h16M4 17h16M4 21h16" /><path d="M8 3v19" opacity=".5" /></svg>
+                            </span>
+                            <span class="min-w-0 flex-1 text-left">
+                                <span class="block text-[12px] font-bold text-slate-700 dark:text-slate-200">Auto Fibonacci</span>
+                                <span class="block text-[10px] font-medium text-slate-400 dark:text-slate-500">Latest closed candles high/low — levels, zones, Golden Zone &amp; templates</span>
+                            </span>
+                            <span data-chart-indicator-state="fib" class="chart-sheet-state">Off</span>
                             <svg class="h-3.5 w-3.5 shrink-0 text-slate-300 dark:text-slate-600" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9.5 6l6 6-6 6" /></svg>
                         </button>
                     </div>
