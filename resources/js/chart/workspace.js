@@ -100,6 +100,9 @@ const DRAWINGS_POPUP = 'chart-drawings-list';
 const MOBILE_INDICATORS_POPUP = 'chart-indicators';
 const MOBILE_MORE_POPUP = 'chart-more-tools';
 const REPLAY_POPUP = 'chart-replay';
+const GOTO_POPUP = 'chart-goto';
+const GOTO_HISTORY_LIMIT = 400;
+const GOTO_MAX_FUTURE_BARS = 200;
 const REPLAY_BASE_STEP_SECONDS = 60;
 const REPLAY_WIDGET_STORAGE_KEY = 'mijan:chart:replay-widget';
 const REPLAY_WIDGET_BASE_WIDTH = 280;
@@ -389,6 +392,17 @@ export class ChartWorkspace {
         this.replayAvailability = null;
         this.replayStartBtn = root.querySelector('[data-chart-replay-start]');
         this.replayQuickBtns = Array.from(root.querySelectorAll('[data-chart-replay-quick]'));
+        this.gotoToggleBtn = root.querySelector('[data-chart-goto-toggle]');
+        this.gotoAtInput = root.querySelector('[data-chart-goto-at]');
+        this.gotoSubmitBtn = root.querySelector('[data-chart-goto-submit]');
+        this.gotoSubmitLabelEl = root.querySelector('[data-chart-goto-submit-label]');
+        this.gotoTzEl = root.querySelector('[data-chart-goto-tz]');
+        this.gotoHintEl = root.querySelector('[data-chart-goto-hint]');
+        this.gotoErrorEl = root.querySelector('[data-chart-goto-error]');
+        this.gotoBusy = false;
+        this.gotoAbort = null;
+        this.historyJumpSeq = 0;
+        this.historyJumpGuardUntil = 0;
         this.replayPlayBtn = root.querySelector('[data-chart-replay-play]');
         this.replayStepBtn = root.querySelector('[data-chart-replay-step]');
         this.replaySpeedSelect = root.querySelector('[data-chart-replay-speed]');
@@ -690,6 +704,7 @@ export class ChartWorkspace {
         this.initMovingAverages();
         this.initAutoFibonacci();
         this.initReplay();
+        this.initGotoDateTime();
         this.applySpecialFeatureAccess();
         this.initDrawingProperties();
         this.initCanvasSettings();
@@ -1192,6 +1207,10 @@ export class ChartWorkspace {
 
         if (this.replayTzLabelEl) {
             this.replayTzLabelEl.textContent = this.timezone.zoneDescription();
+        }
+
+        if (this.gotoTzEl) {
+            this.gotoTzEl.textContent = this.gotoInputZoneDescription();
         }
 
         if (this.timezoneMenuOpen) {
@@ -4050,6 +4069,7 @@ export class ChartWorkspace {
         }
 
         const seq = this.requestSeq;
+        const jumpSeq = this.historyJumpSeq;
         const oldest = this.candles[0].time;
         const microReplay = this.isMicroReplayActive();
         const oldestOpenMs = microReplay && this.candles[0].open_msc !== undefined && this.candles[0].open_msc !== null
@@ -4094,7 +4114,7 @@ export class ChartWorkspace {
                 });
             }
 
-            if (seq !== this.requestSeq) {
+            if (seq !== this.requestSeq || jumpSeq !== this.historyJumpSeq) {
                 return;
             }
 
@@ -4162,6 +4182,7 @@ export class ChartWorkspace {
         }
 
         const seq = this.requestSeq;
+        const jumpSeq = this.historyJumpSeq;
         const newest = this.candles[this.candles.length - 1].time;
         this.loadingNewer = true;
         this.syncHistoryLoading();
@@ -4176,7 +4197,7 @@ export class ChartWorkspace {
                 candleSize: this.candleSize,
             });
 
-            if (seq !== this.requestSeq) {
+            if (seq !== this.requestSeq || jumpSeq !== this.historyJumpSeq) {
                 return;
             }
 
@@ -5150,6 +5171,171 @@ export class ChartWorkspace {
             openCanvasSettings: (point) => this.openCanvasSettings(point),
             setQuickEditAnchor: (rect) => this.positionQuickEdit(rect),
         });
+    }
+
+    // ---------------------------------------------------------------- go to date & time
+
+    initGotoDateTime() {
+        this.gotoToggleBtn?.addEventListener('click', () => this.openGotoPopup());
+        this.gotoSubmitBtn?.addEventListener('click', () => this.submitGotoForm());
+        this.gotoAtInput?.addEventListener('keydown', (event) => {
+            if (event.key === 'Enter') {
+                event.preventDefault();
+                this.submitGotoForm();
+            }
+        });
+        this.gotoAtInput?.addEventListener('input', () => this.setGotoError(''));
+        this.onGotoPopupClosed = (event) => {
+            if (event.detail === GOTO_POPUP) {
+                this.gotoToggleBtn?.setAttribute('aria-expanded', 'false');
+            }
+        };
+        window.addEventListener('popup-closed', this.onGotoPopupClosed);
+    }
+
+    gotoInputZone() {
+        return this.candleType === 'time' && this.timeframeSeconds() >= 86400
+            ? this.timezone.bucketZone()
+            : this.timezone.displayZone();
+    }
+
+    gotoInputZoneDescription() {
+        if (this.candleType === 'time' && this.timeframeSeconds() >= 86400) {
+            return `${this.timezone.bucketZone()} · daily bucket timezone`;
+        }
+
+        return this.timezone.zoneDescription();
+    }
+
+    formatGotoInputValue(epochMs, withSeconds = false) {
+        const ms = Number(epochMs);
+
+        if (!Number.isFinite(ms)) {
+            return '';
+        }
+
+        const parts = timeZoneDateParts(ms, this.gotoInputZone());
+
+        return `${parts.year}-${pad2(parts.month + 1)}-${pad2(parts.day)}T${pad2(parts.hour)}:${pad2(parts.minute)}${withSeconds ? `:${pad2(parts.second)}` : ''}`;
+    }
+
+    setGotoError(message = '') {
+        if (!this.gotoErrorEl) {
+            return;
+        }
+
+        this.gotoErrorEl.textContent = message || '';
+        this.gotoErrorEl.classList.toggle('hidden', !message);
+    }
+
+    setGotoBusy(busy) {
+        this.gotoBusy = !!busy;
+
+        if (this.gotoAtInput) {
+            this.gotoAtInput.disabled = this.gotoBusy;
+        }
+
+        if (this.gotoSubmitBtn) {
+            this.gotoSubmitBtn.disabled = this.gotoBusy;
+        }
+
+        if (this.gotoSubmitLabelEl) {
+            this.gotoSubmitLabelEl.textContent = this.gotoBusy ? 'Jumping…' : 'Go to time';
+        }
+    }
+
+    syncGotoPopup() {
+        if (this.gotoTzEl && this.timezone) {
+            this.gotoTzEl.textContent = this.gotoInputZoneDescription();
+        }
+
+        if (this.gotoAtInput) {
+            this.gotoAtInput.step = this.isSecondsTimeframe() || this.candleType !== 'time' ? '1' : '60';
+        }
+
+        if (this.gotoHintEl) {
+            this.gotoHintEl.textContent = this.replayState?.active
+                ? 'Replay active hai — go-to current replay candles ke andar chalega; door ki date ke liye pehle Exit replay karein.'
+                : 'Selected timezone me date & time choose karo — chart automatically wahan slide karega.';
+        }
+    }
+
+    openGotoPopup() {
+        const store = window.Alpine?.store?.('popup');
+
+        if (!store) {
+            return;
+        }
+
+        this.setGotoError('');
+        this.setGotoBusy(false);
+        this.syncGotoPopup();
+
+        if (this.gotoAtInput && this.candles?.length) {
+            const range = this.chart?.timeScale?.().getVisibleLogicalRange?.();
+            let index = this.candles.length - 1;
+
+            if (range && Number.isFinite(range.from) && Number.isFinite(range.to)) {
+                index = Math.max(0, Math.min(this.candles.length - 1, Math.round((range.from + range.to) / 2)));
+            }
+
+            const anchorSec = Number(this.candles[index]?.time);
+            const anchorMs = Number.isFinite(anchorSec) ? anchorSec * 1000 : this.nowMs();
+            const withSeconds = this.candleType === 'time' && this.isSecondsTimeframe();
+            this.gotoAtInput.value = this.formatGotoInputValue(anchorMs, withSeconds);
+            this.gotoAtInput.step = withSeconds || this.candleType !== 'time' ? '1' : '60';
+        }
+
+        this.gotoToggleBtn?.setAttribute('aria-expanded', 'true');
+        store.open(GOTO_POPUP);
+        window.requestAnimationFrame(() => {
+            this.gotoAtInput?.focus({ preventScroll: true });
+            this.gotoAtInput?.select?.();
+        });
+    }
+
+    async submitGotoForm() {
+        if (this.gotoBusy) {
+            return;
+        }
+
+        this.setGotoError('');
+        const raw = String(this.gotoAtInput?.value || '').trim();
+
+        if (raw === '') {
+            this.setGotoError('Date & time select karein.');
+
+            return;
+        }
+
+        const ms = this.timezone.parseDateTimeLocalToMs(raw, this.gotoInputZone());
+
+        if (ms === null || !Number.isFinite(ms)) {
+            this.setGotoError('Valid date & time daalein.');
+
+            return;
+        }
+
+        this.setGotoBusy(true);
+
+        try {
+            const result = await this.gotoChartDateTime(ms);
+
+            if (result?.stale) {
+                return;
+            }
+
+            window.Alpine?.store?.('popup')?.close?.(GOTO_POPUP);
+            this.gotoToggleBtn?.setAttribute('aria-expanded', 'false');
+        } catch (error) {
+            if (error?.name === 'AbortError') {
+                return;
+            }
+
+            this.setGotoError(error?.message || 'Time par jump nahi ho paya.');
+        } finally {
+            this.setGotoBusy(false);
+        }
     }
 
     initReplay() {
@@ -11215,7 +11401,7 @@ export class ChartWorkspace {
     }
 
     maybePrefetchHistory() {
-        if (!this.viewportReady || !this.chart || this.candles.length === 0) {
+        if (!this.viewportReady || !this.chart || this.candles.length === 0 || performance.now() < (this.historyJumpGuardUntil || 0)) {
             return;
         }
 
@@ -11235,7 +11421,7 @@ export class ChartWorkspace {
     }
 
     handleVisibleRangeChange(range) {
-        if (range && this.viewportReady) {
+        if (range && this.viewportReady && performance.now() >= (this.historyJumpGuardUntil || 0)) {
             if (range.from < HISTORY_PREFETCH_BARS) {
                 this.loadOlder();
             }
@@ -11292,19 +11478,27 @@ export class ChartWorkspace {
         this.animateVisibleRange(this.latestVisibleRange());
     }
 
-    animateVisibleRange(target, duration = 220) {
+    animateVisibleRange(target, duration = 220, onComplete = null) {
         const timeScale = this.chart.timeScale();
         const start = timeScale.getVisibleLogicalRange();
+        const finish = () => {
+            if (typeof onComplete === 'function') {
+                onComplete();
+            }
+        };
 
         this.cancelViewAnimation();
 
-        if (!start) {
+        if (!start || !(duration > 0)) {
             timeScale.setVisibleLogicalRange(target);
+            finish();
 
             return;
         }
 
         if (Math.abs(start.to - target.to) < 0.5 && Math.abs(start.from - target.from) < 0.5) {
+            finish();
+
             return;
         }
 
@@ -11322,10 +11516,241 @@ export class ChartWorkspace {
                 this.viewAnimFrame = window.requestAnimationFrame(step);
             } else {
                 this.viewAnimFrame = null;
+                finish();
             }
         };
 
         this.viewAnimFrame = window.requestAnimationFrame(step);
+    }
+
+    // ---------------------------------------------------------------- go to date & time navigation
+
+    microAverageStepSeconds() {
+        const len = this.candles?.length || 0;
+
+        for (let i = len - 1; i > Math.max(0, len - 6); i--) {
+            const diff = Number(this.candles[i].time) - Number(this.candles[i - 1].time);
+
+            if (Number.isFinite(diff) && diff > 0) {
+                return diff;
+            }
+        }
+
+        return 1;
+    }
+
+    currentBarStepSeconds() {
+        return this.isMicroCandleType() ? this.microAverageStepSeconds() : Math.max(1, this.timeframeSeconds());
+    }
+
+    candleIndexForTimestamp(targetSec, candles = this.candles) {
+        if (!Array.isArray(candles) || candles.length === 0) {
+            return -1;
+        }
+
+        if (Number(candles[0].time) > targetSec) {
+            return 0;
+        }
+
+        let lo = 0;
+        let hi = candles.length - 1;
+        let answer = 0;
+
+        while (lo <= hi) {
+            const mid = (lo + hi) >> 1;
+            const time = Number(candles[mid]?.time);
+
+            if (Number.isFinite(time) && time <= targetSec) {
+                answer = mid;
+                lo = mid + 1;
+            } else {
+                hi = mid - 1;
+            }
+        }
+
+        return answer;
+    }
+
+    focusGotoIndex(index, { allowFuture = false, onComplete = null } = {}) {
+        if (!this.chart || !this.candles?.length) {
+            return;
+        }
+
+        const len = this.candles.length;
+        const maxIndex = allowFuture ? Math.max(len - 1, index) : len - 1;
+        const idx = Math.max(0, Math.min(maxIndex, Math.round(index)));
+        const timeScale = this.chart.timeScale();
+        const current = timeScale.getVisibleLogicalRange();
+        let span = current && current.to > current.from ? current.to - current.from : this.defaultFocusSlots(timeScale.width(), len);
+
+        if (!(span > 0) || !Number.isFinite(span)) {
+            span = this.defaultFocusSlots(timeScale.width(), len);
+        }
+
+        const from = Math.max(0, idx - span / 2);
+
+        this.animateVisibleRange({ from, to: from + span }, 360, onComplete);
+    }
+
+    focusGotoTime(targetSec, onComplete = null) {
+        const index = this.candleIndexForTimestamp(targetSec);
+        this.focusGotoIndex(index, { onComplete });
+    }
+
+    focusGotoFuture(targetSec, barSec) {
+        const len = this.candles.length;
+        const lastSec = Number(this.candles[len - 1].time);
+        const step = Math.max(1, this.currentBarStepSeconds());
+        const barsAhead = Math.max(1, Math.ceil((targetSec - lastSec) / step));
+
+        if (barsAhead > GOTO_MAX_FUTURE_BARS) {
+            throw new Error(`Future time chart range se bahar hai (max ${GOTO_MAX_FUTURE_BARS} bars aage).`);
+        }
+
+        this.focusGotoIndex(len - 1 + barsAhead, {
+            allowFuture: true,
+            onComplete: () => this.fitFreePriceScaleToReplay(),
+        });
+
+        return { ok: true, future: true, barsAhead };
+    }
+
+    async gotoChartDateTime(targetMs) {
+        const ms = Number(targetMs);
+
+        if (!Number.isFinite(ms)) {
+            throw new Error('Valid date & time daalein.');
+        }
+
+        if (!this.chart || !Array.isArray(this.candles) || this.candles.length === 0) {
+            throw new Error('Chart data load nahi hua — thoda wait karke try karein.');
+        }
+
+        const targetSec = ms / 1000;
+        const len = this.candles.length;
+        const firstSec = Number(this.candles[0].time);
+        const lastSec = Number(this.candles[len - 1].time);
+        const micro = this.isMicroCandleType();
+        const barSec = Math.max(1, this.timeframeSeconds());
+        const alignTolerance = micro ? Math.max(1, this.microAverageStepSeconds()) : Math.max(1, barSec);
+        const nowSec = this.nowMs() / 1000;
+
+        if (this.replayState.active) {
+            if (targetSec < firstSec - 0.001 || targetSec > lastSec + alignTolerance) {
+                throw new Error('Replay active hai — door ki date ke liye pehle Exit replay karein.');
+            }
+
+            this.focusGotoTime(targetSec);
+
+            return { ok: true };
+        }
+
+        if (targetSec < firstSec) {
+            return await this.loadGotoHistory(ms, targetSec, barSec, micro);
+        }
+
+        if (targetSec > lastSec + alignTolerance) {
+            if (targetSec > nowSec + alignTolerance) {
+                return this.focusGotoFuture(targetSec, barSec);
+            }
+
+            if (this.trimmedNewer || this.hasMoreNewer) {
+                return await this.loadGotoHistory(ms, targetSec, barSec, micro);
+            }
+
+            // Market closed / no newer candle yet: nearest available live candle is the last one.
+            this.focusGotoTime(lastSec);
+
+            return { ok: true, nearest: true };
+        }
+
+        this.focusGotoTime(targetSec);
+
+        return { ok: true };
+    }
+
+    async loadGotoHistory(targetMs, targetSec, barSec, micro) {
+        const requestSeq = this.requestSeq;
+        const jumpSeq = ++this.historyJumpSeq;
+        this.gotoAbort?.abort();
+        this.historyJumpGuardUntil = performance.now() + 900;
+        const abort = new AbortController();
+        this.gotoAbort = abort;
+        const limit = GOTO_HISTORY_LIMIT;
+        let beforeSec;
+
+        if (micro) {
+            const avgStep = Math.max(1, this.microAverageStepSeconds());
+            beforeSec = Math.floor(targetSec + 1 + (limit / 2) * avgStep);
+        } else {
+            beforeSec = Math.floor(targetSec + 1 + Math.floor(limit / 2) * barSec);
+        }
+
+        let payload;
+
+        try {
+            payload = await fetchCandles(this.dataUrl, {
+                instrument: this.instrument,
+                timeframe: this.timeframe,
+                limit,
+                before: beforeSec,
+                candleType: this.candleType,
+                candleSize: this.candleSize,
+            }, abort.signal);
+        } catch (error) {
+            if (error?.name === 'AbortError') {
+                throw error;
+            }
+
+            throw new Error(error?.message || 'History load nahi ho payi.');
+        }
+
+        if (requestSeq !== this.requestSeq || jumpSeq !== this.historyJumpSeq || this.destroyed) {
+            return { stale: true };
+        }
+
+        const unique = new Map();
+
+        (payload?.candles || []).forEach((candle) => {
+            const time = Number(candle?.time);
+
+            if (Number.isFinite(time)) {
+                unique.set(time, { ...candle });
+            }
+        });
+
+        const next = Array.from(unique.values()).sort((a, b) => Number(a.time) - Number(b.time));
+
+        if (next.length === 0) {
+            throw new Error('Is date & time par candle data available nahi hai.');
+        }
+
+        const originalLatest = Number(this.candles[this.candles.length - 1].time);
+        const fetchedLatest = Number(next[next.length - 1].time);
+        const nowSec = this.nowMs() / 1000;
+        const liveTolerance = Math.max(barSec * 2, 120);
+        const newerExists = this.trimmedNewer
+            ? fetchedLatest < nowSec - liveTolerance
+            : fetchedLatest < originalLatest;
+
+        this.historyJumpGuardUntil = performance.now() + 900;
+        this.candles = next;
+        this.hasMore = !!payload?.has_more;
+        this.hasMoreNewer = newerExists;
+        this.trimmedNewer = newerExists;
+        this.trimmedOlder = false;
+        this.loadingOlder = false;
+        this.loadingNewer = false;
+        this.syncHistoryLoading();
+        this.applySeriesData();
+        this.refreshSwingLevels();
+        this.refreshFvgZones();
+        this.refreshBlockZones();
+        this.engine?.onCandlesChanged();
+        this.renderLastLegend();
+        this.focusGotoTime(targetSec, () => this.fitFreePriceScaleToReplay());
+
+        return { ok: true };
     }
 
     showDrawToast(message) {

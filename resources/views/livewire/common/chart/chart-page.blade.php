@@ -126,6 +126,11 @@
                     <span data-chart-indicators-count class="chart-indicators-count" hidden>0</span>
                 </button>
 
+                <button type="button" data-chart-goto-toggle data-chart-toolbar-item aria-haspopup="dialog" aria-expanded="false" aria-controls="chart-goto-popup" aria-label="Go to date and time" title="Go to date &amp; time — chart ko selected timezone ke hisaab se wahan le jao"
+                        class="chart-toolbar-icon-btn chart-goto-toggle flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-lg border border-slate-200 text-slate-500 transition hover:bg-slate-100 hover:text-slate-800 dark:border-slate-700 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-100">
+                    <x-heroicon-o-calendar-days class="h-4 w-4" />
+                </button>
+
                 <button type="button" data-chart-replay-toggle data-chart-toolbar-item aria-haspopup="dialog" aria-expanded="false" aria-controls="chart-replay-popup" aria-pressed="false" aria-label="Chart replay" title="Replay — jump to a date and replay candles with synchronized timeframes"
                         class="chart-toolbar-icon-btn chart-replay-toggle flex h-7 shrink-0 cursor-pointer items-center justify-center gap-1 rounded-lg border border-slate-200 px-1.5 text-[10px] leading-none font-black tracking-wide text-slate-500 transition hover:bg-slate-100 hover:text-slate-800 dark:border-slate-700 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-100">
                     <svg class="h-3.5 w-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 4.5v15l14-7.5-14-7.5Z" /></svg>
@@ -1757,6 +1762,59 @@
                                 class="flex h-9 w-full cursor-pointer items-center justify-center gap-1.5 rounded-xl bg-gradient-to-r from-amber-500 to-orange-600 text-[11px] font-black text-white shadow-md shadow-amber-500/20 transition hover:brightness-105 disabled:cursor-not-allowed disabled:opacity-50">
                             <svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 4.5v15l14-7.5-14-7.5Z" /></svg>
                             Start replay at this candle
+                        </button>
+                    </x-slot:footer>
+                </x-popup>
+            </div>
+
+            {{-- Go to date & time: jump the chart straight to a wall-clock date/time interpreted in the active chart timezone --}}
+            <div data-chart-goto-popup>
+                <x-popup name="chart-goto" :drawer="true" :mobile-sheet="true" size="sm" :title="false" :closable="false">
+                    <x-slot:header>
+                        <div class="flex items-center gap-2.5 border-b border-slate-100 bg-white px-3.5 pb-2.5 pt-7 sm:pt-2.5 dark:border-slate-800 dark:bg-slate-900">
+                            <span class="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-sky-500 to-indigo-600 text-white shadow-md shadow-sky-500/25">
+                                <x-heroicon-o-calendar-days class="h-4 w-4" />
+                            </span>
+                            <div class="min-w-0 flex-1">
+                                <h3 class="truncate text-sm font-black tracking-tight text-slate-800 dark:text-white">Go to date &amp; time</h3>
+                                <p class="mt-0.5 truncate text-[10px] font-bold tracking-wide text-slate-400 uppercase dark:text-slate-500">Chart timezone ke hisaab se</p>
+                            </div>
+                            <button type="button" @click="$store.popup.close('chart-goto')" aria-label="Close go to date and time"
+                                    class="flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-full text-slate-400 transition hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200">
+                                <x-heroicon-o-x-mark class="h-4 w-4" />
+                            </button>
+                        </div>
+                    </x-slot:header>
+
+                    <div class="chart-props space-y-3 p-3.5">
+                        <div class="flex items-start gap-2.5 rounded-2xl border border-sky-500/15 bg-sky-50/70 px-3 py-2.5 dark:border-sky-500/20 dark:bg-sky-500/10">
+                            <span class="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-white text-sky-600 shadow-sm ring-1 ring-sky-500/15 dark:bg-slate-900 dark:text-sky-400 dark:ring-sky-500/20">
+                                <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8.5" /><path d="M12 7.5V12l3 2" /></svg>
+                            </span>
+                            <div class="min-w-0 flex-1">
+                                <p data-chart-goto-hint class="text-[11px] font-bold text-slate-700 dark:text-slate-200">Selected timezone me date &amp; time choose karo — chart automatically wahan slide karega.</p>
+                                <p class="mt-1 text-[10px] font-bold text-sky-700 dark:text-sky-300">Chart timezone: <span data-chart-goto-tz>UTC</span></p>
+                            </div>
+                        </div>
+
+                        <label class="block">
+                            <span class="mb-1.5 block text-[10px] font-black tracking-wide text-slate-500 uppercase dark:text-slate-400">Date &amp; time</span>
+                            <input type="datetime-local" step="60" data-chart-goto-at aria-label="Go to date and time"
+                                   class="h-10 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 text-[12px] font-bold text-slate-700 outline-none focus:border-sky-500 focus:ring-2 focus:ring-sky-500/20 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100" />
+                        </label>
+
+                        <p data-chart-goto-error class="hidden rounded-xl border border-rose-200 bg-rose-50 px-2.5 py-2 text-[10px] font-bold text-rose-700 dark:border-rose-500/30 dark:bg-rose-500/10 dark:text-rose-300" role="alert"></p>
+
+                        <p class="text-[10px] leading-relaxed font-medium text-slate-400 dark:text-slate-500">
+                            Time chart ke active timezone me interpret hota hai. History load karni ho to chart seedha us time ke aas-paas ki candles le aata hai aur nearest available candle par focus karta hai.
+                        </p>
+                    </div>
+
+                    <x-slot:footer>
+                        <button type="button" data-chart-goto-submit
+                                class="flex h-9 w-full cursor-pointer items-center justify-center gap-1.5 rounded-xl bg-gradient-to-r from-sky-500 to-indigo-600 text-[11px] font-black text-white shadow-md shadow-sky-500/20 transition hover:brightness-105 disabled:cursor-not-allowed disabled:opacity-50">
+                            <x-heroicon-o-arrow-right class="h-3.5 w-3.5" />
+                            <span data-chart-goto-submit-label>Go to time</span>
                         </button>
                     </x-slot:footer>
                 </x-popup>

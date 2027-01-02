@@ -980,6 +980,48 @@ class ChartPageTest extends TestCase
         $this->assertStringContainsString('.chart-indicators-count', $css);
     }
 
+    public function test_chart_goto_datetime_button_popup_and_navigation_are_wired(): void
+    {
+        $trader = User::factory()->create(['role' => 'trader']);
+
+        $this->actingAs($trader)
+            ->get('/trader/chart')
+            ->assertOk()
+            ->assertSee('data-chart-goto-toggle', false)
+            ->assertSee('aria-controls="chart-goto-popup"', false)
+            ->assertSee('data-chart-goto-popup', false)
+            ->assertSee('data-chart-goto-at', false)
+            ->assertSee('data-chart-goto-tz', false)
+            ->assertSee('data-chart-goto-hint', false)
+            ->assertSee('data-chart-goto-error', false)
+            ->assertSee('data-chart-goto-submit', false);
+
+        $workspace = file_get_contents(resource_path('js/chart/workspace.js'));
+
+        foreach ([
+            "const GOTO_POPUP = 'chart-goto';",
+            'const GOTO_HISTORY_LIMIT = 400;',
+            'this.initGotoDateTime();',
+            'openGotoPopup()',
+            'submitGotoForm()',
+            'gotoChartDateTime(targetMs)',
+            'loadGotoHistory(targetMs, targetSec, barSec, micro)',
+            'focusGotoFuture(targetSec, barSec)',
+            'this.formatGotoInputValue(anchorMs, withSeconds)',
+            'this.timezone.parseDateTimeLocalToMs(raw, this.gotoInputZone())',
+            'this.gotoAbort?.abort();',
+            'this.historyJumpGuardUntil = performance.now() + 900;',
+            'performance.now() < (this.historyJumpGuardUntil || 0)',
+            'this.animateVisibleRange({ from, to: from + span }, 360, onComplete);',
+            "window.Alpine?.store?.('popup')?.close?.(GOTO_POPUP);",
+            'this.focusGotoTime(targetSec, () => this.fitFreePriceScaleToReplay());',
+        ] as $needle) {
+            $this->assertStringContainsString($needle, $workspace);
+        }
+
+        $this->assertGreaterThanOrEqual(3, substr_count($workspace, 'jumpSeq !== this.historyJumpSeq'));
+    }
+
     public function test_chart_quick_ring_exposes_twelve_defaults_and_full_customization(): void
     {
         $trader = User::factory()->create(['role' => 'trader']);
