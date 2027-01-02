@@ -106,17 +106,17 @@ html.chart-fullscreen-lock body {
     justify-content: center;
     gap: 0.25rem;
     flex-shrink: 0;
-    height: 1.75rem;
-    width: 1.75rem;
-    border-radius: 0.5rem;
+    height: 2rem;
+    width: 2rem;
+    border-radius: 0.6rem;
     color: #64748b;
     cursor: pointer;
     transition: background-color 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
 }
 
 .chart-tool-btn svg {
-    width: 1rem;
-    height: 1rem;
+    width: 1.125rem;
+    height: 1.125rem;
     flex-shrink: 0;
 }
 
@@ -132,24 +132,25 @@ html.chart-fullscreen-lock body {
 }
 
 .chart-tool-btn:disabled {
-    opacity: 0.35;
+    opacity: 0.45;
     cursor: not-allowed;
 }
 
 .chart-scope-btn {
     flex-direction: column;
     gap: 0.05rem;
+    height: 2.25rem;
     padding: 0.2rem 0;
-    width: 1.75rem;
+    width: 2rem;
 }
 
 .chart-scope-btn svg {
-    width: 0.95rem;
-    height: 0.95rem;
+    width: 1.125rem;
+    height: 1.125rem;
 }
 
 .chart-scope-label {
-    font-size: 8px;
+    font-size: 9px;
     line-height: 1;
     font-weight: 800;
     letter-spacing: 0.03em;
@@ -449,8 +450,8 @@ html.chart-fullscreen-lock body {
     }
 
     .chart-draw-dock .chart-tool-btn svg {
-        width: 1.1rem;
-        height: 1.1rem;
+        width: 1.25rem;
+        height: 1.25rem;
     }
 
     html[data-draw-dock-collapsed] .chart-draw-dock .chart-dock-toggle {
@@ -487,8 +488,8 @@ html.chart-fullscreen-lock body {
     }
 
     .chart-draw-dock .chart-tool-btn svg {
-        width: 1.1rem;
-        height: 1.1rem;
+        width: 1.25rem;
+        height: 1.25rem;
     }
 
     html[data-draw-dock-collapsed] .chart-draw-dock .chart-dock-toggle {
@@ -800,7 +801,7 @@ html[data-draw-dock-collapsed] [data-chart-dock-expand-icon] {
         right: auto;
         bottom: 0;
         left: 0;
-        width: 44px;
+        width: 50px;
         height: 100%;
         max-height: none;
         transform: none !important;

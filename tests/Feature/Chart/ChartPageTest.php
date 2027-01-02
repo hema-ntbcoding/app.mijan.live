@@ -73,6 +73,10 @@ class ChartPageTest extends TestCase
         $this->assertStringContainsString('@media (min-width: 901px)', $css);
         $this->assertStringContainsString('html[data-draw-dock-collapsed] .chart-workspace .chart-draw-dock', $css);
         $this->assertStringContainsString("height: 100%;\n        max-height: none;\n        transform: none !important;", $css);
+        $this->assertStringContainsString('width: 50px;', $css);
+        $this->assertStringContainsString(".chart-tool-btn {\n    display: inline-flex;\n    align-items: center;\n    justify-content: center;\n    gap: 0.25rem;\n    flex-shrink: 0;\n    height: 2rem;\n    width: 2rem;", $css);
+        $this->assertStringContainsString(".chart-tool-btn svg {\n    width: 1.125rem;\n    height: 1.125rem;", $css);
+        $this->assertStringContainsString(".chart-draw-dock .chart-tool-btn svg {\n        width: 1.25rem;\n        height: 1.25rem;", $css);
         $this->assertStringContainsString(".chart-workspace .chart-draw-dock .chart-dock-toggle {\n        display: none !important;", $css);
 
         $js = file_get_contents(resource_path('js/chart/workspace.js'));
